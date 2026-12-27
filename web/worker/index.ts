@@ -74,14 +74,82 @@ function preflight(request: Request, method: "GET" | "POST") {
   });
 }
 
-async function health() {
+function transient(status: number) {
+  return status === 502 || status === 503 || status === 504 || (status >= 520 && status <= 524);
+}
+
+async function retryRead(read: (retry: boolean) => Promise<Response>) {
   try {
-    const upstream = await fetch("https://api.taskly.iy0306.com/learn/healthz", {
+    const response = await read(false);
+    if (!transient(response.status)) return response;
+    await response.body?.cancel();
+  } catch {
+    // A short connection failure can occur while the origin switches.
+  }
+  await new Promise<void>((resolve) => setTimeout(resolve, 300));
+  return read(true);
+}
+
+function originRead(
+  path: string,
+  headers: Headers | undefined,
+  firstTimeout: number,
+  totalTimeout: number,
+) {
+  const deadline = Date.now() + totalTimeout;
+  return retryRead((retry) =>
+    fetch(service + path, {
       method: "GET",
+      headers,
       redirect: "manual",
       cache: "no-store",
-      signal: AbortSignal.timeout(5000),
-    });
+      signal: AbortSignal.timeout(retry ? Math.max(0, deadline - Date.now()) : firstTimeout),
+    }),
+  );
+}
+
+function pageUnavailable(request: Request, source: "session check" | "static assets") {
+  console.warn("Taskly Learn page temporarily unavailable", source);
+  const headers = { ...responseHeaders, "Retry-After": "2" };
+  const document =
+    request.headers.get("RSC") !== "1" &&
+    (request.headers.get("Sec-Fetch-Dest") === "document" ||
+      request.headers.get("Accept")?.includes("text/html"));
+  if (!document) return Response.json({ error: "unavailable" }, { status: 503, headers });
+
+  return new Response(
+    request.method === "HEAD"
+      ? null
+      : `<!doctype html>
+<html lang="ja">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>接続できませんでした | Taskly Learn</title>
+<style>
+:root { color-scheme: light dark; font-family: system-ui, sans-serif; }
+main { max-width: 36rem; margin: 10vh auto; padding: 1.5rem; line-height: 1.7; }
+</style>
+<main>
+<h1>Taskly Learn に接続できませんでした</h1>
+<p>少し待ってから、同じページをもう一度開いてください。</p>
+<a href="">このページをもう一度開く</a>
+</main>
+</html>`,
+    {
+      status: 503,
+      headers: {
+        ...headers,
+        "Content-Type": "text/html; charset=utf-8",
+        "Content-Security-Policy":
+          "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'",
+      },
+    },
+  );
+}
+
+async function health() {
+  try {
+    const upstream = await originRead("/healthz", undefined, 2500, 4900);
     // Never publish the upstream revision, diagnostics or response body.
     await upstream.body?.cancel();
     if (upstream.status === 200 && jsonType.test(upstream.headers.get("Content-Type") ?? "")) {
@@ -228,24 +296,20 @@ async function authorizePage(request: Request, env: Bindings, admin: boolean) {
   const session = cookie(request, sessionName);
   if (!session) return redirect(login);
   const headers = goHeaders(request, env, session);
-  if (!headers) return failure(503, "unavailable");
+  if (!headers) return pageUnavailable(request, "session check");
   try {
-    const upstream = await fetch(service + sessionPath, {
-      method: "GET",
-      headers,
-      redirect: "manual",
-      cache: "no-store",
-      signal: AbortSignal.timeout(8000),
-    });
-    if (upstream.status === 401) return redirect(login);
-    if (upstream.status !== 200 || !jsonType.test(upstream.headers.get("Content-Type") ?? ""))
-      return failure(503, "unavailable");
+    const upstream = await originRead(sessionPath, headers, 8000, 11_000);
+    if (upstream.status !== 200 || !jsonType.test(upstream.headers.get("Content-Type") ?? "")) {
+      await upstream.body?.cancel();
+      if (upstream.status === 401) return redirect(login);
+      return pageUnavailable(request, "session check");
+    }
     const data: unknown = await upstream.json();
     if (!data || typeof data !== "object" || !("admin" in data) || typeof data.admin !== "boolean")
-      return failure(503, "unavailable");
+      return pageUnavailable(request, "session check");
     if (admin && !data.admin) return redirect("/login?error=forbidden");
   } catch {
-    return failure(503, "unavailable");
+    return pageUnavailable(request, "session check");
   }
 }
 
@@ -259,29 +323,37 @@ async function web(request: Request, url: URL, env: Bindings) {
     const denied = await authorizePage(request, env, url.pathname.startsWith("/admin"));
     if (denied) return denied;
   }
-  if (!env.ASSETS) return failure(503, "unavailable");
-  const revision = request.headers.get("X-Deployment-Id");
-  let pinned: Response | undefined;
-  if (
-    request.headers.get("RSC") === "1" &&
-    revision &&
-    revisionPattern.test(revision) &&
-    url.pathname.endsWith(".txt") &&
-    url.pathname !== "/robots.txt"
-  ) {
-    const flight = new URL(url);
-    flight.pathname = `/__learn/${revision}${url.pathname}`;
-    const versioned: Response = await env.ASSETS.fetch(
-      new Request(flight, { method: request.method }),
-    );
-    if (versioned.status === 404) {
-      await versioned.body?.cancel();
-    } else {
-      pinned = versioned;
+  const assets = env.ASSETS;
+  if (!assets) return pageUnavailable(request, "static assets");
+  const readAsset = (target: URL) =>
+    retryRead(() => assets.fetch(new Request(target, { method: request.method })));
+  let file: Response | undefined;
+  try {
+    const revision = request.headers.get("X-Deployment-Id");
+    if (
+      request.headers.get("RSC") === "1" &&
+      revision &&
+      revisionPattern.test(revision) &&
+      url.pathname.endsWith(".txt") &&
+      url.pathname !== "/robots.txt"
+    ) {
+      const flight = new URL(url);
+      flight.pathname = `/__learn/${revision}${url.pathname}`;
+      const versioned = await readAsset(flight);
+      if (versioned.status === 404) {
+        await versioned.body?.cancel();
+      } else {
+        file = versioned;
+      }
     }
+    file ??= await readAsset(url);
+    if (file.status >= 500) {
+      await file.body?.cancel();
+      return pageUnavailable(request, "static assets");
+    }
+  } catch {
+    return pageUnavailable(request, "static assets");
   }
-  const file: Response =
-    pinned ?? (await env.ASSETS.fetch(new Request(url, { method: request.method })));
   const response = new Response(file.body, file);
   response.headers.set(
     "Cache-Control",
@@ -315,14 +387,16 @@ async function proxy(request: Request, env: Bindings, admin: boolean, method: "G
 
   try {
     const endpoint = admin ? "/api/admin" : check ? "/api/check" : "/api/catalog";
-    const upstream = await fetch(service + endpoint, {
-      method,
-      headers,
-      body,
-      redirect: "manual",
-      cache: "no-store",
-      signal: AbortSignal.timeout(check ? 20_000 : 8_000),
-    });
+    const upstream = check
+      ? await fetch(service + endpoint, {
+          method,
+          headers,
+          body,
+          redirect: "manual",
+          cache: "no-store",
+          signal: AbortSignal.timeout(20_000),
+        })
+      : await originRead(endpoint, headers, 8000, 9500);
     // Never publish a gateway error page, cookie or redirect via JSON APIs.
     if (
       (upstream.status >= 300 && upstream.status < 400) ||

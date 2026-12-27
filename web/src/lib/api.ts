@@ -212,6 +212,7 @@ export async function check(
     correct,
     method,
     model,
+    explanation,
     history: entry,
   } = await request(signal, {
     accountId,
@@ -222,5 +223,5 @@ export async function check(
     throw new Error(invalidData);
   const history = readHistory(entry);
   if (!history || history.last !== correct) throw new Error(invalidData);
-  return { correct, method, model, history };
+  return { correct, method, model, history, ...(text(explanation) && { explanation }) };
 }

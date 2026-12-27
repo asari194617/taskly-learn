@@ -2,6 +2,7 @@
 import { CircleHelp, ListChecks } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
+import { controlEngineeringId } from "../../../lib/control-figures";
 import { mastered, nextUnit, stats } from "../../../lib/learn";
 import { studyUnits, unitPracticeHref, unitTitle } from "../../../lib/learn-routes";
 import { Course } from "../../../components/Course";
@@ -46,6 +47,7 @@ export function StudyPage() {
       {next && (
         <Course
           subject={subject.title}
+          controlEngineering={subject.id === controlEngineeringId}
           unit={unitTitle(current, next.title)}
           started={stats(progress, questions).attempts > 0}
           onStart={() => router.push(unitPracticeHref(next.id, all, true))}

@@ -79,7 +79,23 @@
   width: min(61%, 280px);
 }
 
+.course-waveform {
+  position: absolute;
+  width: 100%;
+  height: auto;
+}
+
+.course[data-control] .course-mascot {
+  position: relative;
+  justify-self: end;
+  margin-inline-end: 5%;
+}
+
 @container (max-width: 580px) {
+  .course-waveform {
+    width: 110%;
+  }
+
   .course-layout {
     grid-template-columns: minmax(0, 1fr) 42%;
     padding: 22px 5cqi 28px;
@@ -93,6 +109,11 @@
 
   .course-mascot {
     width: 100%;
+  }
+
+  .course[data-control] .course-mascot {
+    width: 76%;
+    margin-inline-end: 0;
   }
 
   .course-sketches {

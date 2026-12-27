@@ -17,7 +17,7 @@
         "name": "next"
       }
     ],
-    "types": ["node", "react", "react-dom"],
+    "types": ["node", "react", "react-dom", "next/image-types/global"],
     "allowJs": true
   },
   "include": [

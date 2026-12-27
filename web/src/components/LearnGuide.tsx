@@ -52,7 +52,7 @@ export function LearnGuide({ onDismiss }: { onDismiss: () => void }) {
           <h2 ref={heading} id={titleId} tabIndex={-1}>
             Taskly Learn の使い方
           </h2>
-          <p>単元ごとに科学技術英語を練習しましょう。</p>
+          <p>科目と単元を選んで、演習を始めましょう。</p>
         </div>
         <Mascot mood="happy" />
       </div>

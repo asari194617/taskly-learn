@@ -55,7 +55,8 @@ describe("Worker API boundary", () => {
     );
     const [url, init] = fetchMock.mock.calls[0];
     expect(url).toBe("https://api.taskly.iy0306.com/learn/api/catalog");
-    expect(init).toMatchObject({ method: "GET", redirect: "manual", body: undefined });
+    expect(init).toMatchObject({ method: "GET", redirect: "manual" });
+    expect(init?.body).toBeUndefined();
     expect(Object.fromEntries(new Headers(init?.headers))).toEqual({
       "cf-connecting-ip": ip,
       "x-learn-token": env.LEARN_ORIGIN_TOKEN,
@@ -253,6 +254,18 @@ describe("API custom domain", () => {
     expect(response.headers.get("Vary")).toBe("Origin");
     expect(response.headers.get("Access-Control-Allow-Credentials")).toBe("true");
     expect(new Headers(fetchMock.mock.calls[0][1]?.headers).get("Cookie")).toBe(session);
+  });
+
+  it("recovers a catalog read across a temporary gateway error", async () => {
+    const data = { subjects: [] };
+    fetchMock
+      .mockResolvedValueOnce(new Response("gateway unavailable", { status: 502 }))
+      .mockResolvedValueOnce(Response.json(data));
+    const response = await call("/api/catalog", "GET", { Origin: learner, Cookie: session });
+    expect(response.status).toBe(200);
+    expect(response.headers.get("Access-Control-Allow-Origin")).toBe(learner);
+    expect(await response.json()).toEqual(data);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
   it("still supports clients without an Origin header", async () => {
