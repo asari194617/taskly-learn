@@ -1,0 +1,128 @@
+.learn-header {
+  background: white;
+  border-bottom: 2px solid var(--line);
+  container-type: inline-size;
+}
+
+.learn-header .frame {
+  min-height: 82px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.learn-brand,
+.learn-header nav,
+.learn-header nav button,
+.learn-streak {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  white-space: nowrap;
+}
+
+.learn-brand {
+  color: var(--ink);
+  border-radius: 10px;
+  font-weight: 1000;
+  font-size: 29px;
+  letter-spacing: -1px;
+  line-height: 1;
+  min-height: 44px;
+}
+
+.learn-brand span span {
+  color: var(--teal);
+}
+
+.learn-header nav button {
+  justify-content: center;
+  gap: 8px;
+  border-radius: 28px;
+  min-height: 46px;
+  padding-inline: clamp(12px, 2.1cqi, 22px);
+  color: var(--muted);
+  line-height: 1.3;
+}
+
+.learn-header nav button:hover {
+  background: #f1f6fa;
+}
+
+.learn-header nav button[aria-current] {
+  background: var(--mint);
+  color: var(--teal);
+}
+
+.learn-streak {
+  position: relative;
+  color: #be4b08;
+  font-size: 22px;
+  font-weight: 1000;
+  gap: 6px;
+  font-variant-numeric: tabular-nums;
+}
+
+.learn-streak-label {
+  position: absolute;
+  clip-path: inset(50%);
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+}
+
+.learn-streak-unit {
+  margin-left: 3px;
+  font-size: 16px;
+}
+
+@container (max-width: 790px) {
+  .learn-header .frame {
+    flex-wrap: wrap;
+    padding-block: 8px 12px;
+    row-gap: 6px;
+  }
+
+  .learn-brand {
+    font-size: clamp(20px, 6.1cqi, 26px);
+    gap: 6px;
+  }
+
+  .learn-brand svg {
+    width: 36px;
+    height: 36px;
+  }
+
+  .learn-header nav {
+    order: 1;
+    width: 100%;
+    justify-content: space-between;
+    gap: 3px;
+  }
+
+  .learn-header nav button {
+    flex: 1 auto;
+    font-size: clamp(14px, 4cqi, 16px);
+    padding-inline: 4px;
+    min-height: 44px;
+    gap: 5px;
+  }
+
+  .learn-header nav svg {
+    width: 18px;
+  }
+
+  .learn-streak {
+    font-size: 18px;
+    gap: 3px;
+  }
+
+  .learn-header .learn-streak svg {
+    width: 22px;
+  }
+
+  .learn-streak-unit {
+    font-size: 14px;
+  }
+}

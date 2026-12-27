@@ -1,0 +1,129 @@
+import type { Meta, StoryObj } from "@storybook/nextjs-vite";
+import { useState } from "react";
+import { expect, fn } from "storybook/test";
+import { Writing, type WritingResult } from "./Writing";
+
+const meta = {
+  title: "Learn/Writing",
+  component: Writing,
+  args: {
+    unit: "Unit 1　基本構文",
+    index: 0,
+    total: 4,
+    prompt: "このグラフは時間と温度の関係を示している。",
+    hint: "「〜の関係」は the relationship between A and B を使います。",
+    busy: false,
+    onClose: fn(),
+    onCheck: fn(),
+    onNext: fn(),
+  },
+} satisfies Meta<typeof Writing>;
+
+export default meta;
+type Story = StoryObj<typeof meta>;
+
+const correct = {
+  correct: true,
+  method: "exact",
+  model: "This graph shows the relationship between time and temperature.",
+  alternatives: ["This graph shows how temperature changes over time."],
+  explanation: "主語は単数なので、動詞 show に s を付けます。",
+};
+
+export const Question: Story = {
+  play: async ({ canvas, userEvent, args }) => {
+    await expect(canvas.getByRole("progressbar")).toHaveAttribute("value", "1");
+    await expect(canvas.getByText(args.hint)).not.toBeVisible();
+    await userEvent.click(canvas.getByText("ヒント"));
+    await expect(canvas.getByText(args.hint)).toBeVisible();
+    const submit = canvas.getByRole("button", { name: "答え合わせ" });
+    await expect(submit).toBeDisabled();
+    const input = canvas.getByRole("textbox", { name: "あなたの解答" });
+    await userEvent.type(input, "  {Enter}　");
+    await expect(submit).toBeDisabled();
+    await userEvent.type(input, correct.model);
+    await userEvent.click(submit);
+    await expect(args.onCheck).toHaveBeenCalledWith(correct.model);
+    await userEvent.click(canvas.getByRole("button", { name: "演習を閉じる" }));
+    await expect(args.onClose).toHaveBeenCalledOnce();
+  },
+};
+
+export const CharacterLimit: Story = {
+  args: { hint: "" },
+  play: async ({ canvas, userEvent, args }) => {
+    await expect(canvas.queryByText("ヒント")).not.toBeInTheDocument();
+    const input = canvas.getByRole("textbox");
+    await userEvent.click(input);
+    await userEvent.paste("a".repeat(500));
+    await userEvent.keyboard("b");
+    await expect(input).toHaveValue("a".repeat(500));
+    await expect(canvas.getByText("500 / 500 文字")).toBeVisible();
+    await userEvent.click(canvas.getByRole("button", { name: "答え合わせ" }));
+    await expect(args.onCheck).toHaveBeenCalledWith("a".repeat(500));
+  },
+};
+
+export const Checking: Story = {
+  args: { busy: true },
+  play: async ({ canvas, userEvent, args }) => {
+    await expect(canvas.getByRole("textbox")).toHaveAttribute("readonly");
+    const button = canvas.getByRole("button", { name: "採点中…" });
+    await expect(button).toBeDisabled();
+    await userEvent.click(button);
+    await expect(args.onCheck).not.toHaveBeenCalled();
+  },
+};
+
+export const Correct: Story = {
+  args: { result: correct },
+  play: async ({ canvas, userEvent, args }) => {
+    await expect(canvas.getByText("正解！")).toBeVisible();
+    await expect(canvas.getByText(correct.alternatives[0])).toBeVisible();
+    await userEvent.click(canvas.getByRole("button", { name: "次へ" }));
+    await expect(args.onNext).toHaveBeenCalledOnce();
+  },
+};
+
+export const Incorrect: Story = {
+  args: {
+    index: 3,
+    result: { ...correct, correct: false, method: "ai", alternatives: [] },
+  },
+  play: async ({ canvas, userEvent, args }) => {
+    await expect(canvas.getByText("不正解")).toBeVisible();
+    await expect(canvas.getByText("AI判定")).toBeVisible();
+    await expect(canvas.queryByText("別解")).not.toBeInTheDocument();
+    await userEvent.click(canvas.getByRole("button", { name: "結果を見る" }));
+    await expect(args.onNext).toHaveBeenCalledOnce();
+  },
+};
+
+export const Retry: Story = {
+  render: function RetryWriting(args) {
+    const [error, setError] = useState<string>();
+    const [result, setResult] = useState<WritingResult>();
+    return (
+      <Writing
+        {...args}
+        error={error}
+        result={result}
+        onCheck={(value) => {
+          args.onCheck(value);
+          if (error) setResult(correct);
+          else setError("採点できませんでした。もう一度送信してください。");
+        }}
+      />
+    );
+  },
+  play: async ({ canvas, userEvent, args }) => {
+    await userEvent.type(canvas.getByRole("textbox"), correct.model);
+    await userEvent.click(canvas.getByRole("button", { name: "答え合わせ" }));
+    await expect(canvas.getByRole("alert")).toBeVisible();
+    await expect(canvas.getByRole("textbox")).toHaveValue(correct.model);
+    await userEvent.click(canvas.getByRole("button", { name: "もう一度送信" }));
+    await expect(args.onCheck).toHaveBeenCalledTimes(2);
+    await expect(canvas.getByText("正解！")).toBeVisible();
+    await expect(canvas.queryByRole("alert")).not.toBeInTheDocument();
+  },
+};
