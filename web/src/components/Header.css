@@ -75,6 +75,11 @@
   overflow: hidden;
 }
 
+.learn-streak-count {
+  position: relative;
+  inset-block-start: 0.1em;
+}
+
 .learn-streak-unit {
   margin-left: 3px;
   font-size: 16px;
