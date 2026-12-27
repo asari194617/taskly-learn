@@ -48,7 +48,7 @@ func TestCatalog(t *testing.T) {
 	const vocabulary = `[{"term":"read","meaning":"読む","forms":["reading"]}]`
 	rows := catalogRows().
 		AddRow("b", "英語", "u1", "動詞", "q2", "書く", "w", 1, "writing", "", "null", vocabulary).
-		AddRow("b", "英語", "u1", "動詞", "q1", "読む", "", 0, "reading", "Read this.", `["読む","書く"]`, vocabulary).
+		AddRow("b", "英語", "u1", "動詞", "q1", "読む", "", 0, "reading", "Read this.", `["読む","書く"]`, nil).
 		AddRow("b", "英語", "u2", "名詞", "q3", "水", "", 1, "writing", "", "null", "null").
 		AddRow("a", "数学", "u3", "加算", "q4", "1+1", "", 0, "writing", "", "null", "null")
 	mock.ExpectQuery(catalogSQL).WillReturnRows(rows).RowsWillBeClosed()
