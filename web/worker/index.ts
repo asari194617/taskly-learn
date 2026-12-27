@@ -21,6 +21,19 @@ function failure(status: number, error: string) {
   return Response.json({ error }, { status, headers: responseHeaders });
 }
 
+function withRetryAfter(upstream: Response, response: Response) {
+  const retry = upstream.headers.get("Retry-After");
+  if (upstream.status === 429 && retry && /^[0-9]{1,4}$/.test(retry))
+    response.headers.set("Retry-After", retry);
+  return response;
+}
+
+async function authRateLimit(upstream: Response) {
+  // Only the retry delay is public, even if the upstream sends a cookie or a redirect.
+  await upstream.body?.cancel().catch(() => undefined);
+  return withRetryAfter(upstream, failure(429, "rate_limited"));
+}
+
 // A chunked POST may omit Content-Length. Enforce the Go API's limit while reading.
 async function readBody(request: Request) {
   if (Number(request.headers.get("Content-Length")) > maxBytes) return null;
@@ -187,6 +200,7 @@ async function auth(request: Request, url: URL, env: Bindings) {
       cache: "no-store",
       signal: AbortSignal.timeout(15_000),
     });
+    if (upstream.status === 429) return authRateLimit(upstream);
     await upstream.body?.cancel();
     const location = upstream.headers.get("Location");
     if (
@@ -237,6 +251,7 @@ async function authorizePage(request: Request, env: Bindings, admin: boolean) {
       cache: "no-store",
       signal: AbortSignal.timeout(8000),
     });
+    if (upstream.status === 429) return authRateLimit(upstream);
     if (upstream.status === 401) return redirect(login);
     if (upstream.status !== 200 || !jsonType.test(upstream.headers.get("Content-Type") ?? ""))
       return failure(503, "unavailable");
@@ -335,10 +350,7 @@ async function proxy(request: Request, env: Bindings, admin: boolean, method: "G
       status: upstream.status,
       headers: responseHeaders,
     });
-    const retry = upstream.headers.get("Retry-After");
-    if (upstream.status === 429 && retry && /^[0-9]{1,4}$/.test(retry))
-      response.headers.set("Retry-After", retry);
-    return response;
+    return withRetryAfter(upstream, response);
   } catch {
     return failure(502, "bad_gateway");
   }
