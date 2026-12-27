@@ -1,0 +1,16 @@
+.DS_Store
+.env*
+!.env.example
+node_modules/
+.next/
+out/
+storybook-static/
+coverage/
+*.tsbuildinfo
+playwright-report/
+test-results/
+*.out
+.local/
+.cf/
+.cloudflare/
+next-env.d.ts

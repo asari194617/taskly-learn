@@ -1,0 +1,159 @@
+name: Deploy production
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: learn-production
+  cancel-in-progress: false
+
+jobs:
+  api:
+    if: github.repository == 'asari194617/taskly-learn'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: production
+    permissions:
+      contents: write
+    outputs:
+      published: ${{ steps.release.outcome }}
+      ready: ${{ steps.ready.outcome }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Build Go and publish versioned migrations
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/scripts/publish-api.sh
+      - name: Verify Atlas application and API revision
+        id: ready
+        run: bash .github/scripts/check-api.sh
+
+  web:
+    needs: api
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment:
+      name: production
+      url: https://learn.taskly.iy0306.com
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - run: npm ci
+      - name: Build Next.js export and Worker
+        env:
+          NEXT_TELEMETRY_DISABLED: "1"
+          NEXT_PUBLIC_SENTRY_DSN: ${{ vars.NEXT_PUBLIC_SENTRY_DSN }}
+          NEXT_PUBLIC_DD_APPLICATION_ID: ${{ vars.NEXT_PUBLIC_DD_APPLICATION_ID }}
+          NEXT_PUBLIC_DD_CLIENT_TOKEN: ${{ vars.NEXT_PUBLIC_DD_CLIENT_TOKEN }}
+          NEXT_PUBLIC_DD_SITE: ${{ vars.NEXT_PUBLIC_DD_SITE }}
+        run: |
+          npm run build
+          ./node_modules/.bin/vite build --config worker/vite.config.ts
+          ./node_modules/.bin/cf deploy --prebuilt --dry-run
+      - name: Reject stale retries
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$GITHUB_SHA"
+      - name: Deploy Workers Static Assets
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          LEARN_ORIGIN_TOKEN: ${{ secrets.LEARN_ORIGIN_TOKEN }}
+          LEARN_ADMIN_TOKEN: ${{ secrets.LEARN_ADMIN_TOKEN }}
+          ACCESS_TEAM_DOMAIN: ${{ secrets.ACCESS_TEAM_DOMAIN }}
+          ACCESS_AUD: ${{ secrets.ACCESS_AUD }}
+          ACCESS_EMAIL: ${{ secrets.ACCESS_EMAIL }}
+        run: |
+          set -euo pipefail
+          : "${CLOUDFLARE_ACCOUNT_ID:?}" "${CLOUDFLARE_API_TOKEN:?}" "${LEARN_ORIGIN_TOKEN:?}"
+          umask 077
+          secrets_file=$(mktemp "$RUNNER_TEMP/learn-secrets-XXXXXX.json")
+          trap 'rm -f "$secrets_file"' EXIT
+          : "${LEARN_ADMIN_TOKEN:?}" "${ACCESS_TEAM_DOMAIN:?}" "${ACCESS_AUD:?}" "${ACCESS_EMAIL:?}"
+          jq -n 'env | {LEARN_ORIGIN_TOKEN,LEARN_ADMIN_TOKEN,ACCESS_TEAM_DOMAIN,ACCESS_AUD,ACCESS_EMAIL}' > "$secrets_file"
+          unset LEARN_ORIGIN_TOKEN LEARN_ADMIN_TOKEN ACCESS_TEAM_DOMAIN ACCESS_AUD ACCESS_EMAIL
+          ./node_modules/.bin/cf deploy --prebuilt --secrets-file "$secrets_file"
+      - name: Verify static export, indexing policy and API
+        run: bash ../.github/scripts/check-web.sh
+
+  report:
+    if: always() && github.repository == 'asari194617/taskly-learn'
+    needs: [api, web]
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      contents: read
+      pull-requests: write
+    env:
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+      API_STATUS: ${{ needs.api.result }}
+      WEB_STATUS: ${{ needs.web.result }}
+    steps:
+      - name: Alert Discord on production failures
+        if: needs.api.result != 'success' || needs.web.result != 'success'
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+        run: |
+          set -euo pipefail
+          : "${DISCORD_WEBHOOK_URL:?}"
+          jq -n '{
+            allowed_mentions: {parse: []},
+            embeds: [{
+              title: "Taskly Learn 本番デプロイを確認してください",
+              url: env.RUN_URL,
+              color: 14764073,
+              description: ("main • " + env.GITHUB_SHA[0:12]),
+              fields: [
+                {name: "API / Atlas", value: env.API_STATUS, inline: true},
+                {name: "Workers", value: env.WEB_STATUS, inline: true}
+              ]
+            }]
+          }' | curl --fail --silent --show-error --max-time 15 --retry 2 \
+            -H 'Content-Type: application/json' -d @- "$DISCORD_WEBHOOK_URL"
+      - name: Report deployment and schema result on merged PR
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PUBLISHED: ${{ needs.api.outputs.published }}
+          READY: ${{ needs.api.outputs.ready }}
+        run: |
+          set -euo pipefail
+          if [[ "$READY" == success ]]; then
+            result="適用確認済み（差分なしを含む）。対象の API と DB の疎通を確認しました。"
+          elif [[ "$PUBLISHED" == success ]]; then
+            result="適用結果を確認できませんでした。本番の Atlas と配備ログを確認してください。"
+          else
+            result="リリースを確認できませんでした。"
+          fi
+          {
+            echo '### Taskly Learn 本番デプロイ'
+            echo
+            echo "- Atlas　$result"
+            echo "- API　$API_STATUS"
+            echo "- Workers　$WEB_STATUS"
+            echo "- [実行ログと対象コミット]($RUN_URL)　${GITHUB_SHA:0:12}"
+          } | tee "$RUNNER_TEMP/deploy-result.md" >> "$GITHUB_STEP_SUMMARY"
+          pr=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls" \
+            --jq '[.[] | select(.base.ref=="main" and .merged_at != null)][0].number // empty')
+          if [[ "$pr" =~ ^[0-9]+$ ]]; then
+            gh pr comment "$pr" -R "$GITHUB_REPOSITORY" -F "$RUNNER_TEMP/deploy-result.md"
+          fi

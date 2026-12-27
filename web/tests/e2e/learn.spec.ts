@@ -1,0 +1,221 @@
+import type { Page } from "@playwright/test";
+import { capture, expect, test } from "./fixtures";
+
+const first = "このグラフは時間と温度の関係を示している。";
+const model = "This graph shows the relationship between time and temperature.";
+const alternative = "This graph shows how temperature changes over time.";
+const button = (page: Page, name: string | RegExp) =>
+  page.getByRole("button", { name, exact: true });
+const field = (page: Page) => page.getByRole("textbox", { name: "あなたの解答" });
+
+async function start(page: Page) {
+  await page.goto("/");
+  await button(page, "学習をはじめる").click();
+  await expect(page.getByText(first)).toBeVisible();
+}
+
+test("the catalog withholds solutions and the API validates blank, unknown and oversized answers", async ({
+  request,
+}) => {
+  const response = await request.get("/api/catalog");
+  expect(response.ok()).toBe(true);
+  expect(response.headers()["x-robots-tag"]).toContain("noindex");
+  const data = await response.json();
+  const question = data.subjects[0].units[0].questions[0];
+  expect(Object.keys(question).sort()).toEqual(["hint", "id", "prompt", "required"]);
+  expect(question.prompt).toBe(first);
+  expect(JSON.stringify(data)).not.toContain(model);
+
+  for (const [answer, questionId, status] of [
+    ["   ", question.id, 400],
+    ["a".repeat(501), question.id, 400],
+    ["x", "missing-question", 404],
+  ] as const) {
+    const result = await request.post("/api/check", { data: { questionId, answer } });
+    expect(result.status()).toBe(status);
+    expect(Object.keys(await result.json())).toEqual(["error"]);
+  }
+});
+
+test("keyboard users can reveal hints, submit normalized English and retain progress across reloads", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await expect(page.locator('meta[name="robots"]').first()).toHaveAttribute("content", /noindex/);
+  await expect(button(page, "学習をはじめる")).toBeVisible();
+  await capture(page, "course");
+  await button(page, "学習をはじめる").press("Enter");
+  const answer = field(page);
+  await expect(button(page, "答え合わせ")).toBeDisabled();
+  await page.getByText("ヒント", { exact: true }).press("Enter");
+  await expect(page.getByText(/the relationship between A and B/)).toBeVisible();
+  await answer.fill("  ");
+  await expect(button(page, "答え合わせ")).toBeDisabled();
+  await answer.fill("  This   graph shows the relationship between time and temperature ");
+  await capture(page, "writing");
+  await page.keyboard.press("Tab");
+  await expect(button(page, "答え合わせ")).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("heading", { name: "正解！" })).toBeFocused();
+  await expect(page.getByText(model, { exact: true })).toBeVisible();
+  await expect(page.getByText(alternative, { exact: true })).toBeVisible();
+  await capture(page, "answer");
+  await button(page, "次へ").press("Enter");
+  await expect(answer).toHaveValue("");
+  await expect(page.getByText("このポンプは故障しているようだ。")).toBeVisible();
+  await button(page, "演習を閉じる").click();
+  await page.reload();
+  await expect(button(page, /Unit 1 基本構文 1 \/ 4問/)).toBeVisible();
+  await button(page, "つづきから").click();
+  await expect(page.getByText("このポンプは故障しているようだ。")).toBeVisible();
+});
+
+test("a plausible paraphrase with AI offline is not graded as wrong and can be edited and retried", async ({
+  page,
+}) => {
+  await start(page);
+  const candidate = "This chart illustrates how the temperature varies with time.";
+  await field(page).fill(candidate);
+  const pending = page.waitForResponse("**/api/check");
+  await button(page, "答え合わせ").click();
+  expect((await pending).status()).toBe(503);
+  await expect(page.getByRole("main").getByRole("alert")).toContainText("採点を保留しました");
+  await expect(field(page)).toHaveValue(candidate);
+  await expect(page.getByText("不正解")).toHaveCount(0);
+  await field(page).fill(alternative);
+  await button(page, "もう一度送信").click();
+  await expect(page.getByRole("heading", { name: "正解！" })).toBeVisible();
+});
+
+test("wrong answers are reviewable on mobile, with length enforcement and no overflow", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 360, height: 740 });
+  await page.goto("/");
+  await expect(button(page, /Unit 7 関係代名詞/)).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+  await capture(page, "mobile");
+  await button(page, /Unit 1 基本構文/).click();
+  await field(page).fill("z".repeat(501));
+  await expect(field(page)).toHaveValue("z".repeat(500));
+  const pending = page.waitForResponse("**/api/check");
+  await button(page, "答え合わせ").click();
+  expect(await (await pending).json()).toMatchObject({ correct: false, method: "reject" });
+  await expect(page.getByRole("heading", { name: "不正解" })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+  await button(page, "演習を閉じる").click();
+  await button(page, "復習").click();
+  await button(page, "復習をはじめる").click();
+  await expect(page.getByText(first)).toBeVisible();
+  await field(page).fill("unrelated");
+  await button(page, "答え合わせ").click();
+  await button(page, "結果を見る").click();
+  await expect(page.getByText("1問中 0問正解")).toBeVisible();
+  await button(page, "間違えた問題を解き直す").click();
+  await field(page).fill(model);
+  await button(page, "答え合わせ").click();
+  await button(page, "結果を見る").click();
+  await expect(page.getByText("1問中 1問正解")).toBeVisible();
+  await button(page, "学習に戻る").click();
+  await button(page, "復習").click();
+  await expect(page.getByText("復習する問題はありません。")).toBeVisible();
+  await page.reload();
+  await expect(button(page, /Unit 1 基本構文 1 \/ 4問/)).toBeVisible();
+  await button(page, "学習記録").click();
+  await expect(page.getByText("33%")).toBeVisible();
+});
+
+test("completing a required unit advances the starting point and all mode includes extra problems", async ({
+  page,
+}) => {
+  await start(page);
+  const answers = [
+    model,
+    "This pump appears to be broken.",
+    "This software allows us to measure vibrations.",
+    "Let me check the wiring diagram.",
+  ];
+  for (const [index, answer] of answers.entries()) {
+    await expect(page.getByRole("progressbar")).toHaveAttribute("value", String(index + 1));
+    await field(page).fill(answer);
+    await button(page, "答え合わせ").click();
+    await expect(page.getByRole("heading", { name: "正解！" })).toBeVisible();
+    await button(page, index === answers.length - 1 ? "結果を見る" : "次へ").click();
+  }
+  await expect(page.getByText("4問中 4問正解")).toBeVisible();
+  await button(page, "学習に戻る").click();
+  await expect(button(page, /Unit 1 基本構文 4 \/ 4問/)).toBeVisible();
+  await expect(page.getByRole("heading", { name: /Unit 2/ })).toBeVisible();
+  await button(page, /全問 69問/).click();
+  await expect(button(page, /Unit 1 基本構文 4 \/ 10問/)).toBeVisible();
+  await button(page, /Unit 2 動詞の構文と受動態/).click();
+  await expect(page.getByRole("progressbar")).toHaveAttribute("max", "9");
+});
+
+test("a transient catalog outage can be retried without refreshing", async ({ page }) => {
+  await page.route("**/api/catalog", (route) => route.abort(), { times: 1 });
+  await page.goto("/");
+  await expect(page.getByRole("main").getByRole("alert")).toHaveText(/通信できませんでした/);
+  await button(page, "再読み込み").click();
+  await expect(button(page, /必修 28問/)).toHaveAttribute("aria-pressed", "true");
+  await expect(button(page, /Unit 1 基本構文/)).toBeVisible();
+});
+
+test("blocked storage warns the learner and still supports the current session", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    Storage.prototype.setItem = () => {
+      throw new DOMException("Storage full", "QuotaExceededError");
+    };
+  });
+  await start(page);
+  await field(page).fill(model);
+  await button(page, "答え合わせ").click();
+  await expect(page.getByRole("main").getByRole("alert")).toContainText("保存できません");
+  await button(page, "演習を閉じる").click();
+  await expect(button(page, /Unit 1 基本構文 1 \/ 4問/)).toBeVisible();
+  await page.reload();
+  await expect(button(page, /Unit 1 基本構文 0 \/ 4問/)).toBeVisible();
+});
+
+test("rate limiting preserves the answer and an invalid response cannot award credit", async ({
+  page,
+}) => {
+  await start(page);
+  await field(page).fill(model);
+  await page.route("**/api/check", (route) => route.fulfill({ status: 429 }), { times: 1 });
+  await button(page, "答え合わせ").click();
+  const warning = page.getByRole("main").getByRole("alert");
+  await expect(warning).toContainText("送信回数の上限");
+  await expect(field(page)).toHaveValue(model);
+  await page.route("**/api/check", (route) => route.fulfill({ json: { correct: true } }), {
+    times: 1,
+  });
+  await button(page, "もう一度送信").click();
+  await expect(warning).toContainText("受信したデータを読み取れません");
+  await button(page, "演習を閉じる").click();
+  await expect(button(page, /Unit 1 基本構文 0 \/ 4問/)).toBeVisible();
+  await button(page, "学習記録").click();
+  await expect(page.getByText("0%", { exact: true })).toBeVisible();
+});
+
+test("the course and exercise follow the system color scheme", async ({ page }) => {
+  await page.emulateMedia({ colorScheme: "dark" });
+  await page.goto("/");
+  await expect(button(page, "学習をはじめる")).toBeVisible();
+  const body = page.locator("body");
+  await expect(body).toHaveCSS("background-color", "rgb(16, 30, 43)");
+  await expect(body).toHaveCSS("color", "rgb(241, 248, 255)");
+  await capture(page, "dark");
+  await button(page, "学習をはじめる").click();
+  await expect(field(page)).toHaveCSS("background-color", "rgb(20, 39, 55)");
+  await field(page).fill(model);
+  await expect(field(page)).toHaveCSS("background-color", "rgb(27, 46, 64)");
+  await capture(page, "writing-dark");
+  await page.emulateMedia({ colorScheme: "light" });
+  await expect(body).toHaveCSS("background-color", "rgb(255, 255, 255)");
+  await expect(field(page)).toHaveValue(model);
+  await button(page, "答え合わせ").click();
+  await expect(page.getByRole("heading", { name: "正解！" })).toBeVisible();
+});

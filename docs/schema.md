@@ -1,0 +1,49 @@
+# 教材スキーマと Atlas
+
+MariaDB 11.8 の InnoDB を使用します。文字列は UTF-8（utf8mb4）、公開 ID は大文字と小文字を区別する ASCII です。学習進捗は利用者のブラウザに保存し、DB に解答履歴や個人情報を保管しません。
+
+## 科目を増やす
+
+| テーブル | 1 行の意味 | 一意性 |
+| --- | --- | --- |
+| `subjects` | 科目 | `id` と `position` がそれぞれ一意 |
+| `units` | 科目内の単元 | `id` が一意、`(subject_id, position)` が一意 |
+| `questions` | 単元内の問題。`required` は必修フラグ | `id` が一意、`(unit_id, position)` が一意 |
+| `answers` | 一つの正解例 | 主キーは `(question_id, position)`。同じ問題の同一解答を重複登録できない |
+
+科目、単元、問題、解答は順に 1 対多の外部キーで結びます。親の削除は依存行がある間拒否されます。親 ID と表示順の複合キーは親から子を取得する索引も兼ねます。並べ替えても ID は変えず、廃止した問題の ID を再利用しないでください。
+
+解答は 500 字以内で、`position = 0` が模範解答、正の値が別解です。主キーで模範解答の重複を拒否し、全マイグレーション適用後に模範解答が欠けていないことを CI で検査します。別科目の追加は同じ 4 表への挿入で行えます。
+
+## 変更を検証する
+
+1. 適用済み SQL は変更せず、`migrations/` に既存の最大バージョンより大きい `YYYYMMDDHHMM_name.sql` を追加します。名前は英小文字、数字、アンダースコアを使います。
+2. 以下のコマンドで `atlas.sum` を更新し、SQL とともに PR に含めます。
+
+```bash
+docker compose run --rm --no-deps -v "$PWD/migrations:/migrations:rw" atlas \
+  migrate hash --dir file:///migrations
+```
+
+3. PR と同じ検証をローカルで行う場合は、Docker を起動して次のコマンドを実行します。
+
+```bash
+base=$(mktemp -d)
+git archive origin/main migrations | tar -x -C "$base"
+bash scripts/schema-plan.sh "$base/migrations" migrations "$base/plan.txt"
+cat "$base/plan.txt"
+```
+
+初回で `origin/main` に `migrations/` がない場合は `git archive` の行を省きます。検証には一時 DB を使い、終了時にコンテナを破棄します。
+
+## PR から本番まで
+
+`Schema plan` では、過去の SQL の書き換えと途中への差し込みを拒否し、Atlas でチェックサムを検証します。一時 DB に PR のベースを再現し、仮マージ後の SQL を `atlas migrate apply --dry-run` で確認してから同じ DB に適用します。計画は GitHub Actions の `atlas-plan` 成果物に 30 日間保存します。
+
+通常の PR は検証結果と計画をコメントし、長い計画は成果物へリンクします。フォークと Dependabot では、既定ブランチ上の [workflow_run](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#workflow_run) が PR とコミットの一致を確認してから結果と計画へのリンクだけを投稿します。書き込み側でフォークのコードや成果物を読み込みません。
+
+この計画が示すのはベースからの差分です。実際の本番 DB との手動変更による差分までは検出しません。本番用の権限は PR に渡さず、マージされた `main` のリリースで対象 DB の適用履歴に従って [Atlas の版管理マイグレーション](https://atlasgo.io/versioned/apply) を実行します。デプロイ結果は対象 PR に記録します。
+
+MariaDB の [DDL には暗黙のコミット](https://mariadb.com/docs/server/reference/sql-statements/transactions/sql-statements-that-cause-an-implicit-commit) があるため、適用は `--tx-mode none` を使用します。列削除などの非互換変更は先に依存コードを外し、バックアップの復元を検証してから別 PR にします。中断時は `atlas migrate status` で適用位置と実 DB を照合し、途中まで実行された SQL を確認してから復旧してください。
+
+設計の参考にしたのは、[DB 設計と正規化の整理](https://zenn.dev/yuta0824/articles/61de26ebdc0e6c) と [メドレーの PR ベースの plan / apply 運用](https://developer.medley.jp/entry/2026/12/01/100000/) です。

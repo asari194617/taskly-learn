@@ -1,0 +1,17 @@
+{
+  "files": {
+    "includes": [
+      "src/**",
+      "worker/**",
+      ".storybook/**",
+      "tests/**",
+      "*.ts",
+      "*.mjs",
+      "*.json",
+      "!package-lock.json",
+      "!next-env.d.ts"
+    ]
+  },
+  "formatter": { "indentStyle": "space", "lineWidth": 100 },
+  "linter": { "enabled": true, "rules": { "preset": "recommended" } }
+}

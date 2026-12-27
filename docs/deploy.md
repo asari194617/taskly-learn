@@ -1,0 +1,34 @@
+# 本番デプロイ
+
+[Deploy production](../.github/workflows/deploy.yml) は保護した `main` へのマージで起動します。実行中の配備は中断せず、リリース公開前と Workers 配信前に最新の `main` と対象 SHA を照合します。複数のマージが続く場合、先行する変更も最新の SHA に含まれます。
+
+## 初回設定
+
+[ホストの初期設定](../deploy/README.md)を済ませ、GitHub の `production` 環境は `main` だけに配備を許可します。Cloudflare のトークンには対象アカウントの Worker とカスタムドメインの配備に必要な権限を付与します。
+
+| 登録場所 | 名前 | 内容 |
+| --- | --- | --- |
+| production の Secret | `CLOUDFLARE_API_TOKEN` | Cloudflare CLI 用 API トークン |
+| production の Variable | `CLOUDFLARE_ACCOUNT_ID` | 対象アカウント |
+| production の Secret | `LEARN_ORIGIN_TOKEN` | API ホストと共有するランダムな値。Workers の Secret として配信 |
+| production の Secret | `LEARN_ADMIN_TOKEN` | 管理 API 専用の乱数。通常の中継トークンとは分けます |
+| production の Secret | `ACCESS_TEAM_DOMAIN`、`ACCESS_AUD`、`ACCESS_EMAIL` | Cloudflare Access のチームドメイン、対象アプリの Audience、許可済みのメールアドレス |
+| production の Variable | `NEXT_PUBLIC_SENTRY_DSN` | ブラウザ用の公開 DSN |
+| production の Variable | `NEXT_PUBLIC_DD_APPLICATION_ID`、`NEXT_PUBLIC_DD_CLIENT_TOKEN`、`NEXT_PUBLIC_DD_SITE` | ブラウザ用の Datadog RUM 設定 |
+| リポジトリの Secret | `DISCORD_WEBHOOK_URL` | 本番障害通知用の Webhook |
+
+`NEXT_PUBLIC_` が付く値はビルドしたファイルから読み取れます。監視用の秘密鍵、Cohere、DeepInfra、OpenAI の API キー、DB パスワードは配備先ホストで管理します。[監視の設定](observability.md)も参照してください。
+
+## 配備の流れ
+
+1. `api` ジョブが Go の Linux amd64 バイナリ、バージョン付き SQL、`atlas.sum` をまとめます。公開リリース `learn-<SHA>` にアーカイブと SHA-256 を添付します。公開リリースに秘密や授業資料の原本を含めないでください。
+2. 本番ホストの `taskly-learn.timer` がリリースを取得し、最新のコミット、タグ、配布元、アーカイブのダイジェストを確認します。ホスト側で Atlas の適用を終えてから API を切り替えます。Actions に本番の SSH 鍵や DB 接続情報は不要です。
+3. `/learn/healthz` が DB と疎通でき、`X-Learn-Revision` が対象 SHA と一致するまで Actions が待機します。PR に報告する Atlas の適用確認はこの切り替えを根拠とし、差分なしも含みます。SQL の個々の実行結果はホストのログで確認できます。
+4. `web` ジョブが Next.js の静的出力と API プロキシをビルドします。Cloudflare CLI のドライラン後に同じ成果物を配信し、公開 HTML の一致、noindex、教材取得を確認します。
+5. `report` ジョブが対象 PR に結果とログへのリンクを追加します。失敗時は Discord に実行結果を Embed で送信します。
+
+## 障害時
+
+- API の配備を確認できない場合、ホストで `sudo journalctl -u taskly-learn.service -n 100` を確認します。DB に一部だけ反映された変更がある場合は、再試行の前に反映済みの内容を確認してください。
+- Workers 配信で失敗した場合は、先に API の更新が完了している可能性があります。既存の画面との互換性を保てるよう、列の追加と削除は段階的に行います。
+- 一時的な障害の復旧後は、最新の `main` に対応する Actions の失敗ジョブを再実行できます。既存リリースを上書きせず、再ビルド結果と配布物を照合します。恒久的な修正は PR で行い、適用済み SQL は編集せず新たなマイグレーションを追加します。

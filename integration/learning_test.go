@@ -1,0 +1,297 @@
+// Package integration exercises the HTTP contract with the migrated MariaDB
+// catalog. The tests are read-only and use a grader with no API credential.
+package integration
+
+import (
+	"bytes"
+	"database/sql"
+	"encoding/json"
+	"io"
+	"maps"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/asari194617/taskly-learn/internal/api"
+	"github.com/asari194617/taskly-learn/internal/grading"
+	"github.com/asari194617/taskly-learn/internal/store"
+	_ "github.com/go-sql-driver/mysql"
+)
+
+const (
+	originToken = "integration-origin"
+	clientIP    = "192.0.2.1"
+	model       = "This graph shows the relationship between time and temperature."
+	alternative = "This graph shows how temperature changes over time."
+)
+
+type discardMetrics struct{}
+
+func (discardMetrics) Record(string, time.Duration) {}
+func (discardMetrics) Error(error)                  {}
+
+func start(t *testing.T, token string) (*httptest.Server, *sql.DB) {
+	t.Helper()
+	dsn := os.Getenv("TEST_DATABASE_DSN")
+	if dsn == "" {
+		t.Skip("set TEST_DATABASE_DSN to run against migrated MariaDB")
+	}
+	db, err := sql.Open("mysql", dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	srv := httptest.NewServer(api.New(store.New(db), grading.New(""), discardMetrics{}, token))
+	t.Cleanup(srv.Close)
+	return srv, db
+}
+
+func request(t *testing.T, srv *httptest.Server, method, path, body, token, ip string, want int, authorization ...string) []byte {
+	t.Helper()
+	req, err := http.NewRequestWithContext(t.Context(), method, srv.URL+path, strings.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if token != "" {
+		req.Header.Set("X-Learn-Token", token)
+	}
+	if ip != "" {
+		req.Header.Set("CF-Connecting-IP", ip)
+	}
+	for _, value := range authorization {
+		req.Header.Add("Authorization", value)
+	}
+	if method == "POST" {
+		req.Header.Set("Content-Type", "application/json; charset=utf-8")
+	}
+	resp, err := srv.Client().Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if !strings.Contains(resp.Header.Get("X-Robots-Tag"), "noindex") || resp.Header.Get("Cache-Control") != "no-store" {
+		t.Fatalf("%s %s is indexable or cacheable", method, path)
+	}
+	data, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp.StatusCode != want {
+		t.Fatalf("%s %s returned %d, want %d: %.120s", method, path, resp.StatusCode, want, data)
+	}
+	return data
+}
+
+func submission(answer string) string {
+	body, _ := json.Marshal(map[string]string{"questionId": "se-1-1", "answer": answer})
+	return string(body)
+}
+
+func TestIntegrationWriting(t *testing.T) {
+	srv, _ := start(t, originToken)
+	request(t, srv, "GET", "/healthz", "", "", "", 200)
+	data := request(t, srv, "GET", "/api/catalog", "", originToken, clientIP, 200)
+	// Do not let newly added solution fields silently leak into the public response.
+	type question struct {
+		ID, Prompt, Hint string
+		Required         bool
+	}
+	var catalog struct {
+		Subjects []struct {
+			ID, Title string
+			Units     []struct {
+				ID, Title string
+				Questions []question
+			}
+		}
+	}
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&catalog); err != nil {
+		t.Fatal(err)
+	}
+	var first question
+	for _, subject := range catalog.Subjects {
+		if subject.ID == "science-english" && len(subject.Units) > 0 && len(subject.Units[0].Questions) > 0 {
+			first = subject.Units[0].Questions[0]
+		}
+	}
+	if first.ID != "se-1-1" || !first.Required || first.Hint == "" ||
+		first.Prompt != "このグラフは時間と温度の関係を示している。" || bytes.Contains(data, []byte(model)) {
+		t.Fatalf("unexpected public question: %+v", first)
+	}
+	for _, tc := range []struct {
+		name, answer, method string
+		correct              bool
+	}{
+		{"model", model, "exact", true},
+		{"spaces and omitted period", "  This   graph shows the\t relationship between time and temperature  ", "exact", true},
+		{"alternative", strings.TrimSuffix(alternative, "."), "alternative", true},
+		{"unrelated", "Apples are delicious.", "reject", false},
+		{"minimum length", "x", "reject", false},
+		{"maximum length", strings.Repeat("文", 500), "reject", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			data := request(t, srv, "POST", "/api/check", submission(tc.answer), originToken, clientIP, 200)
+			var result struct {
+				Correct                    *bool
+				Method, Model, Explanation string
+				Alternatives               []string
+			}
+			if err := json.Unmarshal(data, &result); err != nil {
+				t.Fatal(err)
+			}
+			if result.Correct == nil || *result.Correct != tc.correct || result.Method != tc.method ||
+				result.Model != model || !slices.Contains(result.Alternatives, alternative) || result.Explanation == "" {
+				t.Fatalf("unexpected feedback: %s", data)
+			}
+		})
+	}
+}
+
+func TestIntegrationInvalidRequests(t *testing.T) {
+	srv, _ := start(t, originToken)
+	request(t, srv, "GET", "/api/catalog", "", "", clientIP, 403)
+	request(t, srv, "GET", "/api/catalog", "", originToken, "not-an-ip", 403)
+	request(t, srv, "GET", "/api/check", "", originToken, clientIP, 405)
+	request(t, srv, "GET", "/api/unknown", "", originToken, clientIP, 404)
+
+	for _, tc := range []struct{ name, body string }{
+		{"empty", ""},
+		{"not an object", "[]"},
+		{"truncated", `{"answer":`},
+		{"missing closing brace", `{"answer":"hello"`},
+		{"control character", submission("bad\x00answer")},
+		{"unpaired surrogate", `{"questionId":"se-1-1","answer":"\uD800"}`},
+		{"missing answer", `{"questionId":"se-1-1"}`},
+		{"unknown field", `{"questionId":"se-1-1","answer":"a","correct":true}`},
+		{"duplicate key", `{"questionId":"se-1-1","answer":"a","answer":"b"}`},
+		{"two objects", submission("x") + " {}"},
+		{"invalid id", `{"questionId":"abc def","answer":"x"}`},
+		{"non-string", `{"questionId":"se-1-1","answer":3}`},
+		{"blank", submission(" \t　 ")},
+		{"too many characters", submission(strings.Repeat("文", 501))},
+		{"oversized body", submission("x") + strings.Repeat(" ", 8192)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			data := request(t, srv, "POST", "/api/check", tc.body, originToken, clientIP, 400)
+			assertError(t, data, "invalid_input")
+		})
+	}
+	data := request(t, srv, "POST", "/api/check", `{"questionId":"missing","answer":"x"}`, originToken, clientIP, 404)
+	assertError(t, data, "not_found")
+
+	// This plausible paraphrase would use the AI service. An unavailable
+	// grader must never produce a false incorrect result or disclose answers.
+	data = request(t, srv, "POST", "/api/check", submission("The chart illustrates how the temperature varies with time."), originToken, clientIP, 503)
+	assertError(t, data, "grading_unavailable")
+}
+
+func assertError(t *testing.T, data []byte, code string) {
+	t.Helper()
+	var result map[string]string
+	if err := json.Unmarshal(data, &result); err != nil || len(result) != 1 || result["error"] != code {
+		t.Fatalf("expected only error %q, got %s", code, data)
+	}
+}
+
+func TestIntegrationClientLimits(t *testing.T) {
+	srv, _ := start(t, originToken)
+	for range 60 {
+		request(t, srv, "POST", "/api/check", submission(model), originToken, clientIP, 200)
+	}
+	data := request(t, srv, "GET", "/api/catalog", "", originToken, clientIP, 429)
+	assertError(t, data, "rate_limited")
+	request(t, srv, "GET", "/api/catalog", "", originToken, "2001:db8::1", 200)
+	request(t, srv, "GET", "/healthz", "", "", "", 200)
+}
+
+func TestIntegrationDatabaseOutage(t *testing.T) {
+	srv, db := start(t, "")
+	request(t, srv, "GET", "/healthz", "", "", "", 200)
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	assertError(t, request(t, srv, "GET", "/healthz", "", "", "", 503), "internal_error")
+	assertError(t, request(t, srv, "GET", "/api/catalog", "", "", "", 500), "internal_error")
+	assertError(t, request(t, srv, "POST", "/api/check", submission(model), "", "", 500), "internal_error")
+}
+
+func TestIntegrationAdmin(t *testing.T) {
+	token := strings.Repeat("x", 32)
+	t.Setenv("LEARN_ADMIN_TOKEN", token)
+	t.Setenv("LEARN_REVISION", "test-revision")
+	t.Setenv("COHERE_API_KEY", "test-config")
+	t.Setenv("DEEPINFRA_API_KEY", "")
+	t.Setenv("OPENAI_API_KEY", "")
+	srv, db := start(t, originToken)
+	bearer := "Bearer " + token
+	request(t, srv, "GET", "/api/admin", "", "", clientIP, 403, bearer)
+	request(t, srv, "GET", "/api/admin", "", originToken, clientIP, 401)
+	request(t, srv, "GET", "/api/admin", "", originToken, clientIP, 401, "Bearer wrong")
+	request(t, srv, "POST", "/api/admin", "", originToken, clientIP, 405, bearer)
+	for _, answer := range []string{model, alternative, "Nonsense."} {
+		request(t, srv, "POST", "/api/check", submission(answer), originToken, clientIP, 200)
+	}
+	request(t, srv, "POST", "/api/check", submission("The chart illustrates how the temperature varies with time."), originToken, clientIP, 503)
+	data := request(t, srv, "GET", "/api/admin", "", originToken, clientIP, 200, bearer)
+	var got struct {
+		Revision  string
+		Providers map[string]bool
+		Grading   map[string]int
+		Subjects  []struct {
+			ID, Title string
+			Units     []struct {
+				ID, Title       string
+				Total, Required int
+			}
+		}
+	}
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Revision != "test-revision" || !maps.Equal(got.Providers, map[string]bool{"cohere": true, "deepinfra": false, "openai": false}) ||
+		!maps.Equal(got.Grading, map[string]int{"exact": 1, "alternative": 1, "reject": 1, "pending": 1, "ai": 0}) {
+		t.Fatal("incorrect provider configuration or grading aggregates")
+	}
+	total, required := 0, 0
+	for _, subject := range got.Subjects {
+		if subject.ID != "science-english" {
+			continue
+		}
+		if subject.Title != "科学技術英語" || len(subject.Units) != 7 {
+			t.Fatal("unexpected science English curriculum")
+		}
+		for _, unit := range subject.Units {
+			if unit.ID == "" || unit.Title == "" || unit.Required != 4 || unit.Total < unit.Required {
+				t.Errorf("unexpected unit: %+v", unit)
+			}
+			total += unit.Total
+			required += unit.Required
+		}
+	}
+	if total != 69 || required != 28 {
+		t.Fatalf("got %d questions (%d required)", total, required)
+	}
+	for _, value := range []string{token, originToken, clientIP, "test-config", model, alternative, "Nonsense."} {
+		if bytes.Contains(data, []byte(value)) {
+			t.Fatal("unexpected raw value in dashboard response")
+		}
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	assertError(t, request(t, srv, "GET", "/api/admin", "", originToken, clientIP, 500, bearer), "internal_error")
+}
+
+func TestIntegrationAdminDisabled(t *testing.T) {
+	t.Setenv("LEARN_ADMIN_TOKEN", strings.Repeat("x", 31))
+	srv, _ := start(t, originToken)
+	assertError(t, request(t, srv, "GET", "/api/admin", "", originToken, clientIP, 404), "not_found")
+}

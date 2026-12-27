@@ -1,0 +1,131 @@
+@import "@fontsource-variable/nunito";
+@import "@fontsource/m-plus-rounded-1c/500.css";
+@import "@fontsource/m-plus-rounded-1c/800.css";
+:root {
+  --ink: #203550;
+  --muted: #576d83;
+  --line: #e1e9ef;
+  --teal: #00796f;
+  --mint: #dff9f3;
+  --sun: #ffda56;
+  --page: white;
+  --surface: white;
+  --focus: #1969bf;
+  --action-text: white;
+  --action-hover: #006f65;
+  --action-edge: #005c58;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not(:has(.learn-admin)) {
+    color-scheme: dark;
+    --page: #101e2b;
+    --surface: #1b2e40;
+    --ink: #f1f8ff;
+    --muted: #b6cada;
+    --line: #344d60;
+    --teal: #55e4c9;
+    --mint: #163f44;
+    --focus: #86caff;
+    --action-text: #083932;
+    --action-hover: #7bf0d9;
+    --action-edge: #199b8c;
+  }
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  color: var(--ink);
+  background: var(--page);
+  font:
+    500 16px / 1.6 "Nunito Variable",
+    "M PLUS Rounded 1c",
+    sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+button,
+input,
+textarea,
+select {
+  color: inherit;
+  font: inherit;
+}
+button,
+select {
+  cursor: pointer;
+}
+button {
+  border: 0;
+  background: none;
+  padding: 0;
+  font-weight: 800;
+  touch-action: manipulation;
+}
+button:disabled {
+  cursor: default;
+}
+button:focus-visible,
+select:focus-visible,
+textarea:focus-visible,
+a:focus-visible,
+summary:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 4px;
+}
+h1,
+h2,
+h3,
+p {
+  margin: 0;
+}
+h1,
+h2,
+h3,
+strong {
+  font-weight: 800;
+}
+svg {
+  display: block;
+  flex-shrink: 0;
+}
+.action {
+  color: var(--action-text);
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  gap: 10px;
+  background: var(--teal);
+  box-shadow: 0 5px 0 var(--action-edge);
+  padding: 13px 30px;
+  border-radius: 17px;
+  font-size: 17px;
+  line-height: 1.6;
+  min-height: 48px;
+}
+.action:hover {
+  background: var(--action-hover);
+}
+.action:active {
+  transform: translateY(3px);
+  box-shadow: 0 2px 0 var(--action-edge);
+}
+.frame {
+  max-width: 1016px;
+  margin-inline: auto;
+  padding-inline: 28px;
+}
+@media (max-width: 650px) {
+  .frame {
+    padding-inline: 16px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms;
+    transition-duration: 0.01ms;
+    scroll-behavior: auto;
+  }
+}

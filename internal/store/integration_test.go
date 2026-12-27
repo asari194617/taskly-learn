@@ -1,0 +1,91 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"os"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+	"unicode/utf8"
+
+	_ "github.com/go-sql-driver/mysql"
+)
+
+// TestIntegrationStore reads the Atlas-migrated database without altering fixtures.
+func TestIntegrationStore(t *testing.T) {
+	dsn := os.Getenv("TEST_DATABASE_DSN")
+	if dsn == "" {
+		t.Skip("TEST_DATABASE_DSN not set")
+	}
+	db, err := sql.Open("mysql", dsn)
+	if err != nil {
+		t.Fatal("invalid TEST_DATABASE_DSN")
+	}
+	defer db.Close()
+	// This also verifies that every query releases its connection.
+	db.SetMaxOpenConns(1)
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	s := New(db)
+	if err := s.Ping(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	catalog, err := s.Catalog(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	idx := slices.IndexFunc(catalog.Subjects, func(subject Subject) bool {
+		return subject.ID == "science-english"
+	})
+	if idx < 0 {
+		t.Fatal("science-english is missing")
+	}
+	english := catalog.Subjects[idx]
+	sizes := []int{10, 9, 10, 10, 10, 10, 10}
+	if english.Title != "科学技術英語" || len(english.Units) != len(sizes) {
+		t.Fatalf("subject %q, units = %d", english.Title, len(english.Units))
+	}
+	for i, unit := range english.Units {
+		if unit.ID != fmt.Sprintf("se-%d", i+1) || len(unit.Questions) != sizes[i] {
+			t.Fatalf("unit %d = %q, questions = %d", i+1, unit.ID, len(unit.Questions))
+		}
+		for j, question := range unit.Questions {
+			if question.ID != fmt.Sprintf("%s-%d", unit.ID, j+1) || question.Required != (j < 4) {
+				t.Errorf("%s question %d = %q, required = %t", unit.ID, j+1, question.ID, question.Required)
+			}
+			solution, err := s.Solution(ctx, question.ID)
+			if err != nil {
+				t.Fatalf("solution %s: %v", question.ID, err)
+			}
+			if question.Prompt == "" || question.Hint == "" || question.Prompt != solution.Prompt ||
+				solution.Explanation == "" || len(solution.Alternatives) == 0 {
+				t.Errorf("incomplete exercise %s", question.ID)
+			}
+			seen := map[string]bool{}
+			for _, answer := range append([]string{solution.Model}, solution.Alternatives...) {
+				normalized := strings.TrimSuffix(strings.Join(strings.Fields(answer), " "), ".")
+				if normalized == "" || utf8.RuneCountInString(answer) > 500 || seen[normalized] {
+					t.Errorf("empty, overlong or duplicate answer for %s", question.ID)
+				}
+				seen[normalized] = true
+			}
+		}
+	}
+	for _, id := range []string{"", "missing", "' OR 1=1 -- "} {
+		if _, err := s.Solution(ctx, id); !errors.Is(err, sql.ErrNoRows) {
+			t.Errorf("solution %q error = %v, want sql.ErrNoRows", id, err)
+		}
+	}
+	cancel()
+	if _, err := s.Catalog(ctx); !errors.Is(err, context.Canceled) {
+		t.Errorf("catalog after cancellation: %v", err)
+	}
+	if _, err := s.Solution(ctx, "se-1-1"); !errors.Is(err, context.Canceled) {
+		t.Errorf("solution after cancellation: %v", err)
+	}
+}

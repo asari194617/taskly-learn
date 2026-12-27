@@ -1,0 +1,153 @@
+@import "ameba-color-palette.css/ameba-color-palette.css";
+@import "@openameba/spindle-tokens/dist/css/spindle-tokens-font.css";
+@import "@openameba/spindle-tokens/dist/css/spindle-tokens-spacing-mobile.css";
+@import "@openameba/spindle-tokens/dist/css/spindle-tokens-spacing-tablet.css" (min-width: 768px);
+@import "@openameba/spindle-tokens/dist/css/spindle-tokens-spacing-desktop.css" (min-width: 1024px);
+@import "@openameba/spindle-ui/Button/Button.css";
+@import "@openameba/spindle-ui/LinkButton/LinkButton.css";
+@import "@openameba/spindle-ui/Table/Table.css";
+
+.learn-admin {
+  --admin-space: var(--spacing-relative-spacing-lv8);
+  --admin-gap: var(--spacing-relative-spacing-lv6);
+  --Table-caption-color: var(--color-text-accent-primary);
+  --Table-caption-fontSize: 1rem;
+  --Table-caption-fontWeight: bold;
+  --Table-head-padding: var(--spacing-relative-spacing-lv4);
+  --Table-cell-padding: var(--spacing-relative-spacing-lv4);
+  --Table-footer-padding: var(--spacing-relative-spacing-lv4);
+  --Table-footer-fontWeight: bold;
+  --Table-borderRadius: 8px;
+  min-height: 100vh;
+  background: var(--color-background);
+  color: var(--color-text-high-emphasis);
+  font:
+    normal 1rem / 1.6 var(--font-font-family-basic-version-2),
+    sans-serif;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.learn-admin .admin-frame {
+  max-width: 68rem;
+  margin-inline: auto;
+  padding-inline: var(--admin-space);
+}
+.learn-admin header {
+  background: var(--color-surface-primary);
+  border-bottom: 1px solid var(--color-border-low-emphasis);
+}
+.learn-admin header .admin-frame,
+.admin-actions,
+.admin-panel dl > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--spacing-relative-spacing-lv4);
+}
+.learn-admin header .admin-frame {
+  flex-wrap: wrap;
+  min-height: 4rem;
+  padding-block: var(--spacing-relative-spacing-lv4);
+}
+.learn-admin header strong,
+.admin-panel dd {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-relative-spacing-lv3);
+  font-weight: 700;
+}
+.learn-admin header strong {
+  color: var(--color-text-accent-primary);
+  font-size: 1.125rem;
+}
+.admin-actions {
+  padding-block: var(--admin-space);
+}
+.admin-actions h1 {
+  font-size: 1.5rem;
+  font-weight: 700;
+}
+.admin-grid,
+.admin-sidebar {
+  display: grid;
+  gap: var(--admin-space);
+  align-items: start;
+}
+@media (min-width: 800px) {
+  .admin-grid {
+    grid-template-columns: minmax(0, 1.8fr) minmax(18rem, 1fr);
+  }
+}
+.admin-panel,
+.learn-admin [role="alert"] {
+  padding: var(--admin-space);
+  background: var(--color-surface-primary);
+  border-radius: 16px;
+}
+.learn-admin [role="alert"] {
+  border-left: 4px solid var(--color-text-caution);
+}
+.admin-panel h2 {
+  font-size: 1.125rem;
+  font-weight: 700;
+}
+.admin-panel p,
+.admin-release {
+  color: var(--color-text-medium-emphasis);
+  font-size: 0.875rem;
+  margin-top: var(--spacing-relative-spacing-lv3);
+}
+.admin-release {
+  padding-block: var(--admin-space);
+}
+.admin-panel .spui-Table-frame,
+.admin-panel dl {
+  margin: var(--admin-gap) 0 0;
+}
+.admin-panel .spui-Table-caption {
+  caption-side: top;
+  margin: 0 0 var(--spacing-relative-spacing-lv4);
+}
+.admin-panel tbody .spui-Table-head {
+  background: var(--color-surface-primary);
+  font-weight: 400;
+}
+.admin-panel .spui-Table-head--alignRight,
+.admin-panel .spui-Table-cell--alignRight {
+  white-space: nowrap;
+}
+.admin-panel dl > div {
+  padding-block: var(--spacing-relative-spacing-lv3);
+  font-size: 0.9375rem;
+}
+.admin-panel dl > div + div {
+  border-top: 1px solid var(--color-border-low-emphasis);
+}
+.admin-panel dd {
+  margin: 0;
+}
+.admin-configured {
+  color: var(--color-text-positive);
+}
+@media (prefers-color-scheme: dark) {
+  /* Spindle components resolve their semantic tokens at :root. */
+  :root:has(.learn-admin) {
+    color-scheme: dark;
+    --color-background: var(--gray-100);
+    --color-surface-primary: var(--gray-90);
+    --color-surface-tertiary: var(--white-10-alpha);
+    --color-text-high-emphasis: var(--white-100);
+    --color-text-medium-emphasis: var(--white-80-alpha);
+    --color-text-high-emphasis-inverse: var(--gray-100);
+    --color-text-accent-primary: var(--primary-green-30);
+    --color-text-positive: var(--primary-green-30);
+    --color-text-caution: var(--caution-red-vivid-100);
+    --color-border-low-emphasis: var(--white-10-alpha);
+    --color-border-medium-emphasis: var(--white-20-alpha);
+    --color-surface-accent-primary: var(--primary-green-30);
+    --color-hover-contained-button: var(--primary-green-20);
+    --color-active-contained-button: var(--primary-green-10);
+    --LinkButton--neutral-onHover-backgroundColor: var(--white-20-alpha);
+    --LinkButton--neutral-onActive-backgroundColor: var(--white-20-alpha);
+  }
+}
