@@ -130,10 +130,69 @@ it.each([
   expect(assets).not.toHaveBeenCalled();
 });
 
+it("serves the protected practice page when session validation recovers", async () => {
+  backend
+    .mockResolvedValueOnce(Response.json({ error: "auth_unavailable" }, { status: 503 }))
+    .mockResolvedValueOnce(Response.json({ admin: false }));
+  const response = await worker.fetch(open("/practice", "GET", { Cookie: session }), bindings);
+  expect(response.status).toBe(200);
+  expect(backend).toHaveBeenCalledTimes(2);
+  expect(assets).toHaveBeenCalledTimes(1);
+});
+
+it("returns a retry page for a document when the session check remains unavailable", async () => {
+  backend.mockImplementation(async () => Response.json({}, { status: 503 }));
+  const headers = { Cookie: session, Accept: "text/html" };
+  const response = await worker.fetch(open("/practice?unit=english", "GET", headers), bindings);
+  expect(response.status).toBe(503);
+  expect(response.headers.get("Content-Type")).toContain("text/html");
+  expect(response.headers.get("Retry-After")).toBe("2");
+  expect(await response.text()).toContain('<a href="">このページをもう一度開く</a>');
+  expect(backend).toHaveBeenCalledTimes(2);
+  expect(assets).not.toHaveBeenCalled();
+});
+
+it("keeps a failed flight response machine-readable and requires a valid session", async () => {
+  backend.mockRejectedValue(new Error("connection reset"));
+  const response = await worker.fetch(
+    open("/practice.txt", "GET", { Cookie: session, Accept: "text/html", RSC: "1" }),
+    bindings,
+  );
+  expect(response.status).toBe(503);
+  expect(await response.json()).toEqual({ error: "unavailable" });
+  expect(backend).toHaveBeenCalledTimes(2);
+  expect(assets).not.toHaveBeenCalled();
+});
+
+it("retries a transient assets error while leaving public pages independent of session checks", async () => {
+  assets.mockResolvedValueOnce(new Response(null, { status: 503 }));
+  const response = await worker.fetch(open("/login", "GET", { Accept: "text/html" }), bindings);
+  expect(response.status).toBe(200);
+  expect(assets).toHaveBeenCalledTimes(2);
+  expect(backend).not.toHaveBeenCalled();
+});
+
+it("keeps navigation pinned when that revision's assets are temporarily unavailable", async () => {
+  const revision = "c".repeat(40);
+  assets
+    .mockRejectedValueOnce(new Error("assets"))
+    .mockResolvedValueOnce(new Response(null, { status: 503 }));
+  const response = await worker.fetch(
+    open("/login.txt", "GET", { RSC: "1", "X-Deployment-Id": revision }),
+    bindings,
+  );
+  expect(response.status).toBe(503);
+  expect(await response.json()).toEqual({ error: "unavailable" });
+  expect(assets.mock.calls.map(([request]) => new URL(request.url).pathname)).toEqual(
+    Array(2).fill(`/__learn/${revision}/login.txt`),
+  );
+});
+
 it("redirects revoked sessions, blocks unavailable assets and refuses writes", async () => {
   backend.mockResolvedValue(Response.json({}, { status: 401 }));
   const req = open("/admin", "HEAD", { Cookie: session });
   expect((await worker.fetch(req, bindings)).headers.get("Location")).toBe("/login?returnTo=admin");
+  expect(backend).toHaveBeenCalledTimes(1);
   expect((await worker.fetch(req, {})).status).toBe(503);
   expect((await worker.fetch(open("/login"), {})).status).toBe(503);
   expect((await worker.fetch(open("/admin", "POST"), bindings)).status).toBe(405);
@@ -168,6 +227,26 @@ it.each([
   expect(await response.json()).toEqual({ error: "rate_limited" });
   expect(assets).not.toHaveBeenCalled();
 });
+
+it.each(["/practice", "/auth/callback?code=fixture"])(
+  "shows a safe retry page for a limited document at %s",
+  async (path) => {
+    backend.mockResolvedValue(
+      new Response("private", { status: 429, headers: { "Retry-After": "60" } }),
+    );
+    const response = await worker.fetch(
+      open(path, "GET", { Cookie: session, Accept: "text/html" }),
+      bindings,
+    );
+    expect(response.status).toBe(429);
+    expect(response.headers.get("Retry-After")).toBe("60");
+    const body = await response.text();
+    expect(body).toContain("アクセスが集中しています");
+    expect(body).toContain(path.startsWith("/auth/") ? 'href="/"' : 'href=""');
+    expect(body).not.toMatch(/private|fixture/);
+    expect(backend).toHaveBeenCalledOnce();
+  },
+);
 
 it.each([null, "10000", "1.5", "-1", "42, 60", "Wed, 08 Jul 2026 10:10:10 GMT"])(
   "omits missing or invalid retry delays on a limited session check (%#)",
