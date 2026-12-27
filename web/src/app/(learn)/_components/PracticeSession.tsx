@@ -2,12 +2,22 @@
 import { useRouter, useSearchParams } from "next/navigation";
 import { createContext, type ReactNode, useContext, useEffect, useRef, useState } from "react";
 import { check, type Catalog, SessionExpired } from "../../../lib/api";
-import { mastered, type Question, wrong } from "../../../lib/learn";
+import { mastered, type Question, type Unit, type VocabularyTerm, wrong } from "../../../lib/learn";
 import { learnPaths, studyUnits, unitTitle } from "../../../lib/learn-routes";
 import type { WritingResult } from "../../../components/Writing";
 import { useLearn } from "./LearnSession";
 
-type Selection = { title: string; subject: string; questions: Question[] };
+type PracticeQuestion = Question & Pick<Unit, "vocabulary">;
+type Selection = {
+  title: string;
+  subject: string;
+  questions: PracticeQuestion[];
+  preparation?: VocabularyTerm[];
+};
+
+function practiceQuestions(unit: Unit): PracticeQuestion[] {
+  return unit.questions.map((question) => ({ ...question, vocabulary: unit.vocabulary }));
+}
 
 function selectQuestions(
   { subjects, progress }: Catalog,
@@ -22,12 +32,14 @@ function selectQuestions(
     const index = units.findIndex((unit) => unit.id === unitId);
     const unit = units[index];
     if (!unit) return;
+    const questions = practiceQuestions(unit);
     const remaining =
-      params.get("remaining") === "1" ? unit.questions.filter((q) => !mastered(progress, q)) : [];
+      params.get("remaining") === "1" ? questions.filter((q) => !mastered(progress, q)) : [];
     return {
       title: unitTitle(index, unit.title),
       subject: subject.id,
-      questions: remaining.length ? remaining : unit.questions,
+      questions: remaining.length ? remaining : questions,
+      preparation: unit.vocabulary,
     };
   }
   if (reviewId && !unitId) {
@@ -36,18 +48,21 @@ function selectQuestions(
     return {
       title: "復習",
       subject: subject.id,
-      questions: subject.units.flatMap((unit) => unit.questions).filter((q) => wrong(progress, q)),
+      questions: subject.units.flatMap(practiceQuestions).filter((q) => wrong(progress, q)),
     };
   }
 }
 
-type Summary = { total: number; missed: Question[] };
+type Summary = { total: number; missed: PracticeQuestion[] };
 
 type PracticeState = {
   title: string;
-  questions: Question[];
+  questions: PracticeQuestion[];
   index: number;
   attempt: number;
+  preparation?: VocabularyTerm[];
+  prepared: boolean;
+  begin: () => void;
   summary?: Summary;
   busy: boolean;
   result?: WritingResult;
@@ -84,8 +99,9 @@ function PracticeRun({ children, query }: { children: ReactNode; query: string }
   const [selection] = useState(() => selectQuestions(data, params));
   const [questions, setQuestions] = useState(() => selection?.questions ?? []);
   const [index, setIndex] = useState(0);
+  const [prepared, setPrepared] = useState(false);
   const [attempt, setAttempt] = useState(0);
-  const [missed, setMissed] = useState<Question[]>([]);
+  const [missed, setMissed] = useState<PracticeQuestion[]>([]);
   const [summary, setSummary] = useState<Summary>();
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<WritingResult>();
@@ -147,6 +163,11 @@ function PracticeRun({ children, query }: { children: ReactNode; query: string }
     router.replace(returnTo);
   }
 
+  function begin() {
+    setPrepared(true);
+    window.scrollTo(0, 0);
+  }
+
   function next() {
     if (!question || !result) return;
     const nextMissed = result.correct ? missed : [...missed, question];
@@ -178,6 +199,9 @@ function PracticeRun({ children, query }: { children: ReactNode; query: string }
         questions,
         index,
         attempt,
+        preparation: selection?.preparation,
+        prepared,
+        begin,
         summary,
         busy,
         result,

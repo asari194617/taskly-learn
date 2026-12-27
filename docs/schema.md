@@ -17,6 +17,8 @@ MariaDB 11.8 の InnoDB を使用します。文字列は UTF-8（utf8mb4）、�
 
 `questions.format` は出題形式で、既定値は従来の英作文を表す `writing` です。`passage` は読ませる英文です。`grammar` と `reading` は選択式で、表示順に並べた選択肢の文字列を `options` に入れます。正解の選択肢と同じ文字列を模範解答に登録してください。`rewrite`、`composition`、`translation` は記述式です。
 
+`units.vocabulary` は単元の重要語を表示順に並べた JSON 配列です。各項目の `term` に英語、`meaning` に日本語の意味、任意の `forms` に複数形や活用形を入れます。同じ英語を大文字・小文字だけ変えて重複登録しないでください。用語集がない単元は空配列か `NULL` を指定できます。
+
 ## アカウントと学習記録
 
 - `question_progress` は利用者と問題の組ごとに、直近の正誤と累積正解数を保持します。復習対象は直近の解答が不正解の問題です。

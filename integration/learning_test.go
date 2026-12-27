@@ -133,8 +133,9 @@ func TestIntegrationWriting(t *testing.T) {
 		Subjects []struct {
 			ID, Title string
 			Units     []struct {
-				ID, Title string
-				Questions []question
+				ID, Title  string
+				Questions  []question
+				Vocabulary []store.VocabularyTerm
 			}
 		}
 	}
@@ -150,6 +151,9 @@ func TestIntegrationWriting(t *testing.T) {
 	for _, subject := range catalog.Subjects {
 		if subject.ID == "science-english" && len(subject.Units) > 0 && len(subject.Units[0].Questions) > 0 {
 			first = subject.Units[0].Questions[0]
+			if terms := subject.Units[0].Vocabulary; len(terms) == 0 || terms[0].Term != "graph" || terms[0].Meaning != "グラフ" {
+				t.Fatal("missing vocabulary in learner catalog")
+			}
 		}
 	}
 	if first.ID != "se-1-1" || !first.Required || first.Hint == "" ||

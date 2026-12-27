@@ -6,6 +6,7 @@ import {
   type Progress,
   type Question,
   type Subject,
+  type VocabularyTerm,
   exerciseFormats,
   readHistory,
 } from "./learn";
@@ -134,6 +135,25 @@ function readQuestion({ id, data }: { id: string; data: Record<string, unknown> 
   return { ...question, options };
 }
 
+function readVocabulary(value: unknown): VocabularyTerm[] | undefined {
+  if (value === undefined) return undefined;
+  if (!Array.isArray(value)) throw new Error(invalidData);
+  const seen = new Set<string>();
+  return value.map((entry: unknown) => {
+    if (!object(entry) || !text(entry.term) || !text(entry.meaning)) throw new Error(invalidData);
+    const { term, meaning, forms } = entry;
+    if (forms !== undefined && (!Array.isArray(forms) || !forms.every(text)))
+      throw new Error(invalidData);
+    for (const word of [term, ...(forms ?? [])]) {
+      const key = word.toLowerCase();
+      if (!/^[a-z][a-z0-9'-]*(?: [a-z0-9][a-z0-9'-]*)*$/i.test(word) || seen.has(key))
+        throw new Error(invalidData);
+      seen.add(key);
+    }
+    return { term, meaning, forms };
+  });
+}
+
 export async function catalog(signal: AbortSignal): Promise<Catalog> {
   const { subjects, account, progress } = await request(signal);
   if (
@@ -159,7 +179,7 @@ export async function catalog(signal: AbortSignal): Promise<Catalog> {
     const units = entries(data.units, unitIds).map(({ id, data }) => {
       if (!text(data.title)) throw new Error(invalidData);
       const questions = entries(data.questions, questionIds).map(readQuestion);
-      return { id, title: data.title, questions };
+      return { id, title: data.title, questions, vocabulary: readVocabulary(data.vocabulary) };
     });
     return { id, title: data.title, units };
   });
