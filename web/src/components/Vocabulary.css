@@ -112,3 +112,21 @@
   font-weight: 800;
   overflow-wrap: anywhere;
 }
+
+@media (prefers-reduced-motion: no-preference) {
+  .vocabulary-tooltip[data-positioned] {
+    animation: vocabulary-tooltip-enter 140ms ease-out;
+  }
+
+  @keyframes vocabulary-tooltip-enter {
+    from {
+      opacity: 0;
+      transform: translateY(3px);
+    }
+
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+}
