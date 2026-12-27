@@ -10,7 +10,6 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
-	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -71,14 +70,7 @@ func run(ctx context.Context) error {
 		return err
 	}
 	defer metrics.Close()
-	threshold := grading.DefaultGeminiMaxChars
-	if raw := os.Getenv("GEMINI_MAX_CHARS"); raw != "" {
-		threshold, err = strconv.Atoi(raw)
-		if err != nil || threshold < 1 || threshold > 500 {
-			return errors.New("invalid GEMINI_MAX_CHARS")
-		}
-	}
-	grader := grading.NewRouter(os.Getenv("OPENAI_API_KEY"), os.Getenv("GEMINI_API_KEY"), threshold)
+	grader := grading.NewRouter(os.Getenv("OPENAI_API_KEY"), os.Getenv("COHERE_API_KEY"), os.Getenv("DEEPINFRA_API_KEY"))
 	handler := api.New(store.New(db), grader, metrics, token)
 	addr := os.Getenv("LISTEN_ADDR")
 	if addr == "" {

@@ -169,3 +169,29 @@
     display: none;
   }
 }
+
+@media (prefers-color-scheme: dark) {
+  .home select,
+  .modes,
+  .totals,
+  .week {
+    background: var(--surface);
+  }
+
+  .home select {
+    border-color: #7396ae;
+  }
+
+  .modes [aria-pressed="true"] {
+    background: #2b505c;
+    box-shadow: 0 2px 3px #06142150;
+  }
+
+  .warning {
+    color: #ffbf7f;
+  }
+
+  .week div div {
+    background: var(--teal);
+  }
+}

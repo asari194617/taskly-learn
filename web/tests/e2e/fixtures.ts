@@ -1,5 +1,5 @@
 import { writeFile } from "node:fs/promises";
-import { test as base } from "@playwright/test";
+import { type Page, test as base } from "@playwright/test";
 
 export const test = base.extend<{ measure: undefined }>({
   measure: [
@@ -16,5 +16,15 @@ export const test = base.extend<{ measure: undefined }>({
     { auto: true },
   ],
 });
+
+export async function capture(page: Page, name: string) {
+  if (process.env.LEARN_SCREENSHOTS !== "1") return;
+  await page.evaluate(() => document.fonts.ready.then(() => true));
+  await page.screenshot({
+    path: `../screenshots/${name}.png`,
+    fullPage: true,
+    animations: "disabled",
+  });
+}
 
 export { expect } from "@playwright/test";

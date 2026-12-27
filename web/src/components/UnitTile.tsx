@@ -1,4 +1,5 @@
 import { ChevronRight, CircleCheck } from "lucide-react";
+import type { CSSProperties } from "react";
 import "./UnitTile.css";
 
 function Atom() {
@@ -140,8 +141,14 @@ export function UnitTile({ number, title, completed, total, onClick }: UnitTileP
   const count = Math.max(0, Math.min(completed, total));
   const done = total > 0 && count === total;
   return (
-    <button className="unit-tile" type="button" onClick={onClick} disabled={total <= 0}>
-      <span className="unit-tile-art" style={{ background }}>
+    <button
+      className="unit-tile"
+      type="button"
+      onClick={onClick}
+      disabled={total <= 0}
+      style={{ "--tile-art": background, "--tile-ink": ink, "--tile-bar": bar } as CSSProperties}
+    >
+      <span className="unit-tile-art">
         <svg
           aria-hidden="true"
           viewBox="0 0 64 64"
@@ -154,13 +161,12 @@ export function UnitTile({ number, title, completed, total, onClick }: UnitTileP
         </svg>
       </span>
       <span className="unit-tile-text">
-        <span style={{ color: ink }}>Unit {number}</span>
+        <span className="unit-tile-number">Unit {number}</span>
         <span className="unit-tile-title">{title}</span>
         <span className="unit-tile-stats">
           <span className="unit-tile-track" aria-hidden="true">
             <span
               style={{
-                background: bar,
                 width: total > 0 ? `${(count / total) * 100}%` : 0,
               }}
             />
@@ -169,7 +175,7 @@ export function UnitTile({ number, title, completed, total, onClick }: UnitTileP
         </span>
       </span>
       {done ? (
-        <CircleCheck aria-hidden="true" strokeWidth={3} color={ink} />
+        <CircleCheck aria-hidden="true" strokeWidth={3} color="var(--tile-accent)" />
       ) : (
         <ChevronRight aria-hidden="true" strokeWidth={3} color="#7e93a7" />
       )}

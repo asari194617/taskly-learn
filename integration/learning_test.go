@@ -7,6 +7,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -49,7 +50,7 @@ func start(t *testing.T, token string) (*httptest.Server, *sql.DB) {
 	return srv, db
 }
 
-func request(t *testing.T, srv *httptest.Server, method, path, body, token, ip string, want int) []byte {
+func request(t *testing.T, srv *httptest.Server, method, path, body, token, ip string, want int, authorization ...string) []byte {
 	t.Helper()
 	req, err := http.NewRequestWithContext(t.Context(), method, srv.URL+path, strings.NewReader(body))
 	if err != nil {
@@ -60,6 +61,9 @@ func request(t *testing.T, srv *httptest.Server, method, path, body, token, ip s
 	}
 	if ip != "" {
 		req.Header.Set("CF-Connecting-IP", ip)
+	}
+	for _, value := range authorization {
+		req.Header.Add("Authorization", value)
 	}
 	if method == "POST" {
 		req.Header.Set("Content-Type", "application/json; charset=utf-8")
@@ -215,4 +219,79 @@ func TestIntegrationDatabaseOutage(t *testing.T) {
 	assertError(t, request(t, srv, "GET", "/healthz", "", "", "", 503), "internal_error")
 	assertError(t, request(t, srv, "GET", "/api/catalog", "", "", "", 500), "internal_error")
 	assertError(t, request(t, srv, "POST", "/api/check", submission(model), "", "", 500), "internal_error")
+}
+
+func TestIntegrationAdmin(t *testing.T) {
+	token := strings.Repeat("x", 32)
+	t.Setenv("LEARN_ADMIN_TOKEN", token)
+	t.Setenv("LEARN_REVISION", "test-revision")
+	t.Setenv("COHERE_API_KEY", "test-config")
+	t.Setenv("DEEPINFRA_API_KEY", "")
+	t.Setenv("OPENAI_API_KEY", "")
+	srv, db := start(t, originToken)
+	bearer := "Bearer " + token
+	request(t, srv, "GET", "/api/admin", "", "", clientIP, 403, bearer)
+	request(t, srv, "GET", "/api/admin", "", originToken, clientIP, 401)
+	request(t, srv, "GET", "/api/admin", "", originToken, clientIP, 401, "Bearer wrong")
+	request(t, srv, "POST", "/api/admin", "", originToken, clientIP, 405, bearer)
+	for _, answer := range []string{model, alternative, "Nonsense."} {
+		request(t, srv, "POST", "/api/check", submission(answer), originToken, clientIP, 200)
+	}
+	request(t, srv, "POST", "/api/check", submission("The chart illustrates how the temperature varies with time."), originToken, clientIP, 503)
+	data := request(t, srv, "GET", "/api/admin", "", originToken, clientIP, 200, bearer)
+	var got struct {
+		Revision  string
+		Providers map[string]bool
+		Grading   map[string]int
+		Subjects  []struct {
+			ID, Title string
+			Units     []struct {
+				ID, Title       string
+				Total, Required int
+			}
+		}
+	}
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Revision != "test-revision" || !maps.Equal(got.Providers, map[string]bool{"cohere": true, "deepinfra": false, "openai": false}) ||
+		!maps.Equal(got.Grading, map[string]int{"exact": 1, "alternative": 1, "reject": 1, "pending": 1, "ai": 0}) {
+		t.Fatal("incorrect provider configuration or grading aggregates")
+	}
+	total, required := 0, 0
+	for _, subject := range got.Subjects {
+		if subject.ID != "science-english" {
+			continue
+		}
+		if subject.Title != "科学技術英語" || len(subject.Units) != 7 {
+			t.Fatal("unexpected science English curriculum")
+		}
+		for _, unit := range subject.Units {
+			if unit.ID == "" || unit.Title == "" || unit.Required != 4 || unit.Total < unit.Required {
+				t.Errorf("unexpected unit: %+v", unit)
+			}
+			total += unit.Total
+			required += unit.Required
+		}
+	}
+	if total != 69 || required != 28 {
+		t.Fatalf("got %d questions (%d required)", total, required)
+	}
+	for _, value := range []string{token, originToken, clientIP, "test-config", model, alternative, "Nonsense."} {
+		if bytes.Contains(data, []byte(value)) {
+			t.Fatal("unexpected raw value in dashboard response")
+		}
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	assertError(t, request(t, srv, "GET", "/api/admin", "", originToken, clientIP, 500, bearer), "internal_error")
+}
+
+func TestIntegrationAdminDisabled(t *testing.T) {
+	t.Setenv("LEARN_ADMIN_TOKEN", strings.Repeat("x", 31))
+	srv, _ := start(t, originToken)
+	assertError(t, request(t, srv, "GET", "/api/admin", "", originToken, clientIP, 404), "not_found")
 }

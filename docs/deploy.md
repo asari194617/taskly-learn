@@ -11,11 +11,13 @@
 | production の Secret | `CLOUDFLARE_API_TOKEN` | Cloudflare CLI 用 API トークン |
 | production の Variable | `CLOUDFLARE_ACCOUNT_ID` | 対象アカウント |
 | production の Secret | `LEARN_ORIGIN_TOKEN` | API ホストと共有するランダムな値。Workers の Secret として配信 |
+| production の Secret | `LEARN_ADMIN_TOKEN` | 管理 API 専用の乱数。通常の中継トークンとは分けます |
+| production の Secret | `ACCESS_TEAM_DOMAIN`、`ACCESS_AUD`、`ACCESS_EMAIL` | Cloudflare Access のチームドメイン、対象アプリの Audience、許可済みのメールアドレス |
 | production の Variable | `NEXT_PUBLIC_SENTRY_DSN` | ブラウザ用の公開 DSN |
 | production の Variable | `NEXT_PUBLIC_DD_APPLICATION_ID`、`NEXT_PUBLIC_DD_CLIENT_TOKEN`、`NEXT_PUBLIC_DD_SITE` | ブラウザ用の Datadog RUM 設定 |
 | リポジトリの Secret | `DISCORD_WEBHOOK_URL` | 本番障害通知用の Webhook |
 
-`NEXT_PUBLIC_` が付く値はビルドしたファイルから読み取れます。監視用の秘密鍵、Gemini と OpenAI の API キー、DB パスワードは配備先ホストで管理します。[監視の設定](observability.md)も参照してください。
+`NEXT_PUBLIC_` が付く値はビルドしたファイルから読み取れます。監視用の秘密鍵、Cohere、DeepInfra、OpenAI の API キー、DB パスワードは配備先ホストで管理します。[監視の設定](observability.md)も参照してください。
 
 ## 配備の流れ
 

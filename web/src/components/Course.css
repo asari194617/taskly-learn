@@ -119,3 +119,25 @@
     padding: 4px 9px;
   }
 }
+
+@media (prefers-color-scheme: dark) {
+  .course {
+    background: #164248;
+  }
+
+  .course-layout::before {
+    opacity: 0.65;
+  }
+
+  .course-badge {
+    background: #0e3037;
+  }
+
+  .course h2 {
+    color: #bceae5;
+  }
+
+  .course-sketches {
+    opacity: 0.76;
+  }
+}

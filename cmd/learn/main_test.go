@@ -13,7 +13,7 @@ import (
 func setup(t *testing.T) {
 	t.Helper()
 	for _, key := range []string{
-		"GEMINI_API_KEY", "GEMINI_MAX_CHARS", "OPENAI_API_KEY", "SENTRY_DSN", "DD_DOGSTATSD_URL", "DISCORD_WEBHOOK_URL",
+		"COHERE_API_KEY", "DEEPINFRA_API_KEY", "OPENAI_API_KEY", "SENTRY_DSN", "DD_DOGSTATSD_URL", "DISCORD_WEBHOOK_URL",
 		"APP_ENV", "LEARN_ORIGIN_TOKEN", "LEARN_REVISION",
 	} {
 		t.Setenv(key, "")
@@ -27,9 +27,6 @@ func TestInvalidConfiguration(t *testing.T) {
 		key, value, variable string
 	}{
 		{"APP_ENV", "private", "APP_ENV"},
-		{"GEMINI_MAX_CHARS", "0", "GEMINI_MAX_CHARS"},
-		{"GEMINI_MAX_CHARS", "501", "GEMINI_MAX_CHARS"},
-		{"GEMINI_MAX_CHARS", "private", "GEMINI_MAX_CHARS"},
 		{"LEARN_ORIGIN_TOKEN", "", "LEARN_ORIGIN_TOKEN"},
 		{"LEARN_ORIGIN_TOKEN", "   ", "LEARN_ORIGIN_TOKEN"},
 		{"LEARN_ORIGIN_TOKEN", "private\ninvalid", "LEARN_ORIGIN_TOKEN"},

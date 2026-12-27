@@ -34,8 +34,8 @@ APP_ENV=$environment
 LEARN_ORIGIN_TOKEN=$origin
 DATABASE_DSN=learn_api:$api_password@tcp(db:3306)/learn?parseTime=true&charset=utf8mb4
 OPENAI_API_KEY=
-GEMINI_API_KEY=
-GEMINI_MAX_CHARS=80
+COHERE_API_KEY=
+DEEPINFRA_API_KEY=
 SENTRY_DSN=
 DISCORD_WEBHOOK_URL=
 API
@@ -47,6 +47,17 @@ API
   mv -T "$secret" "$base/private"
 fi
 grep -qx "APP_ENV=$environment" "$base/private/api.env"
+# Support upgrades without rotating the shared origin or existing admin token.
+(
+  flock -x 9
+  if ! grep -q '^LEARN_ADMIN_TOKEN=' "$base/private/api.env"; then
+    admin_token=$(openssl rand -hex 32)
+    if [[ -n $(tail -c 1 "$base/private/api.env") ]]; then
+      printf '\n' >> "$base/private/api.env"
+    fi
+    printf 'LEARN_ADMIN_TOKEN=%s\n' "$admin_token" >> "$base/private/api.env"
+  fi
+) 9>> "$base/private/token.lock"
 install -m 0644 compose.production.yaml "$base/"
 install -m 0644 deploy/{atlas.hcl,nginx.conf} "$base/deploy/"
 install -m 0755 deploy/{apply,fetch}.sh "$base/deploy/"

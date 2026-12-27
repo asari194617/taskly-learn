@@ -36,6 +36,7 @@ type handler struct {
 	token    string
 	revision string
 	requests limiter
+	admin    *adminState
 }
 
 type result struct {
@@ -49,7 +50,7 @@ type result struct {
 // New expects a nonempty origin token outside local development. Only authorized
 // proxy requests may use CF-Connecting-IP for rate limiting.
 func New(repo Repository, grader Grader, metrics Metrics, token string) http.Handler {
-	return &handler{repo: repo, grader: grader, metrics: metrics, token: token, revision: os.Getenv("LEARN_REVISION")}
+	return &handler{repo: repo, grader: grader, metrics: metrics, token: token, revision: os.Getenv("LEARN_REVISION"), admin: newAdminState(token)}
 }
 
 func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -64,6 +65,12 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		route, method = "health", http.MethodGet
 	case "/api/catalog":
 		route, method = "catalog", http.MethodGet
+	case "/api/admin":
+		if h.admin == nil {
+			failure(w, http.StatusNotFound, "not_found")
+			return
+		}
+		route, method = "admin", http.MethodGet
 	case "/api/check":
 		route, method = "check", http.MethodPost
 	default:
@@ -96,6 +103,11 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if route == "admin" && !h.admin.authorized(r) {
+		w.Header().Set("WWW-Authenticate", "Bearer")
+		failure(w, http.StatusUnauthorized, "unauthorized")
+		return
+	}
 	if route == "check" {
 		ok = h.check(w, r)
 		return
@@ -118,6 +130,10 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		h.metrics.Error(errors.New("catalog_failed"))
 		failure(w, http.StatusInternalServerError, "internal_error")
+		return
+	}
+	if route == "admin" {
+		ok = respond(w, http.StatusOK, h.admin.report(h.revision, catalog))
 		return
 	}
 	ok = respond(w, http.StatusOK, catalog)
@@ -148,12 +164,14 @@ func (h *handler) check(w http.ResponseWriter, r *http.Request) bool {
 		return rateLimited(w)
 	}
 	if err != nil || (method != "exact" && method != "alternative" && method != "reject" && method != "ai") {
+		h.admin.count("pending")
 		h.metrics.Record("grading.unavailable", time.Since(start))
 		if r.Context().Err() == nil {
 			h.metrics.Error(errors.New("grading_unavailable"))
 		}
 		return failure(w, http.StatusServiceUnavailable, "grading_unavailable")
 	}
+	h.admin.count(method)
 	h.metrics.Record("grading."+method, time.Since(start))
 	if solution.Alternatives == nil {
 		solution.Alternatives = []string{}

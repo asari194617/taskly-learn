@@ -4,7 +4,7 @@ import "encoding/json"
 
 func openAIPayload(input string) map[string]any {
 	return map[string]any{
-		"model": "gpt-6-luna", "store": false, "max_output_tokens": 80,
+		"model": "gpt-6-luna", "service_tier": "fast", "store": false, "max_output_tokens": 80,
 		"reasoning":    map[string]string{"effort": "none"},
 		"instructions": instructions, "input": input,
 		"text": map[string]any{"format": map[string]any{

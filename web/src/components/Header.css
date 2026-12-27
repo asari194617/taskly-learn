@@ -1,5 +1,5 @@
 .learn-header {
-  background: white;
+  background: var(--surface);
   border-bottom: 2px solid var(--line);
   container-type: inline-size;
 }
@@ -124,5 +124,15 @@
 
   .learn-streak-unit {
     font-size: 14px;
+  }
+}
+
+@media (prefers-color-scheme: dark) {
+  .learn-header nav button:not([aria-current]):hover {
+    background: #2c4357;
+  }
+
+  .learn-streak {
+    color: #ffad62;
   }
 }

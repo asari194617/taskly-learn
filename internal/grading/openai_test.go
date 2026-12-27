@@ -34,6 +34,7 @@ func TestResponsesRequest(t *testing.T) {
 		}
 		var req struct {
 			Model, Instructions, Input string
+			ServiceTier                string `json:"service_tier"`
 			Store                      *bool
 			MaxTokens                  int `json:"max_output_tokens"`
 			Text                       struct {
@@ -52,7 +53,7 @@ func TestResponsesRequest(t *testing.T) {
 			Prompt, Answer string
 			References     []string
 		}
-		if req.Model != "gpt-6-luna" || req.Store == nil || *req.Store || req.MaxTokens != 80 || req.Instructions != instructions {
+		if req.Model != "gpt-6-luna" || req.ServiceTier != "fast" || req.Store == nil || *req.Store || req.MaxTokens != 80 || req.Instructions != instructions {
 			t.Error("invalid model, instructions or retention policy")
 		}
 		if json.Unmarshal([]byte(req.Input), &input) != nil || input.Prompt != prompt || input.Answer != normalize(candidate) || len(input.References) != 2 || input.References[0] != normalize(model) {

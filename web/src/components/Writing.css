@@ -1,7 +1,7 @@
 .writing {
-  --ink: #203550;
-  --teal: #00796f;
-  --muted: #50647a;
+  --progress-track: #e7eff4;
+  --progress-value: #008477;
+  --bubble-line: #d7e3ec;
   width: min(100%, 720px);
   margin-inline: auto;
   box-sizing: border-box;
@@ -32,7 +32,7 @@
   border-radius: 16px;
 }
 .writing :is(button, summary, textarea, h2):focus-visible {
-  outline: solid 3px #1860b9;
+  outline: solid 3px var(--focus);
   outline-offset: 4px;
 }
 .writing-progress {
@@ -55,18 +55,18 @@
   border: none;
   appearance: none;
   border-radius: 99px;
-  background: #e7eff4;
+  background: var(--progress-track);
   overflow: hidden;
 }
 .writing-progress progress::-webkit-progress-bar {
-  background: #e7eff4;
+  background: var(--progress-track);
 }
 .writing-progress progress::-webkit-progress-value {
-  background: #008477;
+  background: var(--progress-value);
   border-radius: 99px;
 }
 .writing-progress progress::-moz-progress-bar {
-  background: #008477;
+  background: var(--progress-value);
   border-radius: 99px;
 }
 .writing-progress span {
@@ -93,8 +93,8 @@
 }
 .writing-question p {
   position: relative;
-  background: white;
-  border: 2px solid #d7e3ec;
+  background: var(--surface);
+  border: 2px solid var(--bubble-line);
   border-radius: 22px;
   padding: clamp(14px, 3vw, 22px);
   font-size: clamp(16px, 3vw, 20px);
@@ -103,12 +103,12 @@
 .writing-question p::before {
   content: "";
   position: absolute;
-  background: white;
+  background: var(--surface);
   width: 15px;
   height: 15px;
   left: 0;
   top: 50%;
-  border: solid #d7e3ec;
+  border: solid var(--bubble-line);
   border-width: 0 0 2px 2px;
   border-radius: 2px;
   transform: translate(-55%, -50%) rotate(45deg);
@@ -169,7 +169,7 @@
 }
 .writing textarea:focus {
   border-color: var(--teal);
-  background: white;
+  background: var(--surface);
 }
 .writing .writing-submit {
   margin: 22px 0 0 auto;
@@ -179,8 +179,8 @@
   font-size: 18px;
   font-weight: 900;
   background: var(--teal);
-  color: white;
-  box-shadow: 0 5px 0 #00534e;
+  color: var(--action-text);
+  box-shadow: 0 5px 0 var(--action-edge);
 }
 .writing .writing-submit:disabled {
   cursor: default;
@@ -189,11 +189,11 @@
   box-shadow: 0 5px 0 #d4dee8;
 }
 .writing .writing-submit:enabled:hover {
-  background: #006e64;
+  background: var(--action-hover);
 }
 .writing .writing-submit:enabled:active {
   transform: translateY(4px);
-  box-shadow: 0 1px 0 #00534e;
+  box-shadow: 0 1px 0 var(--action-edge);
 }
 .writing [role="alert"] {
   display: flex;
@@ -254,5 +254,52 @@
 @keyframes writing-spin {
   to {
     transform: rotate(360deg);
+  }
+}
+
+@media (prefers-color-scheme: dark) {
+  .writing {
+    --progress-track: var(--line);
+    --progress-value: var(--teal);
+    --bubble-line: var(--line);
+  }
+
+  .writing-progress button:hover {
+    background: var(--surface);
+  }
+
+  .writing summary {
+    border-color: #b69442;
+    background: #44391d;
+    color: #ffe283;
+  }
+
+  .writing textarea {
+    background: #142737;
+    border-color: #7396ae;
+    caret-color: var(--teal);
+  }
+
+  .writing textarea::placeholder {
+    color: var(--muted);
+  }
+
+  .writing .writing-submit:disabled {
+    background: #2b4054;
+    box-shadow: 0 5px 0 var(--surface);
+  }
+
+  .writing [role="alert"] {
+    color: #ffad9e;
+  }
+
+  .writing-feedback {
+    --accent: #ffb4a5;
+    background: #492930;
+  }
+
+  .writing-feedback[data-correct="true"] {
+    --accent: #72ecd3;
+    background: #123d3c;
   }
 }

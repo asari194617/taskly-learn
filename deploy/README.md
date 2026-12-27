@@ -7,9 +7,13 @@ GitHub Actions が公開した Linux amd64 バイナリと Atlas のマイグレ
 Linux amd64、systemd、Docker Compose v2.30 以降、curl、git、jq、openssl、flock、GNU tar を使用する。API は `127.0.0.1:3072` だけで待ち受け、MariaDB 11.8 は専用ネットワークのみに接続する。既存サービスの DB や Docker ボリュームを共用しない。
 
 1. レビュー済みの `compose.production.yaml` と `deploy/` をホストへ送り、親ディレクトリで `sudo bash deploy/install.sh production` を実行する。QA は引数を `qa` にする。設定は `/srv/taskly-learn` に配置される。再実行時は既存の秘密情報を保持する。ホスト用スクリプト、Compose、systemd の更新はこの手順で反映する。
-2. `private/api.env` に Gemini、OpenAI、Sentry、Discord の値を設定する。ホスト生成の `LEARN_ORIGIN_TOKEN` と同じ値を GitHub の production Environment に登録する。標準出力、ログ、コマンド引数に秘密値を残さない。API は SELECT のみ、Atlas は専用 DB に対する DDL と DML に必要な権限を持つ。Datadog の送信先はホストの `/var/run/datadog/dsd.socket`。
+2. `private/api.env` に Cohere、DeepInfra、OpenAI、Sentry、Discord の値を設定する。本番ホストで生成した `LEARN_ORIGIN_TOKEN` と `LEARN_ADMIN_TOKEN` を GitHub の production Environment に別々の Secret として登録する。標準出力、ログ、コマンド引数に秘密値を残さない。API は SELECT のみ、Atlas は専用 DB に対する DDL と DML に必要な権限を持つ。Datadog の送信先はホストの `/var/run/datadog/dsd.socket`。
 3. 本番では `api.taskly.iy0306.com` の TLS 用 server ブロックだけに `include /srv/taskly-learn/deploy/nginx.conf;` を追加する。元設定を退避し、`sudo nginx -t` が成功したら `sudo systemctl reload nginx` を実行する。`/learn/api/` のリクエストは Worker のトークンと有効な送信元 IP が必要。`/learn/healthz` はリビジョン確認用に公開する。
 4. 本番に限り `sudo systemctl enable --now taskly-learn.timer` を実行する。`sudo journalctl -u taskly-learn.service` と `curl -fsSi https://api.taskly.iy0306.com/learn/healthz` で、main の SHA と `X-Learn-Revision` が一致することを確認する。
+
+## 管理画面のアクセス制御
+
+Cloudflare Access の同一アプリで `learn.taskly.iy0306.com/admin*` と `learn.taskly.iy0306.com/api/admin*` を保護する。既存の One-time PIN を選択し、管理者のメールアドレス 1 件だけを許可する。チームドメイン、Audience、許可メールは [CD の設定](../docs/deploy.md) に従って登録する。Nginx は `/learn/api/admin` に限り管理用の Authorization ヘッダーを API に転送する。認証前に管理対象の両経路がログインへ転送され、通常の教材経路ではログインを要求されないことを確認する。
 
 ## 定常運用
 

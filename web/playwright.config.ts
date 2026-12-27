@@ -1,5 +1,7 @@
+import { randomUUID } from "node:crypto";
 import { defineConfig } from "@playwright/test";
 
+const adminToken = randomUUID();
 const baseURL = "http://127.0.0.1:3472";
 
 export default defineConfig({
@@ -25,9 +27,10 @@ export default defineConfig({
         LISTEN_ADDR: "127.0.0.1:3473",
         APP_ENV: "test",
         LEARN_ORIGIN_TOKEN: "",
+        LEARN_ADMIN_TOKEN: adminToken,
         OPENAI_API_KEY: "",
-        GEMINI_API_KEY: "",
-        GEMINI_MAX_CHARS: "80",
+        COHERE_API_KEY: "",
+        DEEPINFRA_API_KEY: "",
         DISCORD_WEBHOOK_URL: "",
         DD_DOGSTATSD_URL: "",
         SENTRY_DSN: "",
@@ -36,6 +39,7 @@ export default defineConfig({
     {
       name: "Next.js export",
       command: "node tests/e2e/serve.mjs",
+      env: { LEARN_ADMIN_TOKEN: adminToken },
       url: baseURL,
     },
   ],

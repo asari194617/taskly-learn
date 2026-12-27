@@ -83,7 +83,7 @@ describe("Worker API boundary", () => {
   );
 
   it.each([
-    [request("/api/admin"), 404],
+    [request("/api/admin"), 403],
     [request("/api/check?next=https://bad.example"), 404],
     [new Request(`${origin}/api/check`), 405],
     [request("/api/check", answer, { Origin: "https://bad.example" }), 403],

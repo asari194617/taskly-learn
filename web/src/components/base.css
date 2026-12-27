@@ -8,6 +8,28 @@
   --teal: #00796f;
   --mint: #dff9f3;
   --sun: #ffda56;
+  --page: white;
+  --surface: white;
+  --focus: #1969bf;
+  --action-text: white;
+  --action-hover: #006f65;
+  --action-edge: #005c58;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not(:has(.learn-admin)) {
+    color-scheme: dark;
+    --page: #101e2b;
+    --surface: #1b2e40;
+    --ink: #f1f8ff;
+    --muted: #b6cada;
+    --line: #344d60;
+    --teal: #55e4c9;
+    --mint: #163f44;
+    --focus: #86caff;
+    --action-text: #083932;
+    --action-hover: #7bf0d9;
+    --action-edge: #199b8c;
+  }
 }
 * {
   box-sizing: border-box;
@@ -15,7 +37,7 @@
 body {
   margin: 0;
   color: var(--ink);
-  background: white;
+  background: var(--page);
   font:
     500 16px / 1.6 "Nunito Variable",
     "M PLUS Rounded 1c",
@@ -48,7 +70,7 @@ select:focus-visible,
 textarea:focus-visible,
 a:focus-visible,
 summary:focus-visible {
-  outline: 3px solid #1969bf;
+  outline: 3px solid var(--focus);
   outline-offset: 4px;
 }
 h1,
@@ -68,13 +90,13 @@ svg {
   flex-shrink: 0;
 }
 .action {
-  color: white;
+  color: var(--action-text);
   display: inline-flex;
   justify-content: center;
   align-items: center;
   gap: 10px;
   background: var(--teal);
-  box-shadow: 0 5px 0 #005c58;
+  box-shadow: 0 5px 0 var(--action-edge);
   padding: 13px 30px;
   border-radius: 17px;
   font-size: 17px;
@@ -82,11 +104,11 @@ svg {
   min-height: 48px;
 }
 .action:hover {
-  background: #006f65;
+  background: var(--action-hover);
 }
 .action:active {
   transform: translateY(3px);
-  box-shadow: 0 2px 0 #005c58;
+  box-shadow: 0 2px 0 var(--action-edge);
 }
 .frame {
   max-width: 1016px;

@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { expect, test } from "./fixtures";
+import { capture, expect, test } from "./fixtures";
 
 const first = "このグラフは時間と温度の関係を示している。";
 const model = "This graph shows the relationship between time and temperature.";
@@ -7,16 +7,6 @@ const alternative = "This graph shows how temperature changes over time.";
 const button = (page: Page, name: string | RegExp) =>
   page.getByRole("button", { name, exact: true });
 const field = (page: Page) => page.getByRole("textbox", { name: "あなたの解答" });
-
-async function capture(page: Page, name: string) {
-  if (!process.env.LEARN_SCREENSHOTS) return;
-  await page.evaluate(() => document.fonts.ready.then(() => true));
-  await page.screenshot({
-    path: `../screenshots/${name}.png`,
-    fullPage: true,
-    animations: "disabled",
-  });
-}
 
 async function start(page: Page) {
   await page.goto("/");
@@ -208,4 +198,24 @@ test("rate limiting preserves the answer and an invalid response cannot award cr
   await expect(button(page, /Unit 1 基本構文 0 \/ 4問/)).toBeVisible();
   await button(page, "学習記録").click();
   await expect(page.getByText("0%", { exact: true })).toBeVisible();
+});
+
+test("the course and exercise follow the system color scheme", async ({ page }) => {
+  await page.emulateMedia({ colorScheme: "dark" });
+  await page.goto("/");
+  await expect(button(page, "学習をはじめる")).toBeVisible();
+  const body = page.locator("body");
+  await expect(body).toHaveCSS("background-color", "rgb(16, 30, 43)");
+  await expect(body).toHaveCSS("color", "rgb(241, 248, 255)");
+  await capture(page, "dark");
+  await button(page, "学習をはじめる").click();
+  await expect(field(page)).toHaveCSS("background-color", "rgb(20, 39, 55)");
+  await field(page).fill(model);
+  await expect(field(page)).toHaveCSS("background-color", "rgb(27, 46, 64)");
+  await capture(page, "writing-dark");
+  await page.emulateMedia({ colorScheme: "light" });
+  await expect(body).toHaveCSS("background-color", "rgb(255, 255, 255)");
+  await expect(field(page)).toHaveValue(model);
+  await button(page, "答え合わせ").click();
+  await expect(page.getByRole("heading", { name: "正解！" })).toBeVisible();
 });

@@ -92,7 +92,7 @@ func (m *Monitor) Record(event string, duration time.Duration) {
 		return
 	}
 	switch event {
-	case "http.catalog.ok", "http.catalog.error", "http.check.ok", "http.check.error",
+	case "http.admin.ok", "http.admin.error", "http.catalog.ok", "http.catalog.error", "http.check.ok", "http.check.error",
 		"http.health.ok", "http.health.error", "http.rate_limited", "grading.exact",
 		"grading.alternative", "grading.reject", "grading.ai", "grading.unavailable", "grading.rate_limited":
 	default:

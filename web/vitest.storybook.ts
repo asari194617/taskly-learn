@@ -1,10 +1,7 @@
 import path from "node:path";
-
-import { defineConfig } from "vitest/config";
-
 import { storybookTest } from "@storybook/addon-vitest/vitest-plugin";
-
 import { playwright } from "@vitest/browser-playwright";
+import { defineConfig } from "vitest/config";
 
 // More info at: https://storybook.js.org/docs/next/writing-tests/integrations/vitest-addon
 export default defineConfig({
@@ -20,6 +17,14 @@ export default defineConfig({
     projects: [
       {
         extends: true,
+        optimizeDeps: {
+          include: [
+            "@openameba/spindle-ui/Button",
+            "@openameba/spindle-ui/LinkButton",
+            "@openameba/spindle-ui/Table",
+            "lucide-react",
+          ],
+        },
         plugins: [
           // The plugin will run tests for the stories defined in your Storybook config
           // See options at: https://storybook.js.org/docs/next/writing-tests/integrations/vitest-addon#storybooktest
@@ -30,8 +35,11 @@ export default defineConfig({
           browser: {
             enabled: true,
             headless: true,
-            provider: playwright({}),
-            instances: [{ browser: "chromium" }],
+            instances: (["light", "dark"] as const).map((colorScheme) => ({
+              browser: "chromium" as const,
+              name: `storybook-${colorScheme}`,
+              provider: playwright({ contextOptions: { colorScheme } }),
+            })),
           },
         },
       },

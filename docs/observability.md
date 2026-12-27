@@ -33,7 +33,7 @@ Agent の停止や混雑時には計測値が欠落することがあります�
 | --- | --- |
 | `health_failed` | MariaDB の稼働、接続数、API からの疎通 |
 | `catalog_failed`、`lookup_failed` | 直近の Atlas 適用結果、DB 接続、教材の整合性 |
-| `grading_unavailable` | Gemini と OpenAI の利用可否、タイムアウト、API キーの設定有無 |
+| `grading_unavailable` | Cohere、DeepInfra、OpenAI の利用可否、タイムアウト、API キーの設定有無 |
 | `internal_error` | 直前のリリースと API の稼働状態 |
 
 `APP_ENV=production` のときだけ [Discord Embed](https://docs.discord.com/developers/resources/webhook) を非同期で送ります。同一プロセス・同一障害種別につき5分に1回までです。通知エラー時は再送せず、HTTP ステータスまたは固定の警告文をログに残します。API 自体が停止すると通知できないため、外部からの死活監視も併用してください。
