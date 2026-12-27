@@ -38,7 +38,13 @@ export default function Home() {
   const [failure, setFailure] = useState("");
   const [tip, setTip] = useState(0);
   const [busy, setBusy] = useState(false);
-  const [revision, setRevision] = useState(0);
+  const [revision, setRevision] = useState<number | null>(0);
+  const catalogRequest = useRef<AbortController | undefined>(undefined);
+
+  const refreshCatalog = useCallback(() => {
+    catalogRequest.current?.abort();
+    setRevision((previous) => (previous ?? 0) + 1);
+  }, []);
 
   const expire = useCallback(() => {
     setData(undefined);
@@ -50,48 +56,68 @@ export default function Home() {
   }, [status]);
 
   useEffect(() => {
-    // A restored tab may belong to a different account. Mask it before the browser caches it.
-    const hide = () => flushSync(() => setStatus("hidden"));
-    const refresh = () => {
+    // Mask the page before the browser can save it in the back/forward cache.
+    const hide = () =>
+      flushSync(() => setStatus((current) => (current === "expired" ? current : "hidden")));
+    const refreshVisible = () => {
       if (document.hidden) return;
-      setStatus("loading");
-      setRevision((previous) => previous + 1);
+      const request = catalogRequest.current;
+      if (!request || request.signal.aborted) refreshCatalog();
     };
-    const onVisibility = () => (document.hidden ? hide() : refresh());
+    const onVisibility = () => {
+      if (document.hidden) catalogRequest.current?.abort();
+      else refreshVisible();
+    };
     const restore = (event: PageTransitionEvent) => {
-      if (event.persisted) refresh();
+      if (event.persisted) {
+        setStatus((current) => (current === "hidden" ? "loading" : current));
+        refreshCatalog();
+      }
     };
     window.addEventListener("pagehide", hide);
     window.addEventListener("pageshow", restore);
-    window.addEventListener("focus", refresh);
+    window.addEventListener("focus", refreshVisible);
     document.addEventListener("visibilitychange", onVisibility);
     return () => {
       window.removeEventListener("pagehide", hide);
       window.removeEventListener("pageshow", restore);
-      window.removeEventListener("focus", refresh);
+      window.removeEventListener("focus", refreshVisible);
       document.removeEventListener("visibilitychange", onVisibility);
     };
-  }, []);
+  }, [refreshCatalog]);
 
   useEffect(() => {
     // Wait for a submitted grade to commit before refreshing the server's progress snapshot.
-    if (status !== "loading" || busy) return;
+    if (revision === null || busy || status === "hidden" || status === "expired") return;
     const controller = new AbortController();
-    setTip((Math.floor(Math.random() * tips.length) + revision) % tips.length);
+    catalogRequest.current = controller;
+    if (status === "loading")
+      setTip((Math.floor(Math.random() * tips.length) + revision) % tips.length);
     catalog(controller.signal)
       .then((snapshot) => {
         if (controller.signal.aborted) return;
         setData(snapshot);
         setStatus("ready");
+        setRevision(null);
       })
       .catch((error) => {
         if (controller.signal.aborted) return;
+        setRevision(null);
         if (error instanceof SessionExpired) return expire();
+        if (status === "ready") return;
         setFailure(error.message);
         setStatus("failed");
       });
-    return () => controller.abort();
+    return () => {
+      controller.abort();
+      catalogRequest.current = undefined;
+    };
   }, [status, busy, revision, expire]);
+
+  function setGradeBusy(value: boolean) {
+    if (value) catalogRequest.current?.abort();
+    setBusy(value);
+  }
 
   function updateHistory(id: string, history: History) {
     setData(
@@ -107,7 +133,14 @@ export default function Home() {
           {status === "failed" ? (
             <>
               <p role="alert">{failure}</p>
-              <button type="button" className="action" onClick={() => setStatus("loading")}>
+              <button
+                type="button"
+                className="action"
+                onClick={() => {
+                  setStatus("loading");
+                  refreshCatalog();
+                }}
+              >
                 再読み込み
               </button>
             </>
@@ -130,7 +163,7 @@ export default function Home() {
             data={data}
             active={status === "ready"}
             busy={busy}
-            setBusy={setBusy}
+            setBusy={setGradeBusy}
             updateHistory={updateHistory}
             expire={expire}
           />
