@@ -1,4 +1,6 @@
 import { BookOpenText, ChartNoAxesColumnIncreasing, RotateCcw } from "lucide-react";
+import Link from "next/link";
+import { learnPaths } from "../lib/learn-routes";
 import type { Account } from "../lib/learn";
 import { AccountMenu } from "./AccountMenu";
 import { BookMark } from "./BookMark";
@@ -7,9 +9,9 @@ import "./Header.css";
 export type Tab = "study" | "review" | "stats";
 
 const links = [
-  { id: "study", label: "学習", Icon: BookOpenText },
-  { id: "review", label: "復習", Icon: RotateCcw },
-  { id: "stats", label: "学習記録", Icon: ChartNoAxesColumnIncreasing },
+  { id: "study", href: learnPaths.study, label: "学習", Icon: BookOpenText },
+  { id: "review", href: learnPaths.review, label: "復習", Icon: RotateCcw },
+  { id: "stats", href: learnPaths.records, label: "学習記録", Icon: ChartNoAxesColumnIncreasing },
 ] as const;
 
 function Flame() {
@@ -30,32 +32,26 @@ function Flame() {
 
 type HeaderProps = {
   tab: Tab;
-  onSelect: (tab: Tab) => void;
   days: number;
   account?: Account;
 };
 
-export function Header({ tab, onSelect, days, account }: HeaderProps) {
+export function Header({ tab, days, account }: HeaderProps) {
   return (
     <header className="learn-header">
       <div className="frame">
-        <button className="learn-brand" type="button" onClick={() => onSelect("study")}>
+        <Link className="learn-brand" href={learnPaths.study}>
           <BookMark />
           <span>
             Taskly <span>Learn</span>
           </span>
-        </button>
+        </Link>
         <nav aria-label="メインメニュー">
-          {links.map(({ id, label, Icon }) => (
-            <button
-              key={id}
-              type="button"
-              aria-current={tab === id ? "page" : undefined}
-              onClick={() => onSelect(id)}
-            >
+          {links.map(({ id, href, label, Icon }) => (
+            <Link key={id} href={href} aria-current={tab === id ? "page" : undefined}>
               <Icon aria-hidden="true" size={21} strokeWidth={2.6} />
               {label}
-            </button>
+            </Link>
           ))}
         </nav>
         <div className="learn-actions">

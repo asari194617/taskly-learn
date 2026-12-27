@@ -2,8 +2,81 @@ import "@testing-library/jest-dom/vitest";
 import { act, cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import Page from "../../src/app/page";
+import { type ComponentProps, useSyncExternalStore } from "react";
+import OverviewLayout from "../../src/app/(learn)/(overview)/layout";
+import StudyPage from "../../src/app/(learn)/(overview)/page";
+import RecordsPage from "../../src/app/(learn)/(overview)/records/page";
+import ReviewPage from "../../src/app/(learn)/(overview)/review/page";
+import LearnLayout from "../../src/app/(learn)/layout";
+import PracticeLayout from "../../src/app/(learn)/practice/layout";
+import PracticePage from "../../src/app/(learn)/practice/page";
+import ResultPage from "../../src/app/(learn)/practice/result/page";
 import { today, type Subject } from "../../src/lib/learn";
+
+function navigate(href: string, replace = false) {
+  if (replace) window.history.replaceState(null, "", href);
+  else window.history.pushState(null, "", href);
+  window.dispatchEvent(new PopStateEvent("popstate"));
+}
+
+function subscribe(onChange: () => void) {
+  window.addEventListener("popstate", onChange);
+  return () => window.removeEventListener("popstate", onChange);
+}
+
+const browserLocation = window.location;
+
+function usePathname() {
+  return useSyncExternalStore(subscribe, () => browserLocation.pathname);
+}
+
+const router = { push: navigate, replace: (href: string) => navigate(href, true) };
+vi.mock("next/navigation", () => ({
+  useRouter: () => router,
+  usePathname,
+  useSearchParams: () =>
+    new URLSearchParams(useSyncExternalStore(subscribe, () => browserLocation.search)),
+}));
+
+vi.mock("next/link", () => ({
+  default: ({
+    href,
+    replace,
+    ...props
+  }: ComponentProps<"a"> & { href: string; replace?: boolean }) => (
+    <a
+      {...props}
+      href={href}
+      onClick={(event) => {
+        event.preventDefault();
+        navigate(href, replace);
+      }}
+    />
+  ),
+}));
+
+function Page() {
+  const path = usePathname();
+  return (
+    <LearnLayout>
+      {path.startsWith("/practice") ? (
+        <PracticeLayout>
+          {path === "/practice/result" ? <ResultPage /> : <PracticePage />}
+        </PracticeLayout>
+      ) : (
+        <OverviewLayout>
+          {path === "/review" ? (
+            <ReviewPage />
+          ) : path === "/records" ? (
+            <RecordsPage />
+          ) : (
+            <StudyPage />
+          )}
+        </OverviewLayout>
+      )}
+    </LearnLayout>
+  );
+}
 
 const first = {
   id: "se-1-1",
@@ -52,9 +125,11 @@ const graded = {
 
 const api = vi.fn<typeof fetch>();
 const button = (name: string | RegExp) => screen.getByRole("button", { name });
+const link = (name: string) => screen.getByRole("link", { name });
 const input = () => screen.getByRole("textbox", { name: "あなたの解答" });
 
 beforeEach(() => {
+  window.history.replaceState(null, "", "/");
   api.mockReset();
   vi.stubGlobal("fetch", api);
   vi.stubGlobal("scrollTo", vi.fn());
@@ -70,6 +145,7 @@ afterEach(() => {
 });
 
 async function open(data: Partial<typeof catalog> = {}) {
+  window.history.replaceState(null, "", "/");
   const user = userEvent.setup();
   api.mockResolvedValueOnce(Response.json({ ...catalog, ...data }));
   const view = render(<Page />);
@@ -192,7 +268,7 @@ describe("writing", () => {
     await user.click(button("もう一度送信"));
     expect(await screen.findByRole("heading", { name: "正解！" })).toBeVisible();
     await user.click(button("演習を閉じる"));
-    await user.click(button("学習記録"));
+    await user.click(link("学習記録"));
     expect(screen.getByText("今日")).toHaveTextContent("1問");
   });
 
@@ -247,7 +323,7 @@ describe("learning history", () => {
     expect(screen.queryByText("別解")).not.toBeInTheDocument();
     await user.click(button("結果を見る"));
     expect(screen.getByText("2問中 2問正解")).toBeVisible();
-    await user.click(button("学習に戻る"));
+    await user.click(link("学習に戻る"));
     expect(button(/Unit 1\s*基本構文\s*2 \/ 2問/)).toBeEnabled();
     await user.click(button(/必修/));
     expect(button(/Unit 1\s*基本構文\s*1 \/ 1問/)).toBeEnabled();
@@ -287,7 +363,7 @@ describe("learning history", () => {
     );
     await user.click(button("答え合わせ"));
     await user.click(button("結果を見る"));
-    await user.click(button("学習に戻る"));
+    await user.click(link("学習に戻る"));
     expect(button(/Unit 1\s*力学\s*1 \/ 1問/)).toBeEnabled();
     await user.click(button("つづきから"));
     expect(screen.getByText(physics.units[0].questions[0].prompt)).toBeVisible();
@@ -330,18 +406,18 @@ describe("review", () => {
       screen.queryByRole("button", { name: "間違えた問題を解き直す" }),
     ).not.toBeInTheDocument();
 
-    await user.click(button("学習に戻る"));
+    await user.click(link("学習に戻る"));
     expect(screen.getByTitle("連続学習日数")).toHaveTextContent("1日");
   });
 });
 
 it("shows the same progress in the study, review and history tabs", async () => {
   const { user } = await open();
-  await user.click(button("学習記録"));
+  await user.click(link("学習記録"));
   expect(screen.getByText("0%")).toBeVisible();
-  await user.click(button("復習"));
+  await user.click(link("復習"));
   expect(screen.getByText("復習する問題はありません。")).toBeVisible();
-  await user.click(button("学習に戻る"));
+  await user.click(link("学習に戻る"));
   await user.click(button("学習をはじめる"));
   await user.click(input());
   await user.paste("No.");
@@ -350,7 +426,7 @@ it("shows the same progress in the study, review and history tabs", async () => 
   );
   await user.click(button("答え合わせ"));
   await user.click(button("演習を閉じる"));
-  await user.click(button("復習"));
+  await user.click(link("復習"));
   await user.click(button("復習をはじめる"));
   expect(screen.getByText(first.prompt)).toBeVisible();
   await user.click(input());
@@ -359,12 +435,12 @@ it("shows the same progress in the study, review and history tabs", async () => 
   await user.click(button("答え合わせ"));
   await user.click(button("演習を閉じる"));
   expect(screen.getByText("復習する問題はありません。")).toBeVisible();
-  await user.click(button("学習記録"));
+  await user.click(link("学習記録"));
   expect(screen.getByText("50%")).toBeVisible();
   expect(screen.getByText("1 / 8問")).toBeVisible();
   expect(screen.getByText("今日")).toHaveTextContent("2問");
-  await user.click(button("Taskly Learn"));
-  expect(button("学習")).toHaveAttribute("aria-current", "page");
+  await user.click(link("Taskly Learn"));
+  expect(link("学習")).toHaveAttribute("aria-current", "page");
 });
 
 it("offers all questions when a course contains no required lessons", async () => {
@@ -425,7 +501,7 @@ describe("account sessions", () => {
     expect(toggle).toHaveFocus();
     expect(toggle).toHaveAttribute("aria-expanded", "false");
     await user.click(toggle);
-    await user.click(button("学習記録"));
+    await user.click(link("学習記録"));
     expect(toggle).toHaveAttribute("aria-expanded", "false");
   });
 
@@ -438,7 +514,7 @@ describe("account sessions", () => {
     );
     await user.click(button("答え合わせ"));
     await user.click(button("演習を閉じる"));
-    await user.click(button("学習記録"));
+    await user.click(link("学習記録"));
     expect(screen.getByText("75%")).toBeVisible();
     expect(screen.getByText("今日")).toHaveTextContent("4問");
     expect(screen.getByText(/学習記録はアカウントに保存/)).toBeVisible();
