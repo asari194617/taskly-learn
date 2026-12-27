@@ -158,6 +158,45 @@ func serve(h http.Handler, r *http.Request) *httptest.ResponseRecorder {
 
 const sample = `{"questionId":"se-1-1","answer":"Iron is hard."}`
 
+func TestRequestCancellationAndDependencyTimeouts(t *testing.T) {
+	for _, cause := range []error{context.Canceled, context.DeadlineExceeded} {
+		for _, tc := range []struct {
+			path, alert string
+			status      int
+			repo        memoryRepo
+			auth        testAuth
+			grader      fakeGrader
+		}{
+			{"/healthz", "health_failed", 503, memoryRepo{dbErr: cause}, learner, fakeGrader{}},
+			{"/internal/ready", "catalog_failed", 503, memoryRepo{dbErr: cause}, learner, fakeGrader{}},
+			{"/auth/session", "identity_failed", 503, memoryRepo{}, testAuth{err: errors.New("unavailable")}, fakeGrader{}},
+			{"/api/catalog", "catalog_failed", 500, memoryRepo{dbErr: cause}, learner, fakeGrader{}},
+			{"/api/catalog", "progress_failed", 503, memoryRepo{progressErr: cause}, learner, fakeGrader{}},
+			{"/api/check", "lookup_failed", 500, memoryRepo{dbErr: cause}, learner, fakeGrader{}},
+			{"/api/check", "grading_unavailable", 503, memoryRepo{}, learner, fakeGrader{err: grading.ErrPending}},
+			{"/api/check", "record_failed", 503, memoryRepo{recordErr: cause}, learner, fakeGrader{method: "exact"}},
+		} {
+			t.Run(tc.alert+tc.path+"/"+cause.Error(), func(t *testing.T) {
+				m := &recorder{}
+				h := New(&tc.repo, &tc.grader, m, testOrigin, tc.auth)
+				route := routes[tc.path]
+				r := request(route.method, tc.path, sample)
+				want := []string{tc.alert}
+				if cause == context.Canceled {
+					ctx, cancel := context.WithCancel(r.Context())
+					cancel()
+					r = r.WithContext(ctx)
+					want = nil
+				}
+				w := serve(h, r)
+				if w.Code != tc.status || !slices.Contains(m.events, "http."+route.name+".error") || !slices.Equal(m.failures, want) {
+					t.Fatalf("status %d, metrics %+v, want status %d and alerts %v", w.Code, m, tc.status, want)
+				}
+			})
+		}
+	}
+}
+
 func TestWritingFlow(t *testing.T) {
 	repo := &memoryRepo{}
 	m := &recorder{}

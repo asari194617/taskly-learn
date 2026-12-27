@@ -83,6 +83,14 @@ func New(repo Repository, grader Grader, metrics Metrics, token string, auth Aut
 // JST has a fixed UTC offset. Offset the timestamp before computing the epoch day.
 func jstDay(t time.Time) int { return int(t.Add(9*time.Hour).Unix() / 86400) }
 
+func (h *handler) reportFailure(r *http.Request, code string) {
+	// A disconnected client can surface as a generic dependency error.
+	// Check the original request so internal deadlines still trigger alerts.
+	if r.Context().Err() != context.Canceled {
+		h.metrics.Error(errors.New(code))
+	}
+}
+
 func (h *handler) check(w http.ResponseWriter, r *http.Request, sub string) bool {
 	id, answer, valid := readAnswer(w, r)
 	if !valid {
@@ -95,7 +103,7 @@ func (h *handler) check(w http.ResponseWriter, r *http.Request, sub string) bool
 		return failure(w, http.StatusNotFound, "not_found")
 	}
 	if err != nil {
-		h.metrics.Error(errors.New("lookup_failed"))
+		h.reportFailure(r, "lookup_failed")
 		return failure(w, http.StatusInternalServerError, "internal_error")
 	}
 	if len(solution.Options) > 0 && !slices.Contains(solution.Options, answer) {
@@ -130,9 +138,7 @@ func (h *handler) check(w http.ResponseWriter, r *http.Request, sub string) bool
 	if err != nil || (method != "exact" && method != "alternative" && method != "reject" && method != "ai") {
 		h.admin.count("pending")
 		h.metrics.Record("grading.unavailable", time.Since(start))
-		if r.Context().Err() == nil {
-			h.metrics.Error(errors.New("grading_unavailable"))
-		}
+		h.reportFailure(r, "grading_unavailable")
 		return failure(w, http.StatusServiceUnavailable, "grading_unavailable")
 	}
 	h.admin.count(method)
@@ -141,7 +147,7 @@ func (h *handler) check(w http.ResponseWriter, r *http.Request, sub string) bool
 	history, err := h.repo.Record(saveCtx, sub, id, correct, jstDay(time.Now()))
 	done()
 	if err != nil {
-		h.metrics.Error(errors.New("record_failed"))
+		h.reportFailure(r, "record_failed")
 		return failure(w, http.StatusServiceUnavailable, "progress_unavailable")
 	}
 	if solution.Alternatives == nil {
