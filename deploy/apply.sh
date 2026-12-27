@@ -103,8 +103,9 @@ GRANT INSERT, UPDATE, DELETE ON learn.learn_sessions TO 'learn_api'@'%';
 SQL
 fi
 verify() {
-  local port=$1
-  [[ "$(health_revision "$port")" == "$sha" ]] || return 1
+  local port=$1 observed
+  observed=$(health_revision "$port") || return 1
+  [[ "$observed" == "$sha" ]] || return 1
   # Only a pre-session release can use the old public catalog probe. Never
   # downgrade the readiness check in response to an error from the new API.
   local path=internal/ready predicate='.status == "ok"'

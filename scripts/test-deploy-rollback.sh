@@ -48,11 +48,23 @@ run_case() (
     case "${!#}" in
       *:3073/healthz)
         echo "$gateway_revision"
+        # Let wait_for_gateway pass, then fail the independent verification.
+        if [[ $scenario == gateway-health && $gateway_revision == "$new" ]]; then
+          [[ ! -e seen-new ]] || return 1
+          touch seen-new
+        fi
         if [[ $scenario == failed-health && -s events ]]; then return 1; fi ;;
-      */healthz) echo "$new" ;;
+      */healthz)
+        echo "$new"
+        [[ $scenario != candidate-health ]] ;;
       */internal/ready)
         cat >/dev/null
-        if [[ ${!#} == *:3073/* && $scenario != success ]]; then return 1; fi
+        if [[ ${!#} == *:3073/* ]]; then
+          case "$scenario" in
+            success|candidate-health|gateway-health) ;;
+            *) return 1 ;;
+          esac
+        fi
         echo '{"status":"ok"}' ;;
       *) return 1 ;;
     esac
@@ -66,13 +78,15 @@ run_case() (
   set -e
   cat log
   if [[ $scenario == success ]]; then
-    [[ $status == 0 && $(<current) == "$new" && ! -e needs-recovery ]]
+    [[ $status == 0 && $(<current) == "$new" && ! -e needs-recovery ]] || return 1
     [[ $(<events) == $'drain\nstop '"$initial" ]]
   else
-    [[ $status == 1 && $(<current) == "$old" ]]
+    [[ $status == 1 && $(<current) == "$old" ]] || return 1
     grep -qx "previous=$old" needs-recovery
     grep -qx "release=$new" needs-recovery
-    if [[ $scenario == restored ]]; then
+    if [[ $scenario == candidate-health ]]; then
+      [[ $(<events) == "stop $replacement" ]]
+    elif [[ $scenario == restored || $scenario == gateway-health ]]; then
       [[ $(<events) == $'restore\ndrain\nstop '"$replacement" ]]
     else
       [[ $(<events) == restore ]]
@@ -85,3 +99,5 @@ run_case restored api-next api
 run_case reload-failed api api-next
 run_case wrong-revision api api-next
 run_case failed-health api api-next
+run_case candidate-health api api-next
+run_case gateway-health api-next api
