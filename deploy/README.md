@@ -4,7 +4,7 @@ GitHub Actions が公開した Linux amd64 バイナリと Atlas のマイグレ
 
 ## 初期設定
 
-Linux amd64、systemd、Docker Compose v2.30 以降、curl 7.84 以降、git、jq、openssl、flock、GNU tar を使用する。API は `127.0.0.1:3072` だけで待ち受け、MariaDB 11.8 は専用ネットワークのみに接続する。既存サービスの DB や Docker ボリュームを共用しない。
+Linux amd64、systemd、Docker Compose v2.30 以降、curl 7.84 以降、git、jq、openssl、flock、GNU tar を使用する。Nginx ゲートウェイは `127.0.0.1:3073`、2つの API は `127.0.0.1:3072` と `127.0.0.1:3074` で待ち受ける。MariaDB 11.8 は専用ネットワークのみに接続する。既存サービスの DB や Docker ボリュームを共用しない。
 
 1. レビュー済みの `compose.production.yaml` と `deploy/` をホストへ送り、親ディレクトリで `sudo bash deploy/install.sh production` を実行する。QA は引数を `qa` にする。設定は `/srv/taskly-learn` に配置される。再実行時もセッション鍵と DB の接続情報を保持する。ホスト用スクリプト、Compose、systemd の更新はこの手順で反映する。
 2. 管理者権限で `/srv/taskly-learn/private/api.env` を編集する。**本番ではタイマーを有効にする前に `LEARN_ADMIN_EMAIL` と `LEARN_ADMIN_SUB` の値を設定する。** Taskly Auth で確認済みの管理者アドレスを使い、`LEARN_ADMIN_SUB` にその利用者の数値 ID も設定する。採点用の `SAKURA_AI_ENGINE_API_KEY` と、切り替え先の `OPENAI_API_KEY` もここに設定する。Sentry と Discord の値も同じファイルで管理する。Datadog の送信先はホストの `/var/run/datadog/dsd.socket`。
@@ -19,6 +19,10 @@ Linux amd64、systemd、Docker Compose v2.30 以降、curl 7.84 以降、git、j
 - Worker からの `/learn/auth/start`、`/learn/auth/callback`、`/learn/auth/logout`、`/learn/auth/session` と `/learn/api/*` は、Go が中継トークンと送信元 IP を検証する。Nginx は Cookie、Origin、X-Learn-Account を渡し、Authorization を破棄する。コールバックのクエリをアクセスログや upstream エラーログに残さない。API と認証応答はキャッシュしない。
 - 新しい API と Worker を配備したら、旧 Cloudflare Access の保護ルールと不要な管理用 Secret を整理し、未認証の教材取得と非管理者の管理 API アクセスが拒否されることを確認する。旧 API の復旧時も管理用 Bearer は中継しない。
 
+## 稼働中のホストにゲートウェイを導入する
+
+タイマーを停止し、実行中の配備が終わってから `deploy/install.sh` を実行する。既存 API を稼働させたままゲートウェイを起動し、両方が同じリビジョンを返すことを確認してから公開用 Nginx の設定を設置する。本番では `nginx -t`、`systemctl reload nginx`、公開の `/learn/healthz` の順に確認してタイマーを再開する。QA ではホスト内のゲートウェイに直接接続する。
+
 ## 定常運用
 
 45 秒間隔で非特権ユーザーが公開リポジトリの main を照合する。GitHub Actions が作成した `learn-<SHA>` タグ、リリースの対象 SHA、アセットの発行者と SHA-256 を検証し、取得後に main を再確認する。サーバー用の SSH 鍵や GitHub トークンを Actions に預ける必要はない。
@@ -30,15 +34,15 @@ Linux amd64、systemd、Docker Compose v2.30 以降、curl 7.84 以降、git、j
 | `learn.question_progress`、`learn.question_daily` | INSERT、UPDATE |
 | `learn.learn_sessions` | INSERT、UPDATE、DELETE |
 
-API のリビジョンと、ホスト内から中継トークンと送信元 IP を付けて呼ぶ `/internal/ready` の応答 `{"status":"ok"}` を確認してから `current` を更新する。公開経路 `/learn/internal/ready` は常に 404 とする。旧版への復旧時など、セッション用マイグレーションを含まないリリースに限り旧版の教材 API で検証する。旧 API が移行中も稼働できるよう、列の削除などは対応コードの配備と分ける。秘密情報を含む `private/`、DB ダンプと Atlas ログを含む `backups/` は管理者のみ参照できる。定期的にディスク使用量と復旧に必要な世代を確認する。
+空いている側の API を起動し、リビジョンと、ホスト内から中継トークンと送信元 IP を付けて呼ぶ `/internal/ready` の応答 `{"status":"ok"}` を確認する。ゲートウェイを graceful reload してから、同じ検査をゲートウェイ経由で繰り返す。切り替え後は旧ワーカーの処理が終わるまで41秒待って旧 API を停止し、`current` を更新する。切り替え検査に失敗した場合は旧 API に経路を戻す。公開経路 `/learn/internal/ready` は常に 404 とする。旧版への復旧時など、セッション用マイグレーションを含まないリリースに限り旧版の教材 API で検証する。旧 API が移行中も稼働できるよう、列の削除などは対応コードの配備と分ける。秘密情報を含む `private/`、DB ダンプと Atlas ログを含む `backups/` は管理者のみ参照できる。定期的にディスク使用量と復旧に必要な世代を確認する。
 
 ## QA の検証
 
-QA の仮想 CPU は AVX に対応しないため、`compose.qa.yaml` で Atlas Community 1.4.4 を指定する。本番、開発、CI は 1.4.8 を使う。QA は Nginx や公開用タイマーを設定しない。管理者メールの初期値は無作為に生成した `.invalid` ドメインのアドレスとなる。Linux amd64 の `learn` と `migrations/` を管理者所有のステージングディレクトリに置き、`sudo /srv/taskly-learn/deploy/apply.sh <40桁のリビジョン> <ステージングの絶対パス>` を実行する。接続確認にはホスト内で `curl -fsSi http://127.0.0.1:3072/healthz` を使う。
+QA の仮想 CPU は AVX に対応しないため、`compose.qa.yaml` で Atlas Community 1.4.4 を指定する。本番、開発、CI は 1.4.8 を使う。QA はゲートウェイを使い、ホストの公開用 Nginx とタイマーの設定を省略する。管理者メールの初期値は無作為に生成した `.invalid` ドメインのアドレスとなる。Linux amd64 の `learn` と `migrations/` を管理者所有のステージングディレクトリに置き、`sudo /srv/taskly-learn/deploy/apply.sh <40桁のリビジョン> <ステージングの絶対パス>` を実行する。接続確認にはホスト内で `curl -fsSi http://127.0.0.1:3073/healthz` を使う。
 
 ## 障害時
 
 1. 本番では `sudo systemctl stop taskly-learn.timer` で次回取得を止め、実行中の処理が終了したことを確認する。管理者で `/srv/taskly-learn` に移り、`needs-recovery` の対象 SHA、直前の SHA、適用前バックアップを確認する。`backups/<対象SHA>.atlas.log` で障害箇所を調べる。API の確認失敗時は直前の API への復旧を試みる。
 2. MariaDB の DDL は途中まで確定する場合がある。自動で逆方向の変更を行わない。対象 SHA を `LEARN_REVISION` に設定し、`docker compose -f compose.production.yaml run --rm --no-deps atlas migrate status --config=file:///atlas.hcl --env=release --dir=file:///migrations` で適用状況を調べる。QA は `-f deploy/compose.qa.yaml` を追加する。
 3. 修正用マイグレーションを優先する。復元が必要な場合は現状を別に保全し、退避した gzip の整合性を `gzip -t` で確認する。空の隔離 DB に展開して教材件数と Atlas 履歴を検証し、API を停止してから復旧済み DB に切り替える。部分適用された DB へそのままダンプを上書きすると新規テーブルが残る恐れがある。
-4. 直前の API を起動する場合は `LEARN_REVISION` に直前の SHA を指定し、`docker compose -f compose.production.yaml up -d --no-deps --wait api` を実行する。接続とデータ、次に適用する修正版を確認後、`needs-recovery` を `backups/` に移し、タイマーを再開する。
+4. 中断後は `routing/active.conf`、`current`、ゲートウェイの `X-Learn-Revision` を照合する。直前の API を起動する場合は `LEARN_REVISION` に直前の SHA を指定し、`docker compose -f compose.production.yaml up -d --no-deps --wait <api または api-next>` を使う。経路を手動で戻した場合はゲートウェイの設定を `nginx -t` で検証して reload し、ゲートウェイ経由で接続とデータを確認する。稼働中のリビジョンを `current` に反映し、次に適用する修正版を確認してから `needs-recovery` を `backups/` に移し、タイマーを再開する。

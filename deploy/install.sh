@@ -74,7 +74,7 @@ if ! grep -q '^LEARN_ADMIN_EMAIL=' "$next"; then
 fi
 mv -T "$next" "$api_env"
 install -m 0644 compose.production.yaml "$base/"
-install -m 0644 deploy/{atlas.hcl,nginx.conf} "$base/deploy/"
+install -m 0644 deploy/{atlas.hcl,gateway.conf,gateway.sh} "$base/deploy/"
 install -m 0755 deploy/{apply,fetch}.sh "$base/deploy/"
 if [[ "$environment" == production ]]; then
   install -m 0644 deploy/taskly-learn.{timer,service} /etc/systemd/system/
@@ -82,4 +82,26 @@ if [[ "$environment" == production ]]; then
 else
   install -m 0644 deploy/compose.qa.yaml "$base/deploy/"
 fi
+# Bootstrapping the gateway leaves the current API and the host Nginx route live.
+install -d -m 0755 "$base/routing"
+if [[ -f "$base/current" ]]; then
+  export LEARN_REVISION
+  LEARN_REVISION=$(< "$base/current")
+  [[ "$LEARN_REVISION" =~ ^[0-9a-f]{40}$ ]]
+  files=(-f "$base/compose.production.yaml")
+  if [[ "$environment" == qa ]]; then
+    files+=(-f "$base/deploy/compose.qa.yaml")
+  fi
+  compose() { docker compose "${files[@]}" "$@"; }
+  (
+    cd "$base"
+    source deploy/gateway.sh
+    [[ -e routing/active.conf ]] || write_slot api
+    compose up -d --no-deps --no-recreate gateway
+    wait_for_gateway "$LEARN_REVISION"
+  )
+else
+  (cd "$base"; source deploy/gateway.sh; [[ -e routing/active.conf ]] || write_slot api)
+fi
+install -m 0644 deploy/nginx.conf "$base/deploy/"
 echo 'Host files installed. Configure LEARN_ADMIN_EMAIL and provider credentials before activation.'
