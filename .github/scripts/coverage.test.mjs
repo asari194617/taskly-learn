@@ -43,17 +43,29 @@ const axe = {
   status: "passed",
   result: { testEngine: { name: "axe-core" }, violations: [] },
 };
-const story = (storyId, reports = [axe]) => ({ status: "passed", meta: { storyId, reports } });
+const story = (storyId, colorScheme, reports = [axe]) => ({
+  status: "passed",
+  meta: { storyId, colorScheme, reports },
+});
+const light = [story("a", "light"), story("b", "light")];
+const dark = [story("a", "dark"), story("b", "dark")];
 const report = (...assertionResults) => ({ testResults: [{ assertionResults }] });
 
-test("a skipped, duplicate or unscanned story cannot replace a real axe run", () => {
-  const duplicate = report(story("a"), story("a"), story("foreign"));
-  assert.deepEqual(storyChecks(index, duplicate).stories, { covered: 1, total: 2 });
+test("every story needs a passing test in each browser color scheme", () => {
+  const missing = report(...light, ...light, story("a"), story("foreign", "dark"));
+  const half = { covered: 2, total: 4 };
+  assert.deepEqual(storyChecks(index, missing), { stories: half, a11y: half });
+  const skipped = report(...dark, light[0], { ...light[1], status: "skipped" });
+  assert.deepEqual(storyChecks(index, skipped).stories, { covered: 3, total: 4 });
+});
+
+test("only an axe check on a passing test in the same scheme counts", () => {
   const violation = { ...axe, result: { ...axe.result, violations: [{}] } };
   for (const bad of [[], [violation], [{ ...axe, status: "failed" }]]) {
-    const stats = storyChecks(index, report(story("a"), story("b", bad)));
-    assert.equal(stats.stories.covered, 2);
-    assert.equal(stats.a11y.covered, 1);
+    const skipped = { ...dark[1], status: "skipped" };
+    const stats = storyChecks(index, report(...light, dark[0], skipped, story("b", "dark", bad)));
+    assert.deepEqual(stats.stories, { covered: 4, total: 4 });
+    assert.deepEqual(stats.a11y, { covered: 3, total: 4 });
   }
 });
 
@@ -73,9 +85,11 @@ test("all suites are mandatory and individually gated", (t) => {
     });
   }
   write("stories-index.json", index);
-  write("stories.json", report(story("a"), story("b")));
+  write("stories.json", report(...light, ...dark));
   assert.deepEqual(collect(dir).errors, []);
+  write("stories.json", report(...dark));
+  assert.deepEqual(collect(dir).errors, ["catalog stories below 100%", "catalog a11y below 100%"]);
   write("e2e/coverage-summary.json", { total: { lines: { covered: 79, total: 100 } } });
-  write("stories.json", report(story("a"), story("b", [])));
+  write("stories.json", report(...light, dark[0], story("b", "dark", [])));
   assert.deepEqual(collect(dir).errors, ["e2e lines below 80%", "catalog a11y below 100%"]);
 });

@@ -37,17 +37,20 @@ export function goStatements(profile) {
 }
 
 export function storyChecks(index, report) {
-  const ids = Object.values(index.entries)
+  const expected = Object.values(index.entries)
     .filter((entry) => entry.type === "story")
-    .map((entry) => entry.id);
+    .flatMap(({ id }) => [`light:${id}`, `dark:${id}`]);
   const passed = new Set();
   const checked = new Set();
   for (const suite of report.testResults) {
     for (const test of suite.assertionResults) {
-      const id = test.meta?.storyId;
-      if (test.status === "passed") passed.add(id);
+      if (test.status !== "passed") continue;
+      const { storyId, colorScheme, reports } = test.meta ?? {};
+      if (!["light", "dark"].includes(colorScheme) || typeof storyId !== "string") continue;
+      const key = `${colorScheme}:${storyId}`;
+      passed.add(key);
       if (
-        test.meta?.reports?.some(
+        reports?.some(
           (r) =>
             r.type === "a11y" &&
             r.status === "passed" &&
@@ -55,10 +58,13 @@ export function storyChecks(index, report) {
             r.result.violations?.length === 0,
         )
       )
-        checked.add(id);
+        checked.add(key);
     }
   }
-  const count = (set) => ({ covered: ids.filter((id) => set.has(id)).length, total: ids.length });
+  const count = (set) => ({
+    covered: expected.filter((key) => set.has(key)).length,
+    total: expected.length,
+  });
   return { stories: count(passed), a11y: count(checked) };
 }
 
