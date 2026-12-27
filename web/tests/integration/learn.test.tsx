@@ -446,16 +446,25 @@ describe("account sessions", () => {
 });
 
 describe("tab restoration", () => {
-  it("leaves the draft alone when focus returns from the browser controls", async () => {
+  it("keeps the draft editable when focus returns and reuses the pending refresh", async () => {
     const { user } = await start();
     await user.type(input(), "My answer");
+    const refresh = Promise.withResolvers<Response>();
+    api.mockReturnValueOnce(refresh.promise);
     act(() => {
       window.dispatchEvent(new Event("blur"));
       window.dispatchEvent(new Event("focus"));
     });
-    expect(api).toHaveBeenCalledTimes(1);
+    act(() => {
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    expect(api).toHaveBeenCalledTimes(2);
     expect(screen.queryByText("読み込み中…")).not.toBeInTheDocument();
-    expect(input()).toHaveValue("My answer");
+    await user.type(input(), " in progress");
+    await act(async () => {
+      refresh.resolve(Response.json(catalog));
+    });
+    expect(input()).toHaveValue("My answer in progress");
   });
 
   it("retains a draft for the same account but discards it if the account changed while cached", async () => {
@@ -539,6 +548,11 @@ describe("tab restoration", () => {
     const stale = Promise.withResolvers<Response>();
     api.mockReturnValueOnce(stale.promise).mockResolvedValueOnce(Response.json(catalog));
     render(<Page />);
+    const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(true);
+    act(() => {
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    hidden.mockReturnValue(false);
     await act(async () => {
       document.dispatchEvent(new Event("visibilitychange"));
     });

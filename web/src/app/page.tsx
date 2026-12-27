@@ -59,8 +59,14 @@ export default function Home() {
     // Mask the page before the browser can save it in the back/forward cache.
     const hide = () =>
       flushSync(() => setStatus((current) => (current === "expired" ? current : "hidden")));
+    const refreshVisible = () => {
+      if (document.hidden) return;
+      const request = catalogRequest.current;
+      if (!request || request.signal.aborted) refreshCatalog();
+    };
     const onVisibility = () => {
-      if (!document.hidden) refreshCatalog();
+      if (document.hidden) catalogRequest.current?.abort();
+      else refreshVisible();
     };
     const restore = (event: PageTransitionEvent) => {
       if (event.persisted) {
@@ -70,10 +76,12 @@ export default function Home() {
     };
     window.addEventListener("pagehide", hide);
     window.addEventListener("pageshow", restore);
+    window.addEventListener("focus", refreshVisible);
     document.addEventListener("visibilitychange", onVisibility);
     return () => {
       window.removeEventListener("pagehide", hide);
       window.removeEventListener("pageshow", restore);
+      window.removeEventListener("focus", refreshVisible);
       document.removeEventListener("visibilitychange", onVisibility);
     };
   }, [refreshCatalog]);
