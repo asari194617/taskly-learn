@@ -208,7 +208,7 @@ describe("check", () => {
     await expect(submit()).rejects.toThrow(invalid);
   });
 
-  it("allows a 64-character ID and 500 Unicode characters and ignores legacy feedback", async () => {
+  it("allows a 64-character ID and 500 Unicode characters and reads the explanation without alternatives", async () => {
     fetchMock.mockResolvedValue(
       Response.json({
         ...solution,
@@ -216,9 +216,10 @@ describe("check", () => {
         explanation: "主語は単数なので、動詞 show に s を付けます。",
       }),
     );
-    await expect(check(account.id, "A".repeat(64), "𠮷".repeat(500), signal)).resolves.toEqual(
-      solution,
-    );
+    await expect(check(account.id, "A".repeat(64), "𠮷".repeat(500), signal)).resolves.toEqual({
+      ...solution,
+      explanation: "主語は単数なので、動詞 show に s を付けます。",
+    });
   });
 
   it.each([

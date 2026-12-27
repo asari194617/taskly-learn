@@ -221,6 +221,7 @@ export async function check(
     correct,
     method,
     model,
+    explanation,
     history: entry,
     replayed,
   } = await request(signal, {
@@ -235,5 +236,5 @@ export async function check(
   // A retry can replay an earlier grade after a different device has answered.
   if (replayed !== undefined && !(replayed === true && attemptId)) throw new Error(invalidData);
   if (!history || (!replayed && history.last !== correct)) throw new Error(invalidData);
-  return { correct, method, model, history };
+  return { correct, method, model, history, ...(text(explanation) && { explanation }) };
 }
