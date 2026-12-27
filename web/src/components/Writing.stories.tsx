@@ -184,15 +184,25 @@ export const GlossedPassage: Story = {
   },
   play: async ({ canvas, userEvent, canvasElement }) => {
     const word = canvas.getByRole("button", { name: "switches off" });
-    const tooltip = canvasElement.ownerDocument.querySelector.bind(canvasElement.ownerDocument);
+    const tooltip = () => canvasElement.ownerDocument.querySelector(".vocabulary-tooltip");
+    const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const animationName = reduceMotion ? "none" : "vocabulary-tooltip-enter";
+
     await userEvent.click(word);
     await expect(word).toHaveAccessibleDescription("停止する");
-    await expect(tooltip(".vocabulary-tooltip")).toHaveTextContent("停止する");
+    const firstTooltip = tooltip();
+    await expect(firstTooltip).toHaveTextContent("停止する");
+    await expect(firstTooltip).toHaveStyle({ animationName });
+
     await userEvent.tab();
     await expect(canvas.getByRole("button", { name: "chamber" })).toHaveFocus();
-    await expect(tooltip(".vocabulary-tooltip")).toHaveTextContent("槽、装置内の空間");
+    const nextTooltip = tooltip();
+    await expect(nextTooltip).not.toBe(firstTooltip);
+    await expect(nextTooltip).toHaveTextContent("槽、装置内の空間");
+    await expect(nextTooltip).toHaveStyle({ animationName });
+
     await userEvent.keyboard("{Escape}");
-    await expect(tooltip(".vocabulary-tooltip")).not.toBeInTheDocument();
+    await expect(tooltip()).not.toBeInTheDocument();
   },
 };
 
