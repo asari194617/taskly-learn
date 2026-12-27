@@ -231,6 +231,12 @@ test("reading practice moves between choices and written Japanese", async ({ pag
   await expect(answer).toHaveAttribute("placeholder", "ここに和訳を入力");
   await expect(page.getByRole("radio")).toHaveCount(0);
   await capture(page, "final-translation");
+  await answer.fill("𠮷野駅のケーブルは金属カバーで保護されている。");
+  await expect(page.getByText("23 / 500 文字")).toBeVisible();
+  await capture(page, "writing-unicode", false);
+  await answer.fill("𠮷".repeat(501));
+  await expect(answer).toHaveValue("𠮷".repeat(500));
+  await expect(page.getByText("500 / 500 文字")).toBeVisible();
   await answer.fill("下部の溝に通されたケーブルは金属カバーで保護されている");
   await button(page, "答え合わせ").click();
   await expect(page.getByRole("heading", { name: "正解！" })).toBeVisible();
