@@ -317,6 +317,32 @@ test("learning routes support history and unit links without replacing the docum
   await expect(page).toHaveURL("/records");
 });
 
+for (const width of [320, 375]) {
+  test(`study mode counts remain visible without horizontal scrolling at ${width}px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 740 });
+    await page.goto("/");
+    await dismissGuide(page);
+    await page.evaluate(() => document.fonts.ready.then(() => true));
+    const required = button(page, "必修 44問");
+    const all = button(page, "全問 93問");
+    await expect(required.getByText("44問")).toBeVisible();
+    await expect(all.getByText("93問")).toBeVisible();
+    await expect(required).toHaveAttribute("aria-pressed", "true");
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+      width,
+    );
+    await capture(page, `study-modes-${width}`, false);
+    await all.click();
+    await expect(all).toHaveAttribute("aria-pressed", "true");
+    await expect(button(page, /Unit 1 基本構文 0 \/ 10問/)).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+      width,
+    );
+  });
+}
+
 test("the mobile navigation stays at the bottom with three equal tap targets", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 740 });
   await page.emulateMedia({ colorScheme: "dark" });
