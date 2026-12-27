@@ -69,6 +69,7 @@ it.each([
   "/robots.txt",
   "/icon.svg",
   "/favicon.ico",
+  "/social-preview.png",
   "/_next/static/chunks/foo.js",
   "/_next/static/media/test.woff2",
 ])("serves only necessary public assets without cookies at %s", async (path) => {
