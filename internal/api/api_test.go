@@ -70,11 +70,13 @@ type fakeGrader struct {
 	method            string
 	err               error
 	answer            string
+	prompt            string
 	translationPrompt string
 }
 
-func (g *fakeGrader) Check(_ context.Context, _ string, _ string, _ []string, answer string) (bool, string, error) {
+func (g *fakeGrader) Check(_ context.Context, prompt, _ string, _ []string, answer string) (bool, string, error) {
 	g.answer = answer
+	g.prompt = prompt
 	return true, g.method, g.err
 }
 
@@ -84,9 +86,30 @@ func (g *fakeGrader) CheckTranslation(_ context.Context, prompt, _ string, _ []s
 	return true, g.method, g.err
 }
 
+func TestWritingPromptIncludesOptionalPassage(t *testing.T) {
+	for _, tc := range []struct {
+		format, passage, want string
+	}{
+		{"writing", "", "鉄は硬い。"},
+		{"writing", "Use an adjective.", "鉄は硬い。\nUse an adjective."},
+		{"rewrite", "Iron has high hardness.", "鉄は硬い。\nIron has high hardness."},
+		{"composition", "Describe the material.\nUse one sentence.", "鉄は硬い。\nDescribe the material.\nUse one sentence."},
+	} {
+		t.Run(tc.format, func(t *testing.T) {
+			repo := &memoryRepo{exercise: store.Exercise{Format: tc.format, Passage: tc.passage}}
+			g := &fakeGrader{method: "ai"}
+			h := New(repo, g, &recorder{}, testOrigin, learner)
+			w := serve(h, request("POST", "/api/check", sample))
+			if w.Code != 200 || g.prompt != tc.want || g.answer != "Iron is hard." || g.translationPrompt != "" {
+				t.Errorf("status = %d, English prompt = %q, translation prompt = %q, answer = %q", w.Code, g.prompt, g.translationPrompt, g.answer)
+			}
+		})
+	}
+}
+
 func TestChoiceAndTranslationDispatch(t *testing.T) {
 	repo := &memoryRepo{exercise: store.Exercise{
-		Format: "grammar", Options: []string{"Iron is hard.", "Iron is soft."},
+		Format: "grammar", Passage: "Choose the correct sentence.", Options: []string{"Iron is hard.", "Iron is soft."},
 	}}
 	g := &fakeGrader{method: "ai"}
 	h := New(repo, g, &recorder{}, testOrigin, learner)

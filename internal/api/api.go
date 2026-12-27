@@ -107,17 +107,21 @@ func (h *handler) check(w http.ResponseWriter, r *http.Request, sub string) bool
 	defer stop()
 	var correct bool
 	var method string
-	switch {
-	case len(solution.Options) > 0:
+	if len(solution.Options) > 0 {
 		correct, method = answer == solution.Model, "reject"
 		if correct {
 			method = "exact"
 		}
-	case solution.Format == "translation":
-		correct, method, err = h.grader.CheckTranslation(gradeCtx, solution.Prompt+"\n"+solution.Passage,
-			solution.Model, solution.Alternatives, answer)
-	default:
-		correct, method, err = h.grader.Check(gradeCtx, solution.Prompt, solution.Model, solution.Alternatives, answer)
+	} else {
+		prompt := solution.Prompt
+		if solution.Passage != "" {
+			prompt += "\n" + solution.Passage
+		}
+		check := h.grader.Check
+		if solution.Format == "translation" {
+			check = h.grader.CheckTranslation
+		}
+		correct, method, err = check(gradeCtx, prompt, solution.Model, solution.Alternatives, answer)
 	}
 	if errors.Is(err, grading.ErrRateLimited) {
 		h.metrics.Record("grading.rate_limited", time.Since(start))
