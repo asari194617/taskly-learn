@@ -118,6 +118,7 @@ func TestResponsesErrors(t *testing.T) {
 		{"unexpected", 200, strings.ReplaceAll(success, "correct", "yes"), ErrPending},
 		{"refusal", 200, strings.ReplaceAll(success, "output_text", "refusal"), ErrPending},
 		{"duplicate", 200, strings.ReplaceAll(success, message, message+","+message), ErrPending},
+		{"duplicate verdict", 200, strings.Replace(success, "correct", `incorrect\",\"verdict\":\"correct`, 1), ErrPending},
 		{"malformed JSON", 200, success + "!", ErrPending},
 		{"bad verdict", 200, strings.ReplaceAll(success, "verdict", "wrong"), ErrPending},
 		{"invalid content", 200, strings.ReplaceAll(success, "{\\\"", "!\\\""), ErrPending},

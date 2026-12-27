@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -27,6 +29,7 @@ type memoryRepo struct {
 	records                int
 	lastSub                string
 	recordedDay            int
+	receipt                *store.Receipt
 }
 
 func (m *memoryRepo) Catalog(context.Context) (store.Catalog, error) {
@@ -51,11 +54,27 @@ func (m *memoryRepo) Progress(_ context.Context, sub string) (store.Progress, er
 	m.lastSub = sub
 	return nil, m.progressErr
 }
-func (m *memoryRepo) Record(_ context.Context, sub, questionID string, correct bool, day int) (store.History, error) {
+func (m *memoryRepo) Replay(_ context.Context, sub, questionID, id string) (store.Receipt, error) {
+	if m.progressErr != nil {
+		return store.Receipt{}, m.progressErr
+	}
+	if m.receipt != nil && m.receipt.ID == id && sub == m.lastSub {
+		receipt := *m.receipt
+		receipt.Replayed = true
+		return receipt, nil
+	}
+	return store.Receipt{}, sql.ErrNoRows
+}
+
+func (m *memoryRepo) Record(_ context.Context, sub, questionID string, attempt store.Attempt, day int) (store.Receipt, error) {
 	m.lastSub = sub
 	m.recordedDay = day
 	m.records++
-	return store.History{Last: correct, Daily: map[int]int{day: m.records}}, m.recordErr
+	if m.recordErr != nil {
+		return store.Receipt{}, m.recordErr
+	}
+	m.receipt = &store.Receipt{Attempt: attempt, History: store.History{Last: attempt.Correct, Daily: map[int]int{day: m.records}}}
+	return *m.receipt, nil
 }
 
 type recorder struct {
@@ -70,11 +89,13 @@ type fakeGrader struct {
 	method            string
 	err               error
 	answer            string
+	prompt            string
 	translationPrompt string
 }
 
-func (g *fakeGrader) Check(_ context.Context, _ string, _ string, _ []string, answer string) (bool, string, error) {
+func (g *fakeGrader) Check(_ context.Context, prompt, _ string, _ []string, answer string) (bool, string, error) {
 	g.answer = answer
+	g.prompt = prompt
 	return true, g.method, g.err
 }
 
@@ -84,9 +105,68 @@ func (g *fakeGrader) CheckTranslation(_ context.Context, prompt, _ string, _ []s
 	return true, g.method, g.err
 }
 
+func TestHealthReportsOnlyCompletedRevision(t *testing.T) {
+	const revision = "0123456789abcdef0123456789abcdef01234567"
+	path := filepath.Join(t.TempDir(), "complete")
+	t.Setenv("LEARN_REVISION", revision)
+	t.Setenv("LEARN_DEPLOYED_FILE", path)
+	repo := &memoryRepo{}
+	h := New(repo, nil, &recorder{}, testOrigin, learner)
+	check := func(status int, live, deployed string) {
+		t.Helper()
+		w := serve(h, request("GET", "/healthz", ""))
+		if w.Code != status || w.Header().Get("X-Learn-Revision") != live ||
+			w.Header().Get("X-Learn-Deployed-Revision") != deployed {
+			t.Fatalf("health status %d, headers %v", w.Code, w.Header())
+		}
+		if status == 200 && w.Body.String() != "{\"status\":\"ok\"}\n" {
+			t.Fatalf("unexpected health body %q", w.Body.String())
+		}
+	}
+	check(200, revision, "")
+	for _, value := range []string{"old\n", revision + "\nextra\n", revision + "\n"} {
+		if err := os.WriteFile(path, []byte(value), 0644); err != nil {
+			t.Fatal(err)
+		}
+		if value == revision+"\n" {
+			check(200, revision, revision)
+		} else {
+			check(200, revision, "")
+		}
+	}
+	repo.dbErr = errors.New("offline")
+	check(503, "", "")
+	repo.dbErr = nil
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	check(200, revision, "")
+}
+
+func TestWritingPromptIncludesOptionalPassage(t *testing.T) {
+	for _, tc := range []struct {
+		format, passage, want string
+	}{
+		{"writing", "", "鉄は硬い。"},
+		{"writing", "Use an adjective.", "鉄は硬い。\nUse an adjective."},
+		{"rewrite", "Iron has high hardness.", "鉄は硬い。\nIron has high hardness."},
+		{"composition", "Describe the material.\nUse one sentence.", "鉄は硬い。\nDescribe the material.\nUse one sentence."},
+	} {
+		t.Run(tc.format, func(t *testing.T) {
+			repo := &memoryRepo{exercise: store.Exercise{Format: tc.format, Passage: tc.passage}}
+			g := &fakeGrader{method: "ai"}
+			h := New(repo, g, &recorder{}, testOrigin, learner)
+			w := serve(h, request("POST", "/api/check", sample))
+			if w.Code != 200 || g.prompt != tc.want || g.answer != "Iron is hard." || g.translationPrompt != "" {
+				t.Errorf("status = %d, English prompt = %q, translation prompt = %q, answer = %q", w.Code, g.prompt, g.translationPrompt, g.answer)
+			}
+		})
+	}
+}
+
 func TestChoiceAndTranslationDispatch(t *testing.T) {
 	repo := &memoryRepo{exercise: store.Exercise{
-		Format: "grammar", Options: []string{"Iron is hard.", "Iron is soft."},
+		Format: "grammar", Passage: "Choose the correct sentence.", Options: []string{"Iron is hard.", "Iron is soft."},
 	}}
 	g := &fakeGrader{method: "ai"}
 	h := New(repo, g, &recorder{}, testOrigin, learner)
@@ -134,6 +214,45 @@ func serve(h http.Handler, r *http.Request) *httptest.ResponseRecorder {
 }
 
 const sample = `{"questionId":"se-1-1","answer":"Iron is hard."}`
+
+func TestRequestCancellationAndDependencyTimeouts(t *testing.T) {
+	for _, cause := range []error{context.Canceled, context.DeadlineExceeded} {
+		for _, tc := range []struct {
+			path, alert string
+			status      int
+			repo        memoryRepo
+			auth        testAuth
+			grader      fakeGrader
+		}{
+			{"/healthz", "health_failed", 503, memoryRepo{dbErr: cause}, learner, fakeGrader{}},
+			{"/internal/ready", "catalog_failed", 503, memoryRepo{dbErr: cause}, learner, fakeGrader{}},
+			{"/auth/session", "identity_failed", 503, memoryRepo{}, testAuth{err: errors.New("unavailable")}, fakeGrader{}},
+			{"/api/catalog", "catalog_failed", 500, memoryRepo{dbErr: cause}, learner, fakeGrader{}},
+			{"/api/catalog", "progress_failed", 503, memoryRepo{progressErr: cause}, learner, fakeGrader{}},
+			{"/api/check", "lookup_failed", 500, memoryRepo{dbErr: cause}, learner, fakeGrader{}},
+			{"/api/check", "grading_unavailable", 503, memoryRepo{}, learner, fakeGrader{err: grading.ErrPending}},
+			{"/api/check", "record_failed", 503, memoryRepo{recordErr: cause}, learner, fakeGrader{method: "exact"}},
+		} {
+			t.Run(tc.alert+tc.path+"/"+cause.Error(), func(t *testing.T) {
+				m := &recorder{}
+				h := New(&tc.repo, &tc.grader, m, testOrigin, tc.auth)
+				route := routes[tc.path]
+				r := request(route.method, tc.path, sample)
+				want := []string{tc.alert}
+				if cause == context.Canceled {
+					ctx, cancel := context.WithCancel(r.Context())
+					cancel()
+					r = r.WithContext(ctx)
+					want = nil
+				}
+				w := serve(h, r)
+				if w.Code != tc.status || !slices.Contains(m.events, "http."+route.name+".error") || !slices.Equal(m.failures, want) {
+					t.Fatalf("status %d, metrics %+v, want status %d and alerts %v", w.Code, m, tc.status, want)
+				}
+			})
+		}
+	}
+}
 
 func TestWritingFlow(t *testing.T) {
 	repo := &memoryRepo{}
@@ -193,8 +312,12 @@ func TestFailuresAreRedacted(t *testing.T) {
 		t.Run(tc.path+"/"+tc.code, func(t *testing.T) {
 			m := &recorder{}
 			g := &fakeGrader{err: tc.gradingErr, method: "sensitive data"}
-			h := New(&memoryRepo{dbErr: tc.dbErr}, g, m, testOrigin, learner)
+			repo := &memoryRepo{dbErr: tc.dbErr}
+			h := New(repo, g, m, testOrigin, learner)
 			w := serve(h, request(tc.method, tc.path, sample))
+			if repo.records != 0 {
+				t.Error("failed request recorded progress")
+			}
 			if w.Code != tc.status || strings.TrimSpace(w.Body.String()) != `{"error":"`+tc.code+`"}` {
 				t.Fatalf("unexpected response %d %s", w.Code, w.Body.String())
 			}
@@ -230,5 +353,38 @@ func TestRejectAmbiguousContentType(t *testing.T) {
 	r.Header.Add("Content-Type", "text/plain")
 	if w := serve(New(nil, nil, &recorder{}, testOrigin, learner), r); w.Code != 400 {
 		t.Fatal(w.Code)
+	}
+}
+
+func TestReplaySkipsGradingAndAccounting(t *testing.T) {
+	const body = `{"questionId":"se-1-1","answer":"Iron is hard.","attemptId":"99fa97c0-526a-492c-ab9f-beed7e377620"}`
+	repo := &memoryRepo{}
+	gradingService := &fakeGrader{method: "ai"}
+	m := &recorder{}
+	h := New(repo, gradingService, m, testOrigin, learner)
+	// Neither a failed lookup nor a pending grade consumes an attempt.
+	repo.progressErr = errors.New("read failure")
+	if w := serve(h, request("POST", "/api/check", body)); w.Code != 503 || gradingService.answer != "" {
+		t.Fatal(w.Code, w.Body)
+	}
+	repo.progressErr = nil
+	gradingService.err = grading.ErrPending
+	if w := serve(h, request("POST", "/api/check", body)); w.Code != 503 || repo.records != 0 {
+		t.Fatal(w.Code, w.Body)
+	}
+	gradingService.err = nil
+	if w := serve(h, request("POST", "/api/check", body)); w.Code != 200 || repo.records != 1 {
+		t.Fatal(w.Code, w.Body)
+	}
+	// Discard the successful response. The provider is down when we retry.
+	gradingService.err = grading.ErrPending
+	gradingService.answer = ""
+	w := serve(h, request("POST", "/api/check", body))
+	var got result
+	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil || w.Code != 200 || !got.Correct || !got.Replayed || got.Method != "ai" || repo.records != 1 || gradingService.answer != "" {
+		t.Fatal(w.Code, w.Body)
+	}
+	if strings.Count(strings.Join(m.events, ","), "grading.ai") != 1 {
+		t.Fatal(m.events)
 	}
 }

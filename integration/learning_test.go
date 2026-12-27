@@ -364,3 +364,48 @@ func TestIntegrationSessionGuards(t *testing.T) {
 		}
 	}
 }
+
+func TestIntegrationReplay(t *testing.T) {
+	srv, db := start(t, originToken)
+	const id = "ac240d17-8ca6-44b8-8a81-9dd67e6b8775"
+	const second = "df605726-404d-40e0-b19c-9f077fd1e618"
+	submit := func(attempt, answer string, status int) []byte {
+		payload, _ := json.Marshal(map[string]string{"questionId": "se-1-1", "answer": answer, "attemptId": attempt})
+		return request(t, srv, "POST", "/api/check", string(payload), originToken, clientIP, status)
+	}
+	// Drop the first response. A different device meanwhile answers incorrectly.
+	submit(id, model, 200)
+	submit(second, "Wrong.", 200)
+	var replay struct {
+		Correct, Replayed bool
+		Method            string
+		History           store.History
+	}
+	data := submit(id, model, 200)
+	if err := json.Unmarshal(data, &replay); err != nil || !replay.Replayed || !replay.Correct || replay.Method != "exact" || replay.History.Last || replay.History.Correct != 1 {
+		t.Fatal(string(data), err)
+	}
+	attempts := 0
+	for _, count := range replay.History.Daily {
+		attempts += count
+	}
+	if attempts != 2 {
+		t.Fatal("expected exactly two attempts", attempts)
+	}
+
+	// A new ID with the same text is independent. Expiring the old receipt
+	// must not delete the actual progress or touch other live receipts.
+	if _, err := db.Exec(`UPDATE question_attempts SET created_at=UTC_TIMESTAMP(6)-INTERVAL 25 HOUR
+      WHERE user_id=CAST(? AS UNSIGNED) AND attempt_id=UNHEX(REPLACE(?, '-', ''))`, testSub, id); err != nil {
+		t.Fatal(err)
+	}
+	submit("9f8acb63-0806-4afb-b2e1-77fbba0bcc42", model, 200)
+	s := store.New(db)
+	if _, err := s.Replay(t.Context(), testSub, "se-1-1", id); err != sql.ErrNoRows {
+		t.Fatal("expected stale receipt to be pruned", err)
+	}
+	recorded, err := s.Replay(t.Context(), testSub, "se-1-1", second)
+	if err != nil || !recorded.Replayed || recorded.Correct || !recorded.History.Last || recorded.History.Correct != 2 {
+		t.Fatal(recorded, err)
+	}
+}

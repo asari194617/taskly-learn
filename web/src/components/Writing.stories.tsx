@@ -54,12 +54,13 @@ export const CharacterLimit: Story = {
     await expect(canvas.queryByText("ヒント")).not.toBeInTheDocument();
     const input = canvas.getByRole("textbox");
     await userEvent.click(input);
-    await userEvent.paste("a".repeat(500));
+    const answer = "𠮷".repeat(500);
+    await userEvent.paste(answer);
     await userEvent.keyboard("b");
-    await expect(input).toHaveValue("a".repeat(500));
+    await expect(input).toHaveValue(answer);
     await expect(canvas.getByText("500 / 500 文字")).toBeVisible();
     await userEvent.click(canvas.getByRole("button", { name: "答え合わせ" }));
-    await expect(args.onCheck).toHaveBeenCalledWith("a".repeat(500));
+    await expect(args.onCheck).toHaveBeenCalledWith(answer);
   },
 };
 

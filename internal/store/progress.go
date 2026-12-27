@@ -6,6 +6,8 @@ import (
 	"errors"
 	"regexp"
 	"strconv"
+
+	"github.com/go-sql-driver/mysql"
 )
 
 type Progress map[string]History
@@ -76,26 +78,41 @@ func readProgress(rows *sql.Rows, err error) (Progress, error) {
 	return progress, nil
 }
 
-// Record takes the per-account/question row lock first, including on the
-// first attempt. Concurrent devices increment counters in the database and
-// each receives the history as of its own commit.
-func (s *Store) Record(ctx context.Context, sub, questionID string, correct bool, day int) (History, error) {
-	if !validSubject(sub) || !questionIDPattern.MatchString(questionID) || day < 0 || day > 99999999 {
-		return History{}, errors.New("invalid progress key")
-	}
+// An attempt ID is supplied only by clients that can reuse it on retry.
+type Attempt struct {
+	ID      string
+	Correct bool
+	Method  string
+}
 
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return History{}, err
-	}
-	defer tx.Rollback()
-	if _, err := tx.ExecContext(ctx, recordSQL, sub, questionID, correct, correct); err != nil {
-		return History{}, err
-	}
-	if _, err := tx.ExecContext(ctx, dailySQL, sub, questionID, day); err != nil {
-		return History{}, err
-	}
-	progress, err := readProgress(tx.QueryContext(ctx, progressSQL+" AND p.question_id = ?", sub, questionID))
+type Receipt struct {
+	Attempt
+	History  History
+	Replayed bool
+}
+
+var attemptIDPattern = regexp.MustCompile(`^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$`)
+
+func ValidAttemptID(id string) bool { return attemptIDPattern.MatchString(id) }
+
+const attemptSQL = `
+SELECT correct, method FROM question_attempts
+WHERE user_id = CAST(? AS UNSIGNED) AND question_id = ? AND attempt_id = UNHEX(REPLACE(?, '-', ''))`
+
+const insertAttemptSQL = `
+INSERT INTO question_attempts (user_id, question_id, attempt_id, correct, method, created_at)
+VALUES (?, ?, UNHEX(REPLACE(?, '-', '')), ?, ?, UTC_TIMESTAMP(6))`
+
+const pruneAttemptsSQL = `
+DELETE FROM question_attempts WHERE created_at < UTC_TIMESTAMP(6) - INTERVAL 24 HOUR
+ORDER BY created_at LIMIT 16`
+
+type querier interface {
+	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
+}
+
+func historyFor(ctx context.Context, db querier, sub, questionID string) (History, error) {
+	progress, err := readProgress(db.QueryContext(ctx, progressSQL+" AND p.question_id = ?", sub, questionID))
 	if err != nil {
 		return History{}, err
 	}
@@ -103,8 +120,67 @@ func (s *Store) Record(ctx context.Context, sub, questionID string, correct bool
 	if !ok {
 		return History{}, sql.ErrNoRows
 	}
-	if err := tx.Commit(); err != nil {
-		return History{}, err
-	}
 	return history, nil
+}
+
+// Replay avoids a second provider call after a lost response. A later answer
+// on another device may have changed the history since the original grade.
+func (s *Store) Replay(ctx context.Context, sub, questionID, id string) (Receipt, error) {
+	if !validSubject(sub) || !questionIDPattern.MatchString(questionID) || !ValidAttemptID(id) {
+		return Receipt{}, errors.New("invalid attempt key")
+	}
+	attempt := Attempt{ID: id}
+	err := s.db.QueryRowContext(ctx, attemptSQL, sub, questionID, id).Scan(&attempt.Correct, &attempt.Method)
+	if err != nil {
+		return Receipt{}, err
+	}
+	history, err := historyFor(ctx, s.db, sub, questionID)
+	if err != nil {
+		return Receipt{}, err
+	}
+	return Receipt{Attempt: attempt, History: history, Replayed: true}, nil
+}
+
+// Record serializes on the progress row even on the first attempt. Two
+// requests may both miss Replay, but only the first receipt can commit.
+func (s *Store) Record(ctx context.Context, sub, questionID string, a Attempt, day int) (Receipt, error) {
+	if !validSubject(sub) || !questionIDPattern.MatchString(questionID) || day < 0 || day > 99999999 || (a.ID != "" && !ValidAttemptID(a.ID)) {
+		return Receipt{}, errors.New("invalid progress key")
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return Receipt{}, err
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx, recordSQL, sub, questionID, a.Correct, a.Correct); err != nil {
+		return Receipt{}, err
+	}
+	if a.ID != "" {
+		if _, err := tx.ExecContext(ctx, insertAttemptSQL, sub, questionID, a.ID, a.Correct, a.Method); err != nil {
+			var duplicate *mysql.MySQLError
+			if errors.As(err, &duplicate) && duplicate.Number == 1062 {
+				// Undo the speculative increment before reading the winner.
+				if err := tx.Rollback(); err != nil {
+					return Receipt{}, err
+				}
+				return s.Replay(ctx, sub, questionID, a.ID)
+			}
+			return Receipt{}, err
+		}
+	}
+	if _, err := tx.ExecContext(ctx, dailySQL, sub, questionID, day); err != nil {
+		return Receipt{}, err
+	}
+	history, err := historyFor(ctx, tx, sub, questionID)
+	if err != nil {
+		return Receipt{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return Receipt{}, err
+	}
+	// Bounded, indexed housekeeping must not roll back a successful grade.
+	if a.ID != "" {
+		_, _ = s.db.ExecContext(ctx, pruneAttemptsSQL)
+	}
+	return Receipt{Attempt: a, History: history}, nil
 }

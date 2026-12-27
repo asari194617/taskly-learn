@@ -231,6 +231,12 @@ test("reading practice moves between choices and written Japanese", async ({ pag
   await expect(answer).toHaveAttribute("placeholder", "ここに和訳を入力");
   await expect(page.getByRole("radio")).toHaveCount(0);
   await capture(page, "final-translation");
+  await answer.fill("𠮷野駅のケーブルは金属カバーで保護されている。");
+  await expect(page.getByText("23 / 500 文字")).toBeVisible();
+  await capture(page, "writing-unicode", false);
+  await answer.fill("𠮷".repeat(501));
+  await expect(answer).toHaveValue("𠮷".repeat(500));
+  await expect(page.getByText("500 / 500 文字")).toBeVisible();
   await answer.fill("下部の溝に通されたケーブルは金属カバーで保護されている");
   await button(page, "答え合わせ").click();
   await expect(page.getByRole("heading", { name: "正解！" })).toBeVisible();
@@ -316,6 +322,32 @@ test("learning routes support history and unit links without replacing the docum
   await link(page, "学習記録を見る").click();
   await expect(page).toHaveURL("/records");
 });
+
+for (const width of [320, 375]) {
+  test(`study mode counts remain visible without horizontal scrolling at ${width}px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 740 });
+    await page.goto("/");
+    await dismissGuide(page);
+    await page.evaluate(() => document.fonts.ready.then(() => true));
+    const required = button(page, "必修 44問");
+    const all = button(page, "全問 93問");
+    await expect(required.getByText("44問")).toBeVisible();
+    await expect(all.getByText("93問")).toBeVisible();
+    await expect(required).toHaveAttribute("aria-pressed", "true");
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+      width,
+    );
+    await capture(page, `study-modes-${width}`, false);
+    await all.click();
+    await expect(all).toHaveAttribute("aria-pressed", "true");
+    await expect(button(page, /Unit 1 基本構文 0 \/ 10問/)).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+      width,
+    );
+  });
+}
 
 test("the mobile navigation stays at the bottom with three equal tap targets", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 740 });
@@ -441,6 +473,7 @@ test("keyboard users can reveal hints, submit normalized English and retain prog
   await button(page, "次へ").press("Enter");
   await expect(answer).toHaveValue("");
   await expect(page.getByText("このポンプは故障しているようだ。")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "英語で書いてみよう" })).toBeFocused();
   await button(page, "演習を閉じる").click();
   await expect(page).toHaveURL("/");
   // A learner with account history skips automatic display even on a fresh browser.
@@ -500,6 +533,7 @@ test("wrong answers are reviewable on mobile, with length enforcement and no ove
   await button(page, "結果を見る").click();
   await expect(page.getByText("1問中 0問正解")).toBeVisible();
   await button(page, "間違えた問題を解き直す").click();
+  await expect(page.getByRole("heading", { name: "英語で書いてみよう" })).toBeFocused();
   await field(page).fill(model);
   await button(page, "答え合わせ").click();
   await button(page, "結果を見る").click();
@@ -543,6 +577,10 @@ test("completing a required unit advances the starting point and all mode includ
   await button(page, /Unit 2 動詞の構文と受動態/).click();
   await begin(page);
   await expect(page.getByRole("progressbar")).toHaveAttribute("max", "9");
+  await page.reload();
+  await button(page, "演習を閉じる").click();
+  await expect(button(page, /全問 93問/)).toHaveAttribute("aria-pressed", "true");
+  await expect(button(page, /Unit 1 基本構文 4 \/ 10問/)).toBeVisible();
 });
 
 test("a transient catalog outage can be retried without refreshing", async ({ page }) => {
@@ -554,6 +592,32 @@ test("a transient catalog outage can be retried without refreshing", async ({ pa
   await dismissGuide(page);
   await expect(button(page, /必修 44問/)).toHaveAttribute("aria-pressed", "true");
   await expect(button(page, /Unit 1 基本構文/)).toBeVisible();
+});
+
+test("retrying after a lost grading response counts one attempt", async ({ page }) => {
+  await start(page);
+  await field(page).fill(model);
+  await page.route(
+    "**/api/check",
+    async (route) => {
+      // Let the real Go API commit. Only its response is lost.
+      const response = await route.fetch();
+      expect(response.status()).toBe(200);
+      await route.abort();
+    },
+    { times: 1 },
+  );
+  await button(page, "答え合わせ").click();
+  await expect(page.getByRole("main").getByRole("alert")).toContainText("通信できませんでした");
+  await capture(page, "retry-after-response-loss");
+  const retry = page.waitForResponse("**/api/check");
+  await button(page, "もう一度送信").click();
+  expect(await (await retry).json()).toMatchObject({ replayed: true, correct: true });
+  await expect(page.getByRole("heading", { name: "正解！" })).toBeVisible();
+  const catalog = await (await page.request.get("/api/catalog")).json();
+  const saved = catalog.progress["se-1-1"];
+  expect(saved.correct).toBe(1);
+  expect(Object.values(saved.daily)).toEqual([1]);
 });
 
 test("rate limiting preserves the answer and an invalid response cannot award credit", async ({

@@ -121,6 +121,9 @@ func TestIntegrationStore(t *testing.T) {
 	if terms != 100 {
 		t.Errorf("vocabulary total = %d, want 100", terms)
 	}
+	t.Run("vocabulary transfer", func(t *testing.T) {
+		testCatalogVocabulary(t, ctx, db, english)
+	})
 	for _, id := range []string{"", "missing", "' OR 1=1 -- "} {
 		if _, err := s.Solution(ctx, id); !errors.Is(err, sql.ErrNoRows) {
 			t.Errorf("solution %q error = %v, want sql.ErrNoRows", id, err)
@@ -132,5 +135,61 @@ func TestIntegrationStore(t *testing.T) {
 	}
 	if _, err := s.Solution(ctx, "se-1-1"); !errors.Is(err, context.Canceled) {
 		t.Errorf("solution after cancellation: %v", err)
+	}
+}
+
+func testCatalogVocabulary(t *testing.T, ctx context.Context, db *sql.DB, subject Subject) {
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	// An earlier draft without a model answer must not take the vocabulary
+	// away from the first published question.
+	if _, err := tx.ExecContext(ctx, `INSERT INTO questions
+		(id, unit_id, prompt, hint, explanation, required, position)
+		VALUES ('draft', ?, 'Draft', '', '', 0, 0)`, subject.Units[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	var wantBytes int
+	if err := tx.QueryRowContext(ctx, `SELECT SUM(OCTET_LENGTH(vocabulary))
+		FROM units WHERE subject_id = ?`, subject.ID).Scan(&wantBytes); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := tx.QueryContext(ctx, catalogSQL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var gotBytes int
+	var ids, wantIDs []string
+	firstQuestion := make(map[string]bool)
+	for _, unit := range subject.Units {
+		firstQuestion[unit.Questions[0].ID] = true
+		for _, question := range unit.Questions {
+			wantIDs = append(wantIDs, question.ID)
+		}
+	}
+	for rows.Next() {
+		var subjectID, questionID string
+		var skip, vocabulary sql.RawBytes
+		if err := rows.Scan(&subjectID, &skip, &skip, &skip, &questionID, &skip, &skip, &skip,
+			&skip, &skip, &skip, &vocabulary); err != nil {
+			t.Fatal(err)
+		}
+		if subjectID != subject.ID {
+			continue
+		}
+		ids = append(ids, questionID)
+		if firstQuestion[questionID] != (vocabulary != nil) {
+			t.Errorf("unexpected vocabulary on %s (%d bytes)", questionID, len(vocabulary))
+		}
+		gotBytes += len(vocabulary)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	if gotBytes != wantBytes || !slices.Equal(ids, wantIDs) {
+		t.Errorf("got %d vocabulary bytes and questions %v, want %d bytes and %v", gotBytes, ids, wantBytes, wantIDs)
 	}
 }

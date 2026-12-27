@@ -24,9 +24,12 @@ health_revision() {
 }
 
 wait_for_gateway() {
-  local revision=$1
+  local revision=$1 observed
   for ((attempt=0; attempt<15; attempt++)); do
-    [[ "$(health_revision 3073)" != "$revision" ]] || return 0
+    # curl can print the revision header even if the request ultimately failed.
+    if observed=$(health_revision 3073) && [[ "$observed" == "$revision" ]]; then
+      return 0
+    fi
     sleep 1
   done
   echo "Taskly Learn gateway did not reach $revision." >&2

@@ -13,7 +13,7 @@ import {
 } from "lucide-react";
 import Image, { type ImageProps } from "next/image";
 import { useEffect, useId, useRef, useState } from "react";
-import type { ExerciseFormat, VocabularyTerm } from "../lib/learn";
+import { answerLength, answerLimit, type ExerciseFormat, type VocabularyTerm } from "../lib/learn";
 import { Mascot } from "./Mascot";
 import { VocabularyText } from "./VocabularyText";
 import "./Writing.css";
@@ -47,7 +47,20 @@ type WritingProps = {
   onNext: () => void;
 };
 
-const limit = 500;
+// Native maxlength counts UTF-16 units. Trim only the excess before the caret
+// so pasting in the middle of an answer keeps the existing text after it.
+function limitInput(field: HTMLTextAreaElement) {
+  const { value, selectionEnd } = field;
+  // Each code point takes at most two UTF-16 units. Bound work on large pastes.
+  const characters = Array.from(value.slice(0, answerLimit * 2 + 1));
+  if (characters.length <= answerLimit) return value;
+  const suffix = value.slice(selectionEnd);
+  const available = answerLimit - answerLength(suffix);
+  if (available < 0) return characters.slice(0, answerLimit).join("");
+  const prefix = characters.slice(0, available).join("");
+  field.setRangeText("", prefix.length, selectionEnd, "end");
+  return field.value;
+}
 
 const headings: Record<NonNullable<WritingProps["format"]>, string> = {
   writing: "英語で書いてみよう",
@@ -122,6 +135,7 @@ export function Writing({
   onNext,
 }: WritingProps) {
   const [answer, setAnswer] = useState("");
+  const [composing, setComposing] = useState(false);
   const exercise = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -131,9 +145,11 @@ export function Writing({
   const language =
     format === "translation" || format === "reading" || format === "choice" ? "ja" : "en";
   const description = passage ? `${id}-question ${id}-passage` : `${id}-question`;
+  const length = answerLength(answer);
   const canSubmit =
     !busy &&
-    (choice ? options.includes(answer) : answer.trim().length > 0 && answer.length <= limit);
+    !composing &&
+    (choice ? options.includes(answer) : answer.trim().length > 0 && length <= answerLimit);
   const mood = result ? (result.correct ? "happy" : "think") : "study";
 
   useEffect(() => {
@@ -285,7 +301,7 @@ export function Writing({
                 <div className="writing-field">
                   <label htmlFor={id}>あなたの解答</label>
                   <span id={`${id}-count`}>
-                    {answer.length} / {limit} 文字
+                    {length} / {answerLimit} 文字
                   </span>
                 </div>
                 <textarea
@@ -297,8 +313,14 @@ export function Writing({
                   autoCorrect="off"
                   spellCheck={false}
                   value={answer}
-                  onChange={(event) => setAnswer(event.target.value)}
-                  maxLength={limit}
+                  onCompositionStart={() => setComposing(true)}
+                  onCompositionEnd={({ currentTarget }) => {
+                    setComposing(false);
+                    setAnswer(limitInput(currentTarget));
+                  }}
+                  onChange={({ currentTarget }) =>
+                    setAnswer(composing ? currentTarget.value : limitInput(currentTarget))
+                  }
                   rows={4}
                   readOnly={busy}
                 />

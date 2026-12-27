@@ -65,15 +65,15 @@ func run(ctx context.Context) error {
 	db.SetConnMaxLifetime(4 * time.Minute)
 	db.SetConnMaxIdleTime(time.Minute)
 
-	sessions, err := identity.New(db)
-	if err != nil {
-		return err
-	}
 	metrics, err := observe.New()
 	if err != nil {
 		return err
 	}
 	defer metrics.Close()
+	sessions, err := identity.New(db, metrics.Error)
+	if err != nil {
+		return err
+	}
 	grader := grading.New(os.Getenv("SAKURA_AI_ENGINE_API_KEY"), os.Getenv("OPENAI_API_KEY"))
 	handler := api.New(store.New(db), grader, metrics, token, sessions)
 	addr := os.Getenv("LISTEN_ADDR")

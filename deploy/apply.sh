@@ -80,7 +80,14 @@ if uses_sessions; then
     echo 'Configure LEARN_SESSION_KEY and LEARN_ADMIN_EMAIL before deployment.' >&2
     exit 1
   fi
+  if ! LC_ALL=C awk -f deploy/admin-sub.awk private/api.env; then
+    echo 'Check APP_ENV and LEARN_ADMIN_SUB before deployment. Production requires a positive user ID.' >&2
+    exit 1
+  fi
 fi
+# A failed or interrupted redeployment must not reuse a previous confirmation.
+install -d -m 0755 deployment
+rm -f deployment/complete
 compose up -d --no-recreate --wait --wait-timeout 130 db
 compose exec -T db sh -ec 'MYSQL_PWD="$MARIADB_ROOT_PASSWORD" mariadb -uroot' < private/runtime.sql
 backup="backups/$(date -u +%Y%m%d%H%M%S)-$sha.sql.gz"
@@ -98,9 +105,16 @@ GRANT INSERT, UPDATE ON learn.question_daily TO 'learn_api'@'%';
 GRANT INSERT, UPDATE, DELETE ON learn.learn_sessions TO 'learn_api'@'%';
 SQL
 fi
+# Older releases must remain deployable before the receipts table exists.
+if [[ -f "releases/$sha/migrations/202612280900_question_attempts.sql" ]]; then
+  compose exec -T db sh -ec 'MYSQL_PWD="$MARIADB_ROOT_PASSWORD" mariadb -uroot' <<'SQL'
+GRANT INSERT, DELETE ON learn.question_attempts TO 'learn_api'@'%';
+SQL
+fi
 verify() {
-  local port=$1
-  [[ "$(health_revision "$port")" == "$sha" ]] || return 1
+  local port=$1 observed
+  observed=$(health_revision "$port") || return 1
+  [[ "$observed" == "$sha" ]] || return 1
   # Only a pre-session release can use the old public catalog probe. Never
   # downgrade the readiness check in response to an error from the new API.
   local path=internal/ready predicate='.status == "ok"'
@@ -113,7 +127,39 @@ verify() {
     curl -fsS --max-time 8 -H @- -H 'CF-Connecting-IP: 127.0.0.1' \
       "http://127.0.0.1:$port/$path" | jq -e "$predicate" >/dev/null
 }
-if ! compose up -d --no-deps --wait --wait-timeout 95 "$candidate" || ! verify "$port"; then
+start_candidate() {
+  # Share the wait budget across attempts. Never retry Atlas or readiness probes.
+  local deadline=$((SECONDS + 95)) delay remaining output
+  local transient='Error response from daemon: failed to set up container networking: '
+  transient+='failed to add interface (veth[[:xdigit:]]+) to sandbox: '
+  transient+='failed to get link by name "(veth[[:xdigit:]]+)": resource temporarily unavailable[[:space:]]*$'
+  for delay in 0 2 4; do
+    if (( delay )); then
+      (( SECONDS + delay < deadline )) || break
+      echo "Temporary Docker veth failure. Retrying candidate startup in ${delay}s." >&2
+      sleep "$delay" || return 1
+    fi
+    remaining=$((deadline - SECONDS))
+    (( remaining > 0 )) || break
+    if output=$(compose up -d --no-deps --wait --wait-timeout "$remaining" "$candidate" 2>&1); then
+      return 0
+    fi
+    # Only classify the final error. Never print raw Compose output to the journal.
+    if ! [[ ${output##*$'\n'} =~ $transient ]] || [[ ${BASH_REMATCH[1]} != "${BASH_REMATCH[2]}" ]]; then
+      echo 'Candidate startup failed outside the retry policy.' >&2
+      return 1
+    fi
+  done
+  echo 'Candidate startup retry budget exhausted.' >&2
+  return 1
+}
+drain_and_stop() {
+  # Reloaded workers may still have requests using the previous route.
+  # Keep their upstream running through the gateway's worker shutdown timeout.
+  sleep 41
+  compose stop "$1"
+}
+if ! start_candidate || ! verify "$port"; then
   echo 'Candidate failed readiness. Inspect the schema before resuming.' >&2
   compose stop "$candidate"
   exit 1
@@ -123,13 +169,14 @@ if [[ -n "$previous" ]]; then
   if ! reload_gateway || ! wait_for_gateway "$sha" || ! verify 3073; then
     echo 'Restoring the previous route. Inspect the schema before resuming.' >&2
     write_slot "$active"
-    reload_gateway && wait_for_gateway "$previous"
+    if reload_gateway && wait_for_gateway "$previous"; then
+      drain_and_stop "$candidate"
+    else
+      echo 'Could not confirm the previous route. Keeping both API slots running.' >&2
+    fi
     exit 1
   fi
-  # The reload stops accepting on old workers and lets their requests finish.
-  # Keep their upstream running through the gateway's worker shutdown timeout.
-  sleep 41
-  compose stop "$active"
+  drain_and_stop "$active"
 else
   compose up -d --no-deps --no-recreate gateway
   wait_for_gateway "$sha"
@@ -137,6 +184,9 @@ else
 fi
 printf '%s\n' "$sha" > current.new
 chmod 0644 current.new
+install -m 0644 current.new deployment/complete.new
 mv current.new current
 rm needs-recovery
+# Only this last rename authorizes the Web rollout. Keep recovery data private.
+mv -T deployment/complete.new deployment/complete
 echo "Taskly Learn ready at $sha"

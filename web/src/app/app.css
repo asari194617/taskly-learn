@@ -180,11 +180,6 @@
     width: 20px;
   }
 }
-@media (max-width: 380px) {
-  .modes span {
-    display: none;
-  }
-}
 
 @media (prefers-color-scheme: dark) {
   .home select,

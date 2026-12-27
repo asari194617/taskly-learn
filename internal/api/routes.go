@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"os"
 	"strings"
 	"time"
 
@@ -112,16 +113,23 @@ func (h *handler) probe(w http.ResponseWriter, r *http.Request, ready bool) bool
 	if ready {
 		catalog, err := h.repo.Catalog(ctx)
 		if err != nil || len(catalog.Subjects) == 0 {
-			h.metrics.Error(errors.New("catalog_failed"))
+			h.reportFailure(r, "catalog_failed")
 			return failure(w, http.StatusServiceUnavailable, "internal_error")
 		}
 	} else {
 		if err := h.repo.Ping(ctx); err != nil {
-			h.metrics.Error(errors.New("health_failed"))
+			h.reportFailure(r, "health_failed")
 			return failure(w, http.StatusServiceUnavailable, "internal_error")
 		}
 		if h.revision != "" {
 			w.Header().Set("X-Learn-Revision", h.revision)
+			// Candidate health must succeed before the host can finish the rollout.
+			// Read at request time and only echo the configured revision.
+			if h.deployedFile != "" {
+				if data, err := os.ReadFile(h.deployedFile); err == nil && string(data) == h.revision+"\n" {
+					w.Header().Set("X-Learn-Deployed-Revision", h.revision)
+				}
+			}
 		}
 	}
 	return respond(w, http.StatusOK, map[string]string{"status": "ok"})
@@ -132,7 +140,7 @@ func (h *handler) authenticated(w http.ResponseWriter, r *http.Request, route st
 	user, err := h.auth.Identity(ctx, r)
 	cancel()
 	if err != nil && !errors.Is(err, identity.ErrUnauthorized) {
-		h.metrics.Error(errors.New("identity_failed"))
+		h.reportFailure(r, "identity_failed")
 		return failure(w, http.StatusServiceUnavailable, "auth_unavailable")
 	}
 	if err != nil || strings.TrimSpace(user.Sub) == "" {
@@ -156,7 +164,7 @@ func (h *handler) authenticated(w http.ResponseWriter, r *http.Request, route st
 	defer stop()
 	catalog, err := h.repo.Catalog(dbCtx)
 	if err != nil {
-		h.metrics.Error(errors.New("catalog_failed"))
+		h.reportFailure(r, "catalog_failed")
 		return failure(w, http.StatusInternalServerError, "internal_error")
 	}
 	if route == "admin" {
@@ -164,7 +172,7 @@ func (h *handler) authenticated(w http.ResponseWriter, r *http.Request, route st
 	}
 	progress, err := h.repo.Progress(dbCtx, user.Sub)
 	if err != nil {
-		h.metrics.Error(errors.New("progress_failed"))
+		h.reportFailure(r, "progress_failed")
 		return failure(w, http.StatusServiceUnavailable, "progress_unavailable")
 	}
 	if progress == nil {

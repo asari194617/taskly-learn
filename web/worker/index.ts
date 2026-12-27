@@ -21,6 +21,19 @@ function failure(status: number, error: string) {
   return Response.json({ error }, { status, headers: responseHeaders });
 }
 
+function withRetryAfter(upstream: Response, response: Response) {
+  const retry = upstream.headers.get("Retry-After");
+  if (upstream.status === 429 && retry && /^[0-9]{1,4}$/.test(retry))
+    response.headers.set("Retry-After", retry);
+  return response;
+}
+
+async function authRateLimit(request: Request, upstream: Response) {
+  // Only the retry delay is public, even if the upstream sends a cookie or a redirect.
+  await upstream.body?.cancel().catch(() => undefined);
+  return withRetryAfter(upstream, pageError(request, 429));
+}
+
 // A chunked POST may omit Content-Length. Enforce the Go API's limit while reading.
 async function readBody(request: Request) {
   if (Number(request.headers.get("Content-Length")) > maxBytes) return null;
@@ -69,6 +82,7 @@ function preflight(request: Request, method: "GET" | "POST") {
       "Access-Control-Allow-Credentials": "true",
       "Access-Control-Allow-Methods": method,
       "Access-Control-Allow-Headers": "Content-Type, X-Learn-Account",
+      "Access-Control-Max-Age": "600",
       Vary: "Origin, Access-Control-Request-Method, Access-Control-Request-Headers",
     },
   });
@@ -110,12 +124,20 @@ function originRead(
 
 function pageUnavailable(request: Request, source: "session check" | "static assets") {
   console.warn("Taskly Learn page temporarily unavailable", source);
-  const headers = { ...responseHeaders, "Retry-After": "2" };
+  return pageError(request, 503);
+}
+
+function pageError(request: Request, status: 429 | 503) {
+  const limited = status === 429;
+  const headers = limited ? responseHeaders : { ...responseHeaders, "Retry-After": "2" };
   const document =
     request.headers.get("RSC") !== "1" &&
     (request.headers.get("Sec-Fetch-Dest") === "document" ||
       request.headers.get("Accept")?.includes("text/html"));
-  if (!document) return Response.json({ error: "unavailable" }, { status: 503, headers });
+  if (!document)
+    return Response.json({ error: limited ? "rate_limited" : "unavailable" }, { status, headers });
+  const title = limited ? "アクセスが集中しています" : "Taskly Learn に接続できませんでした";
+  const authRoute = new URL(request.url).pathname.startsWith("/auth/");
 
   return new Response(
     request.method === "HEAD"
@@ -124,19 +146,19 @@ function pageUnavailable(request: Request, source: "session check" | "static ass
 <html lang="ja">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>接続できませんでした | Taskly Learn</title>
+<title>${title} | Taskly Learn</title>
 <style>
 :root { color-scheme: light dark; font-family: system-ui, sans-serif; }
 main { max-width: 36rem; margin: 10vh auto; padding: 1.5rem; line-height: 1.7; }
 </style>
 <main>
-<h1>Taskly Learn に接続できませんでした</h1>
-<p>少し待ってから、同じページをもう一度開いてください。</p>
-<a href="">このページをもう一度開く</a>
+<h1>${title}</h1>
+<p>少し待ってから、もう一度お試しください。</p>
+<a href="${authRoute ? "/" : ""}">${authRoute ? "学習ページに戻る" : "このページをもう一度開く"}</a>
 </main>
 </html>`,
     {
-      status: 503,
+      status,
       headers: {
         ...headers,
         "Content-Type": "text/html; charset=utf-8",
@@ -255,6 +277,7 @@ async function auth(request: Request, url: URL, env: Bindings) {
       cache: "no-store",
       signal: AbortSignal.timeout(15_000),
     });
+    if (upstream.status === 429) return authRateLimit(request, upstream);
     await upstream.body?.cancel();
     const location = upstream.headers.get("Location");
     if (
@@ -299,6 +322,7 @@ async function authorizePage(request: Request, env: Bindings, admin: boolean) {
   if (!headers) return pageUnavailable(request, "session check");
   try {
     const upstream = await originRead(sessionPath, headers, 8000, 11_000);
+    if (upstream.status === 429) return authRateLimit(request, upstream);
     if (upstream.status !== 200 || !jsonType.test(upstream.headers.get("Content-Type") ?? "")) {
       await upstream.body?.cancel();
       if (upstream.status === 401) return redirect(login);
@@ -409,10 +433,7 @@ async function proxy(request: Request, env: Bindings, admin: boolean, method: "G
       status: upstream.status,
       headers: responseHeaders,
     });
-    const retry = upstream.headers.get("Retry-After");
-    if (upstream.status === 429 && retry && /^[0-9]{1,4}$/.test(retry))
-      response.headers.set("Retry-After", retry);
-    return response;
+    return withRetryAfter(upstream, response);
   } catch {
     return failure(502, "bad_gateway");
   }

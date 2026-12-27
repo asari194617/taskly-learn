@@ -253,7 +253,31 @@ describe("API custom domain", () => {
     expect(response.headers.get("Access-Control-Allow-Origin")).toBe(learner);
     expect(response.headers.get("Vary")).toBe("Origin");
     expect(response.headers.get("Access-Control-Allow-Credentials")).toBe("true");
+    expect(response.headers.has("Access-Control-Max-Age")).toBe(false);
+    expect(response.headers.get("Cache-Control")).toBe("private, no-store");
+    expect(fetchMock.mock.calls[0][1]?.cache).toBe("no-store");
     expect(new Headers(fetchMock.mock.calls[0][1]?.headers).get("Cookie")).toBe(session);
+  });
+
+  it("requires a valid session on every submission even after a successful preflight", async () => {
+    const approval = await call("/api/check", "OPTIONS", {
+      Origin: learner,
+      "Access-Control-Request-Method": "POST",
+      "Access-Control-Request-Headers": "Content-Type, X-Learn-Account",
+      Cookie: "",
+    });
+    expect(approval.status).toBe(204);
+    const headers = {
+      Origin: learner,
+      "Content-Type": "application/json",
+      "X-Learn-Account": "42",
+    };
+    fetchMock.mockResolvedValueOnce(Response.json({ correct: true }));
+    expect((await call("/api/check", "POST", headers)).status).toBe(200);
+    const expired = await call("/api/check", "POST", { ...headers, Cookie: "" });
+    expect(expired.status).toBe(401);
+    expect(expired.headers.get("Cache-Control")).toBe("private, no-store");
+    expect(fetchMock).toHaveBeenCalledOnce();
   });
 
   it("recovers a catalog read across a temporary gateway error", async () => {
@@ -298,6 +322,8 @@ describe("API custom domain", () => {
       ...(header ? { "Access-Control-Request-Headers": header } : {}),
     });
     expect(result.status).toBe(204);
+    expect(result.headers.get("Access-Control-Max-Age")).toBe("600");
+    expect(result.headers.get("Cache-Control")).toBe("private, no-store");
     expect(result.headers.get("Access-Control-Allow-Origin")).toBe(learner);
     expect(result.headers.get("Access-Control-Allow-Methods")).toBe(method);
     expect(result.headers.get("Access-Control-Allow-Headers")).toBe(
@@ -327,6 +353,7 @@ describe("API custom domain", () => {
       });
       expect(result.status).toBe(403);
       expect(result.headers.has("Access-Control-Allow-Origin")).toBe(false);
+      expect(result.headers.has("Access-Control-Max-Age")).toBe(false);
       expect(fetchMock).not.toHaveBeenCalled();
     },
   );

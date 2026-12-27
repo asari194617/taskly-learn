@@ -204,6 +204,63 @@ const flowSet = `${flow}; ${secure}`;
 const flowClear = `__Host-learn_flow=; Max-Age=0; Expires=Wed, 08 Jul 2026 10:10:10 GMT; ${secure}`;
 const authorize = "https://taskly-auth-api.iy0306.com/oauth/authorize?client_id=taskly-learn";
 
+it.each([
+  ["/auth/start", "GET"],
+  ["/auth/callback", "GET"],
+  ["/auth/logout", "POST"],
+  ["/practice", "GET"],
+  ["/admin", "GET"],
+])("preserves a rate limit at %s without forwarding auth data", async (path, method) => {
+  backend.mockResolvedValue(
+    new Response("private diagnostics", {
+      status: 429,
+      headers: { "Retry-After": "60", "Set-Cookie": sessionSet, Location: "/login" },
+    }),
+  );
+  const req = open(path, method, { Cookie: session, Origin: siteOrigin });
+  const response = await worker.fetch(req, bindings);
+  expect(response.status).toBe(429);
+  expect(response.headers.get("Retry-After")).toBe("60");
+  expect(response.headers.get("Cache-Control")).toBe("private, no-store");
+  expect(response.headers.has("Set-Cookie")).toBe(false);
+  expect(response.headers.has("Location")).toBe(false);
+  expect(await response.json()).toEqual({ error: "rate_limited" });
+  expect(assets).not.toHaveBeenCalled();
+});
+
+it.each(["/practice", "/auth/callback?code=fixture"])(
+  "shows a safe retry page for a limited document at %s",
+  async (path) => {
+    backend.mockResolvedValue(
+      new Response("private", { status: 429, headers: { "Retry-After": "60" } }),
+    );
+    const response = await worker.fetch(
+      open(path, "GET", { Cookie: session, Accept: "text/html" }),
+      bindings,
+    );
+    expect(response.status).toBe(429);
+    expect(response.headers.get("Retry-After")).toBe("60");
+    const body = await response.text();
+    expect(body).toContain("アクセスが集中しています");
+    expect(body).toContain(path.startsWith("/auth/") ? 'href="/"' : 'href=""');
+    expect(body).not.toMatch(/private|fixture/);
+    expect(backend).toHaveBeenCalledOnce();
+  },
+);
+
+it.each([null, "10000", "1.5", "-1", "42, 60", "Wed, 08 Jul 2026 10:10:10 GMT"])(
+  "omits missing or invalid retry delays on a limited session check (%#)",
+  async (retry) => {
+    const headers = new Headers();
+    if (retry !== null) headers.set("Retry-After", retry);
+    backend.mockResolvedValue(new Response(null, { status: 429, headers }));
+    const response = await worker.fetch(open("/", "GET", { Cookie: session }), bindings);
+    expect(response.status).toBe(429);
+    expect(response.headers.has("Retry-After")).toBe(false);
+    expect(assets).not.toHaveBeenCalled();
+  },
+);
+
 function upstream(status: number, location: string | null, ...cookies: string[]) {
   const headers = new Headers();
   if (location) headers.set("Location", location);

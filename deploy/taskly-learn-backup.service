@@ -1,0 +1,15 @@
+[Unit]
+Description=Back up the Taskly Learn database
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+TimeoutStartSec=15min
+ExecStart=/srv/taskly-learn/deploy/backup.sh
+ProtectSystem=strict
+ReadWritePaths=/srv/taskly-learn/backups/scheduled
+ProtectHome=yes
+PrivateTmp=yes
+NoNewPrivileges=yes
+UMask=0077

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"io"
 	"net/http"
@@ -171,7 +172,8 @@ func verdictSchema() map[string]any {
 // Never pass raw API errors, model text or student input to logs or the browser.
 func verdict(text string) (bool, string, error) {
 	var grade map[string]string
-	if json.Unmarshal([]byte(text), &grade) != nil || len(grade) != 1 {
+	// v2 rejects duplicate names before a later verdict can overwrite the first.
+	if jsonv2.Unmarshal([]byte(text), &grade) != nil || len(grade) != 1 {
 		return false, "", ErrPending
 	}
 	switch grade["verdict"] {

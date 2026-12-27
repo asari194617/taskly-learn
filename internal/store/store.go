@@ -68,9 +68,18 @@ func (s *Store) Ping(ctx context.Context) error {
 
 // The model-answer join hides unfinished questions. The query only selects
 // public fields and returns each question once, regardless of alternative count.
+// Send vocabulary on the first visible question only. The indexed lookup
+// depends on the unit alone, so MariaDB can reuse it across that unit's rows.
 const catalogSQL = `
 SELECT s.id, s.title, u.id, u.title, q.id, q.prompt, q.hint, q.required,
-       q.format, q.passage, COALESCE(q.options, 'null'), COALESCE(u.vocabulary, 'null')
+       q.format, q.passage, COALESCE(q.options, 'null'),
+       CASE WHEN q.position = (
+           SELECT first_q.position
+           FROM questions AS first_q
+           JOIN answers AS model ON model.question_id = first_q.id AND model.position = 0
+           WHERE first_q.unit_id = u.id
+           ORDER BY first_q.position LIMIT 1
+       ) THEN COALESCE(u.vocabulary, 'null') END AS vocabulary
 FROM subjects AS s
 JOIN units AS u ON u.subject_id = s.id
 JOIN questions AS q ON q.unit_id = u.id

@@ -58,8 +58,8 @@ func TestIntegrationProgress(t *testing.T) {
 		for range devices {
 			go func() {
 				<-start
-				h, err := s.Record(ctx, first, q, true, day)
-				results <- result{h, err}
+				h, err := s.Record(ctx, first, q, store.Attempt{Correct: true}, day)
+				results <- result{h.History, err}
 			}()
 		}
 		close(start)
@@ -75,18 +75,18 @@ func TestIntegrationProgress(t *testing.T) {
 		}
 	})
 
-	h, err := s.Record(ctx, first, q, false, day+1)
+	h, err := s.Record(ctx, first, q, store.Attempt{Correct: false}, day+1)
 	want := store.History{Last: false, Correct: devices, Daily: map[int]int{day: devices, day + 1: 1}}
-	if err != nil || !reflect.DeepEqual(h, want) {
+	if err != nil || !reflect.DeepEqual(h.History, want) {
 		t.Fatalf("after JST midnight: %+v, %v", h, err)
 	}
-	if _, err := s.Record(ctx, first, "se-1-2", true, day); err != nil {
+	if _, err := s.Record(ctx, first, "se-1-2", store.Attempt{Correct: true}, day); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.Record(ctx, second, q, true, day); err != nil {
+	if _, err := s.Record(ctx, second, q, store.Attempt{Correct: true}, day); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.Record(ctx, first, "missing", true, day); err == nil {
+	if _, err := s.Record(ctx, first, "missing", store.Attempt{Correct: true}, day); err == nil {
 		t.Fatal("foreign key accepted an unknown question")
 	}
 	got, err := store.New(db).Progress(ctx, first)
@@ -103,7 +103,7 @@ func TestIntegrationProgress(t *testing.T) {
 		if _, err := db.ExecContext(ctx, "UPDATE question_daily SET attempt_count = ? WHERE user_id = CAST(? AS UNSIGNED)", maxCount, second); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := s.Record(ctx, second, q, false, day); err == nil {
+		if _, err := s.Record(ctx, second, q, store.Attempt{Correct: false}, day); err == nil {
 			t.Fatal("expected integer overflow")
 		}
 		got, err := s.Progress(ctx, second)
@@ -117,15 +117,82 @@ func TestIntegrationProgress(t *testing.T) {
 		if _, err := s.Progress(ctx, sub); err == nil {
 			t.Error("accepted invalid account")
 		}
-		if _, err := s.Record(ctx, sub, q, true, day); err == nil {
+		if _, err := s.Record(ctx, sub, q, store.Attempt{Correct: true}, day); err == nil {
 			t.Error("recorded invalid account")
 		}
 	}
 	cancel()
-	if _, err := s.Record(ctx, first, q, true, day); !errors.Is(err, context.Canceled) {
+	if _, err := s.Record(ctx, first, q, store.Attempt{Correct: true}, day); !errors.Is(err, context.Canceled) {
 		t.Fatalf("cancelled record: %v", err)
 	}
 	if _, err := s.Progress(ctx, first); !errors.Is(err, context.Canceled) {
 		t.Fatalf("cancelled read: %v", err)
+	}
+}
+
+func TestIntegrationConcurrentAttempt(t *testing.T) {
+	_, db := start(t, originToken)
+	s := store.New(db)
+	ctx := t.Context()
+	const secondSub = "18446744073709551609"
+	const q = "se-1-1"
+	const day = 20814
+	a := store.Attempt{ID: "5f2d763b-2cb0-4eed-a983-f35ef6853943", Correct: true, Method: "exact"}
+	if progress, err := s.Progress(ctx, secondSub); err != nil || len(progress) != 0 {
+		t.Fatal("expected unused test account", err)
+	}
+	defer db.Exec("DELETE FROM question_progress WHERE user_id=CAST(? AS UNSIGNED)", secondSub)
+	const devices = 12
+	type result struct {
+		receipt store.Receipt
+		err     error
+	}
+	ready := make(chan struct{})
+	results := make(chan result, devices)
+	for range devices {
+		go func() {
+			<-ready
+			receipt, err := s.Record(ctx, testSub, q, a, day)
+			results <- result{receipt, err}
+		}()
+	}
+	close(ready)
+	winners := 0
+	for range devices {
+		r := <-results
+		if r.err != nil || r.receipt.Attempt != a || r.receipt.History.Correct != 1 || r.receipt.History.Daily[day] != 1 {
+			t.Errorf("inconsistent receipt: %+v, %v", r.receipt, r.err)
+		}
+		if !r.receipt.Replayed {
+			winners++
+		}
+	}
+	if winners != 1 {
+		t.Fatal("expected one commit", winners)
+	}
+	for _, scope := range []struct{ sub, q string }{{testSub, "se-1-2"}, {secondSub, q}} {
+		got, err := s.Record(ctx, scope.sub, scope.q, a, day)
+		if err != nil || got.Replayed || got.History.Correct != 1 {
+			t.Fatal("attempt IDs leaked across scopes", got, err)
+		}
+	}
+	// Force a failure *after* inserting a new receipt, then retry it.
+	if _, err := db.Exec("UPDATE question_daily SET attempt_count=4294967295 WHERE user_id=CAST(? AS UNSIGNED)", secondSub); err != nil {
+		t.Fatal(err)
+	}
+	b := store.Attempt{ID: "5f2d763b-2cb0-4eed-a983-f35ef6853944", Method: "reject"}
+	if _, err := s.Record(ctx, secondSub, q, b, day); err == nil {
+		t.Fatal("expected integer overflow")
+	}
+	if _, err := s.Replay(ctx, secondSub, q, b.ID); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatal("receipt committed without progress", err)
+	}
+	got, err := s.Record(ctx, secondSub, q, b, day+1)
+	if err != nil || got.Replayed || got.History.Last || got.History.Correct != 1 || got.History.Daily[day+1] != 1 {
+		t.Fatal(got, err)
+	}
+	got, err = s.Record(ctx, secondSub, q, a, day+1)
+	if err != nil || !got.Replayed || !got.Correct || got.History.Last || got.History.Correct != 1 || got.History.Daily[day+1] != 1 {
+		t.Fatal(got, err)
 	}
 }

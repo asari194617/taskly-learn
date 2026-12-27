@@ -29,6 +29,10 @@ func TestInvalidInputNeverReachesGrader(t *testing.T) {
 	cases := []string{
 		"", `{`, `[]`, `null`, `{}`, `{"questionId":"q"}`, `{"answer":"A"}`,
 		`{"questionId":"q","answer":"\t \n"}`,
+		`{"questionId":"q","answer":"a","attemptId":""}`,
+		`{"questionId":"q","answer":"a","attemptId":null}`,
+		`{"questionId":"q","answer":"a","attemptId":"bad-id"}`,
+		`{"questionId":"q","answer":"a","attemptId":"99fa97c0-526a-492c-ab9f-beed7e377620","attemptId":"99fa97c0-526a-492c-ab9f-beed7e377620"}`,
 		`{"questionId":"q","answer":null}`, `{"questionId":"q","answer":[1]}`, `{"questionId":"q","answer":123}`,
 		`{"questionId":"q","answer":"a","answer":"b"}`, `{"questionId":"q","answer":"a","\u0061nswer":"b"}`,
 		`{"questionId":"q","answer":"a","extra":true}`, `{"questionid":"q","answer":"a"}`,

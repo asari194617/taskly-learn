@@ -7,6 +7,8 @@ import {
   type Question,
   type Subject,
   type VocabularyTerm,
+  answerLength,
+  answerLimit,
   exerciseFormats,
   readHistory,
 } from "./learn";
@@ -16,7 +18,7 @@ export type Catalog = { subjects: Subject[]; account: Account; progress: Progres
 export class SessionExpired extends Error {}
 
 const invalidData = "受信したデータを読み取れません。もう一度お試しください。";
-const invalidAnswer = "解答は1〜500文字で入力してください。";
+const invalidAnswer = `解答は1〜${answerLimit}文字で入力してください。`;
 
 function failure(status: number, grading: boolean) {
   if (status === 429) return "送信回数の上限です。少し待ってから再試行してください。";
@@ -29,7 +31,7 @@ function failure(status: number, grading: boolean) {
 
 async function request(
   signal: AbortSignal,
-  submission?: { accountId: string; questionId: string; answer: string },
+  submission?: { accountId: string; questionId: string; answer: string; attemptId?: string },
 ) {
   const controller = new AbortController();
   const cancel = () => controller.abort();
@@ -44,12 +46,18 @@ async function request(
     response = await fetch(learnerEndpoint(submission ? "/api/check" : "/api/catalog"), {
       credentials: "include",
       signal: controller.signal,
-      cache: "no-store",
+      // Chromium also bypasses the CORS preflight cache with no-store.
+      // The Worker still returns private, no-store for every grading response.
+      cache: submission ? "default" : "no-store",
       redirect: "error",
       ...(submission && {
         method: "POST",
         headers: { "Content-Type": "application/json", "X-Learn-Account": submission.accountId },
-        body: JSON.stringify({ questionId: submission.questionId, answer: submission.answer }),
+        body: JSON.stringify({
+          questionId: submission.questionId,
+          answer: submission.answer,
+          attemptId: submission.attemptId,
+        }),
       }),
     });
     if (response.ok) data = await response.json();
@@ -127,7 +135,7 @@ function readQuestion({ id, data }: { id: string; data: Record<string, unknown> 
     options.length < 2 ||
     options.length > 6 ||
     !options.every(
-      (option) => text(option) && option.trim() === option && Array.from(option).length <= 500,
+      (option) => text(option) && option.trim() === option && answerLength(option) <= answerLimit,
     ) ||
     new Set(options).size !== options.length
   )
@@ -204,24 +212,29 @@ export async function check(
   questionId: string,
   answer: string,
   signal: AbortSignal,
+  attemptId?: string,
 ): Promise<WritingResult & { history: History }> {
   if (!validAccountId(accountId)) throw new Error(invalidData);
   if (!validId(questionId)) throw new Error(failure(404, true));
-  if (!text(answer) || Array.from(answer).length > 500) throw new Error(invalidAnswer);
+  if (!text(answer) || answerLength(answer) > answerLimit) throw new Error(invalidAnswer);
   const {
     correct,
     method,
     model,
     explanation,
     history: entry,
+    replayed,
   } = await request(signal, {
     accountId,
     questionId,
     answer,
+    attemptId,
   });
   if (typeof correct !== "boolean" || !validMethod(method, correct) || !text(model))
     throw new Error(invalidData);
   const history = readHistory(entry);
-  if (!history || history.last !== correct) throw new Error(invalidData);
+  // A retry can replay an earlier grade after a different device has answered.
+  if (replayed !== undefined && !(replayed === true && attemptId)) throw new Error(invalidData);
+  if (!history || (!replayed && history.last !== correct)) throw new Error(invalidData);
   return { correct, method, model, history, ...(text(explanation) && { explanation }) };
 }

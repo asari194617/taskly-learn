@@ -21,7 +21,8 @@ type Repository interface {
 	Solution(context.Context, string) (store.Solution, error)
 	Ping(context.Context) error
 	Progress(ctx context.Context, sub string) (store.Progress, error)
-	Record(ctx context.Context, sub, questionID string, correct bool, day int) (store.History, error)
+	Replay(ctx context.Context, sub, questionID, id string) (store.Receipt, error)
+	Record(ctx context.Context, sub, questionID string, attempt store.Attempt, day int) (store.Receipt, error)
 }
 
 type Authenticator interface {
@@ -40,14 +41,15 @@ type Metrics interface {
 }
 
 type handler struct {
-	repo     Repository
-	grader   Grader
-	metrics  Metrics
-	token    string
-	revision string
-	requests limiter
-	admin    *adminState
-	auth     Authenticator
+	repo         Repository
+	grader       Grader
+	metrics      Metrics
+	token        string
+	revision     string
+	deployedFile string
+	requests     limiter
+	admin        *adminState
+	auth         Authenticator
 }
 
 type result struct {
@@ -57,6 +59,7 @@ type result struct {
 	Alternatives []string      `json:"alternatives"`
 	Explanation  string        `json:"explanation"`
 	History      store.History `json:"history"`
+	Replayed     bool          `json:"replayed,omitempty"`
 }
 
 type account struct {
@@ -76,30 +79,51 @@ const appOrigin = "https://learn.taskly.iy0306.com"
 func New(repo Repository, grader Grader, metrics Metrics, token string, auth Authenticator) http.Handler {
 	return &handler{
 		repo: repo, grader: grader, metrics: metrics, token: token, auth: auth,
-		revision: os.Getenv("LEARN_REVISION"), admin: newAdminState(),
+		revision: os.Getenv("LEARN_REVISION"), deployedFile: os.Getenv("LEARN_DEPLOYED_FILE"),
+		admin: newAdminState(),
 	}
 }
 
 // JST has a fixed UTC offset. Offset the timestamp before computing the epoch day.
 func jstDay(t time.Time) int { return int(t.Add(9*time.Hour).Unix() / 86400) }
 
+func (h *handler) reportFailure(r *http.Request, code string) {
+	// A disconnected client can surface as a generic dependency error.
+	// Check the original request so internal deadlines still trigger alerts.
+	if r.Context().Err() != context.Canceled {
+		h.metrics.Error(errors.New(code))
+	}
+}
+
 func (h *handler) check(w http.ResponseWriter, r *http.Request, sub string) bool {
-	id, answer, valid := readAnswer(w, r)
+	input, valid := readAnswer(w, r)
 	if !valid {
 		return failure(w, http.StatusBadRequest, "invalid_input")
 	}
+	id, answer := input.questionID, input.answer
 	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
+	defer cancel()
 	solution, err := h.repo.Solution(ctx, id)
-	cancel()
 	if errors.Is(err, sql.ErrNoRows) {
 		return failure(w, http.StatusNotFound, "not_found")
 	}
 	if err != nil {
-		h.metrics.Error(errors.New("lookup_failed"))
+		h.reportFailure(r, "lookup_failed")
 		return failure(w, http.StatusInternalServerError, "internal_error")
 	}
 	if len(solution.Options) > 0 && !slices.Contains(solution.Options, answer) {
 		return failure(w, http.StatusBadRequest, "invalid_option")
+	}
+
+	if input.attemptID != "" {
+		receipt, err := h.repo.Replay(ctx, sub, id, input.attemptID)
+		if err == nil {
+			return respondGrade(w, solution, receipt)
+		}
+		if !errors.Is(err, sql.ErrNoRows) {
+			h.reportFailure(r, "progress_failed")
+			return failure(w, http.StatusServiceUnavailable, "progress_unavailable")
+		}
 	}
 
 	start := time.Now()
@@ -107,17 +131,21 @@ func (h *handler) check(w http.ResponseWriter, r *http.Request, sub string) bool
 	defer stop()
 	var correct bool
 	var method string
-	switch {
-	case len(solution.Options) > 0:
+	if len(solution.Options) > 0 {
 		correct, method = answer == solution.Model, "reject"
 		if correct {
 			method = "exact"
 		}
-	case solution.Format == "translation":
-		correct, method, err = h.grader.CheckTranslation(gradeCtx, solution.Prompt+"\n"+solution.Passage,
-			solution.Model, solution.Alternatives, answer)
-	default:
-		correct, method, err = h.grader.Check(gradeCtx, solution.Prompt, solution.Model, solution.Alternatives, answer)
+	} else {
+		prompt := solution.Prompt
+		if solution.Passage != "" {
+			prompt += "\n" + solution.Passage
+		}
+		check := h.grader.Check
+		if solution.Format == "translation" {
+			check = h.grader.CheckTranslation
+		}
+		correct, method, err = check(gradeCtx, prompt, solution.Model, solution.Alternatives, answer)
 	}
 	if errors.Is(err, grading.ErrRateLimited) {
 		h.metrics.Record("grading.rate_limited", time.Since(start))
@@ -126,25 +154,32 @@ func (h *handler) check(w http.ResponseWriter, r *http.Request, sub string) bool
 	if err != nil || (method != "exact" && method != "alternative" && method != "reject" && method != "ai") {
 		h.admin.count("pending")
 		h.metrics.Record("grading.unavailable", time.Since(start))
-		if r.Context().Err() == nil {
-			h.metrics.Error(errors.New("grading_unavailable"))
-		}
+		h.reportFailure(r, "grading_unavailable")
 		return failure(w, http.StatusServiceUnavailable, "grading_unavailable")
 	}
-	h.admin.count(method)
-	h.metrics.Record("grading."+method, time.Since(start))
+	duration := time.Since(start)
 	saveCtx, done := context.WithTimeout(r.Context(), 3*time.Second)
-	history, err := h.repo.Record(saveCtx, sub, id, correct, jstDay(time.Now()))
+	attempt := store.Attempt{ID: input.attemptID, Correct: correct, Method: method}
+	receipt, err := h.repo.Record(saveCtx, sub, id, attempt, jstDay(time.Now()))
 	done()
 	if err != nil {
-		h.metrics.Error(errors.New("record_failed"))
+		h.reportFailure(r, "record_failed")
 		return failure(w, http.StatusServiceUnavailable, "progress_unavailable")
 	}
+	if !receipt.Replayed {
+		h.admin.count(method)
+		h.metrics.Record("grading."+method, duration)
+	}
+	return respondGrade(w, solution, receipt)
+}
+
+func respondGrade(w http.ResponseWriter, solution store.Solution, receipt store.Receipt) bool {
 	if solution.Alternatives == nil {
 		solution.Alternatives = []string{}
 	}
 	return respond(w, http.StatusOK, result{
-		Correct: correct, Method: method, Model: solution.Model, Alternatives: solution.Alternatives, Explanation: solution.Explanation, History: history,
+		Correct: receipt.Correct, Method: receipt.Method, Model: solution.Model, Alternatives: solution.Alternatives,
+		Explanation: solution.Explanation, History: receipt.History, Replayed: receipt.Replayed,
 	})
 }
 

@@ -41,8 +41,15 @@ jobs:
           go-version-file: go.mod
       - name: Check Go formatting
         run: |
-          files=$(gofmt -l cmd internal integration)
+          files=$(gofmt -l cmd internal integration deploy)
           if [[ -n "$files" ]]; then printf '%s\n' "$files"; exit 1; fi
+      - name: Check deployment and backup scripts with test fixtures
+        run: |
+          bash scripts/test-deploy-rollback.sh
+          bash scripts/test-backup.sh
+          bash .github/scripts/check-api.test.sh
+          bash .github/scripts/roll-web.test.sh
+          bash .github/scripts/test-alert.sh
       - run: go vet ./...
       - run: go build ./...
       - name: Go unit tests

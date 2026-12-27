@@ -2,6 +2,7 @@
 package identity
 
 import (
+	"context"
 	"crypto/aes"
 	"crypto/cipher"
 	"crypto/rand"
@@ -49,9 +50,10 @@ type Service struct {
 	client               *http.Client
 	aead                 cipher.AEAD
 	adminEmail, adminSub string
+	reportFailure        func(error)
 }
 
-func New(db *sql.DB) (*Service, error) {
+func New(db *sql.DB, reportFailure func(error)) (*Service, error) {
 	key, err := hex.DecodeString(os.Getenv("LEARN_SESSION_KEY"))
 	if err != nil || len(key) != 32 {
 		return nil, errors.New("LEARN_SESSION_KEY must have 64 hexadecimal characters")
@@ -73,10 +75,14 @@ func New(db *sql.DB) (*Service, error) {
 	if err != nil {
 		return nil, errUnavailable
 	}
-	return &Service{db: db, aead: aead, adminEmail: email, adminSub: sub, client: &http.Client{
-		Timeout:       4 * time.Second,
-		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-	}}, nil
+	return &Service{
+		db: db, aead: aead, adminEmail: email, adminSub: sub,
+		reportFailure: reportFailure,
+		client: &http.Client{
+			Timeout:       4 * time.Second,
+			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+		},
+	}, nil
 }
 
 func validSub(s string) bool {
@@ -117,6 +123,7 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Referrer-Policy", "no-referrer")
 	w.Header().Set("X-Robots-Tag", "noindex, nofollow")
 	dest := loginError
+	var err error
 	switch r.URL.Path {
 	case "/auth/start":
 		if r.Method != http.MethodGet {
@@ -129,7 +136,7 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			methodError(w, http.MethodGet)
 			return
 		}
-		dest = s.callback(w, r)
+		dest, err = s.callback(w, r)
 	case "/auth/logout":
 		if r.Method != http.MethodPost {
 			methodError(w, http.MethodPost)
@@ -137,15 +144,26 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		cookie(w, flowCookie, "", 0)
 		cookie(w, sessionCookie, "", 0)
-		if s.endSession(r.Context(), r) == nil {
+		var ended bool
+		ended, err = s.endSession(r.Context(), r)
+		if ended {
 			dest = "/login"
 		}
 	default:
 		w.WriteHeader(http.StatusNotFound)
 		return
 	}
+	s.reportUnavailable(r.Context(), err)
 	w.Header().Set("Location", dest)
 	w.WriteHeader(http.StatusSeeOther)
+}
+
+// Report failures hidden behind a redirect or an authentication rejection.
+// The API already reports errors that propagate as service failures.
+func (s *Service) reportUnavailable(ctx context.Context, err error) {
+	if errors.Is(err, errUnavailable) && ctx.Err() != context.Canceled && s.reportFailure != nil {
+		s.reportFailure(errors.New("identity_failed"))
+	}
 }
 
 func methodError(w http.ResponseWriter, method string) {
@@ -196,16 +214,16 @@ func (s *Service) start(w http.ResponseWriter, r *http.Request) string {
 	return issuer + "/oauth/authorize?" + params.Encode()
 }
 
-func (s *Service) callback(w http.ResponseWriter, r *http.Request) string {
+func (s *Service) callback(w http.ResponseWriter, r *http.Request) (string, error) {
 	f, ok := s.readFlow(r)
 	q, err := url.ParseQuery(r.URL.RawQuery)
 	if !ok || err != nil || len(q["state"]) != 1 || subtle.ConstantTimeCompare([]byte(f.State), []byte(q.Get("state"))) != 1 {
-		return loginError
+		return loginError, nil
 	}
 	cookie(w, flowCookie, "", 0)
 	if len(q["iss"]) != 1 || q.Get("iss") != issuer || q.Has("error") ||
 		len(q["code"]) != 1 || q.Get("code") == "" || len(q.Get("code")) > 2048 {
-		return loginError
+		return loginError, nil
 	}
 	ctx := r.Context()
 	t, err := s.exchange(ctx, url.Values{
@@ -215,12 +233,19 @@ func (s *Service) callback(w http.ResponseWriter, r *http.Request) string {
 		"redirect_uri":  {callbackURL},
 	})
 	if err != nil {
-		return loginError
+		return loginError, err
 	}
 	user, err := s.userinfo(ctx, t.Access)
-	if err != nil || s.endSession(ctx, r) != nil {
+	if err != nil {
+		if revokeErr := s.revoke(ctx, t.Refresh); revokeErr != nil {
+			return loginError, revokeErr
+		}
+		return loginError, err
+	}
+	ended, cleanupErr := s.endSession(ctx, r)
+	if !ended {
 		s.revoke(ctx, t.Refresh)
-		return loginError
+		return loginError, cleanupErr
 	}
 	t.Sub = user.Sub
 	id := randomToken()
@@ -229,12 +254,14 @@ func (s *Service) callback(w http.ResponseWriter, r *http.Request) string {
 		digest[:], s.seal(t, digest[:]), time.Now().UTC().Add(sessionLife))
 	if err != nil {
 		s.revoke(ctx, t.Refresh)
-		return loginError
+		return loginError, errUnavailable
 	}
 	cookie(w, sessionCookie, id, sessionLife)
-	_, _ = s.db.ExecContext(ctx, `DELETE FROM learn_sessions WHERE expires_at <= UTC_TIMESTAMP(6) LIMIT 100`)
-	if f.Admin {
-		return "/admin"
+	if _, err := s.db.ExecContext(ctx, `DELETE FROM learn_sessions WHERE expires_at <= UTC_TIMESTAMP(6) LIMIT 100`); err != nil {
+		cleanupErr = errUnavailable
 	}
-	return "/"
+	if f.Admin {
+		return "/admin", cleanupErr
+	}
+	return "/", cleanupErr
 }

@@ -64,7 +64,7 @@ export function PracticePage() {
         figure={controlFigures.get(question.id)}
         options={question.options}
         vocabulary={question.vocabulary}
-        focusHeading={prepared && index === 0 && !attempt}
+        focusHeading={prepared || index > 0 || attempt > 0}
         busy={busy}
         result={result}
         error={error}

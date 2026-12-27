@@ -69,6 +69,6 @@ go test -count=1 -race -run Integration -coverpkg=./internal/api,./internal/stor
 docker compose down
 ```
 
-PR ごとに各区分で80%以上を要求します。Go はステートメント、E2E はブラウザ実行行、Web と Storybook は行・文・関数・分岐を測定します。全ストーリーの実行と axe 検査の合格も必須です。E2E 用ビルドは計測用ソースマップを含むため、配信用には再ビルドします。
+PR ごとに各区分で80%以上を要求します。Go はステートメント、E2E はブラウザ実行行、Web と Storybook は行・文・関数・分岐を測定します。ライト・ダークの各配色で全ストーリーの実行と axe 検査の合格も必須です。E2E 用ビルドは計測用ソースマップを含むため、配信用には再ビルドします。
 
 [スキーマの変更](docs/schema.md) ・ [本番デプロイ](docs/deploy.md) ・ [監視](docs/observability.md) ・ [ホストの構成と復旧](deploy/README.md)

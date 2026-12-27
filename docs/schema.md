@@ -23,16 +23,18 @@ MariaDB 11.8 の InnoDB を使用します。文字列は UTF-8（utf8mb4）、�
 
 - `question_progress` は利用者と問題の組ごとに、直近の正誤と累積正解数を保持します。復習対象は直近の解答が不正解の問題です。
 - `question_daily` は同じ組と日本時間の日付ごとに解答数を保持します。日付は1970年1月1日からの日数です。採点確定時に両方の表を同じトランザクションで更新し、複数端末の解答を加算します。採点保留時は更新しません。
+- `question_attempts` は利用者・問題・試行 ID（UUID v4）ごとに採点結果と採点方法、確定日時を上の更新と同じトランザクションで保存します。解答本文とそのハッシュは残しません。Web は同じ演習で通信失敗後に同じ解答を再送する場合のみ同じ `attemptId` を使い、解答を変えて送信した場合や復習開始時は新しく発行します。確定済みの試行では最初の採点結果と最新の学習履歴を返します。試行 ID のない旧クライアントの送信は従来どおり個別に数えます。
+- 再送の重複排除は確定から24時間保証します。保存後に24時間を経過した試行を古い順に少量ずつ削除します。削除後に同じ試行 ID が届くと新規の解答として扱います。試行の削除で学習履歴は消えません。
 - `learn_sessions` はセッション ID のハッシュ、暗号化した OAuth トークンとユーザー ID、有効期限を保持します。ログアウト時に該当するセッションを削除しても、学習記録は残ります。
 
 ## 変更を検証する
 
 1. 適用済み SQL は変更せず、`migrations/` に既存の最大バージョンより大きい `YYYYMMDDHHMM_name.sql` を追加します。名前は英小文字、数字、アンダースコアを使います。
-2. 以下のコマンドで `atlas.sum` を更新し、SQL とともに PR に含めます。
+2. リポジトリのルートで次のコマンドを実行し、更新した `atlas.sum` を SQL とともに PR に含めます。Compose では `/migrations` が読み取り専用のため、チェックサムを更新するときだけ同じディレクトリを `/hash-input` に書き込み可能な状態でマウントします。
 
 ```bash
-docker compose run --rm --no-deps -v "$PWD/migrations:/migrations:rw" atlas \
-  migrate hash --dir file:///migrations
+docker compose run --rm --no-deps -v "$PWD/migrations:/hash-input:rw" atlas \
+  migrate hash --dir file:///hash-input
 ```
 
 3. PR と同じ検証をローカルで行う場合は、Docker を起動して次のコマンドを実行します。
