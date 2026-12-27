@@ -7,9 +7,12 @@ const alternative = "This graph shows how temperature changes over time.";
 const button = (page: Page, name: string | RegExp) =>
   page.getByRole("button", { name, exact: true });
 const field = (page: Page) => page.getByRole("textbox", { name: "あなたの解答" });
+const guide = (page: Page) => page.getByRole("dialog", { name: "Taskly Learn の使い方" });
+const dismissGuide = (page: Page) => button(page, "学習ページへ").click();
 
 async function start(page: Page) {
   await page.goto("/");
+  await dismissGuide(page);
   await button(page, "学習をはじめる").click();
   await expect(page.getByText(first)).toBeVisible();
 }
@@ -37,11 +40,35 @@ test("the catalog withholds solutions and the API validates blank, unknown and o
   }
 });
 
+test("the first visit guide can be dismissed, stays dismissed across reloads and can be reopened", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await expect(guide(page)).toBeVisible();
+  const heading = guide(page).getByRole("heading", { level: 2 });
+  await expect(heading).toBeFocused();
+  await button(page, "学習をはじめる").focus();
+  await expect(heading).toBeFocused();
+  await capture(page, "guide", false);
+  await dismissGuide(page);
+  await expect(button(page, "使い方ガイド")).toBeFocused();
+
+  await page.reload();
+  await expect(button(page, "学習をはじめる")).toBeVisible();
+  await expect(guide(page)).toHaveCount(0);
+  await button(page, "使い方ガイド").click();
+  await expect(guide(page)).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(guide(page)).toHaveCount(0);
+  await expect(button(page, "使い方ガイド")).toBeFocused();
+});
+
 test("keyboard users can reveal hints, submit normalized English and retain progress across reloads", async ({
   page,
 }) => {
   await page.goto("/");
   await expect(page.locator('meta[name="robots"]').first()).toHaveAttribute("content", /noindex/);
+  await dismissGuide(page);
   await expect(button(page, "学習をはじめる")).toBeVisible();
   await capture(page, "course");
   await button(page, "学習をはじめる").press("Enter");
@@ -64,8 +91,11 @@ test("keyboard users can reveal hints, submit normalized English and retain prog
   await expect(answer).toHaveValue("");
   await expect(page.getByText("このポンプは故障しているようだ。")).toBeVisible();
   await button(page, "演習を閉じる").click();
+  // Learners who practiced before the guide was released do not have a dismissal marker.
+  await page.evaluate(() => localStorage.removeItem("taskly.learn.guide.seen"));
   await page.reload();
   await expect(button(page, /Unit 1 基本構文 1 \/ 4問/)).toBeVisible();
+  await expect(guide(page)).toHaveCount(0);
   await button(page, "つづきから").click();
   await expect(page.getByText("このポンプは故障しているようだ。")).toBeVisible();
 });
@@ -92,6 +122,10 @@ test("wrong answers are reviewable on mobile, with length enforcement and no ove
 }) => {
   await page.setViewportSize({ width: 360, height: 740 });
   await page.goto("/");
+  await expect(guide(page)).toBeVisible();
+  expect(await guide(page).evaluate((dialog) => dialog.scrollWidth)).toBeLessThanOrEqual(328);
+  await capture(page, "guide-mobile", false);
+  await dismissGuide(page);
   await expect(button(page, /Unit 7 関係代名詞/)).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
   await capture(page, "mobile");
@@ -156,7 +190,9 @@ test("a transient catalog outage can be retried without refreshing", async ({ pa
   await page.route("**/api/catalog", (route) => route.abort(), { times: 1 });
   await page.goto("/");
   await expect(page.getByRole("main").getByRole("alert")).toHaveText(/通信できませんでした/);
+  await expect(guide(page)).toHaveCount(0);
   await button(page, "再読み込み").click();
+  await dismissGuide(page);
   await expect(button(page, /必修 28問/)).toHaveAttribute("aria-pressed", "true");
   await expect(button(page, /Unit 1 基本構文/)).toBeVisible();
 });
@@ -165,6 +201,9 @@ test("blocked storage warns the learner and still supports the current session",
   page,
 }) => {
   await page.addInitScript(() => {
+    Storage.prototype.getItem = () => {
+      throw new DOMException("Storage blocked", "SecurityError");
+    };
     Storage.prototype.setItem = () => {
       throw new DOMException("Storage full", "QuotaExceededError");
     };
@@ -176,6 +215,7 @@ test("blocked storage warns the learner and still supports the current session",
   await button(page, "演習を閉じる").click();
   await expect(button(page, /Unit 1 基本構文 1 \/ 4問/)).toBeVisible();
   await page.reload();
+  await dismissGuide(page);
   await expect(button(page, /Unit 1 基本構文 0 \/ 4問/)).toBeVisible();
 });
 
@@ -203,6 +243,8 @@ test("rate limiting preserves the answer and an invalid response cannot award cr
 test("the course and exercise follow the system color scheme", async ({ page }) => {
   await page.emulateMedia({ colorScheme: "dark" });
   await page.goto("/");
+  await expect(guide(page)).toHaveCSS("background-color", "rgb(27, 46, 64)");
+  await dismissGuide(page);
   await expect(button(page, "学習をはじめる")).toBeVisible();
   const body = page.locator("body");
   await expect(body).toHaveCSS("background-color", "rgb(16, 30, 43)");

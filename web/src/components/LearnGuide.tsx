@@ -1,0 +1,77 @@
+import { BookOpenText, PencilLine, RotateCcw } from "lucide-react";
+import { useEffect, useId, useRef } from "react";
+import { Mascot } from "./Mascot";
+import "./LearnGuide.css";
+
+const steps = [
+  {
+    Icon: BookOpenText,
+    title: "単元を選ぶ",
+    description: "まずは「必修」から。追加問題は「全問」に切り替えて練習できます。",
+  },
+  {
+    Icon: PencilLine,
+    title: "英文を書いて答え合わせ",
+    description:
+      "日本語を英語に訳します。迷ったらヒントを開き、採点後は模範解答と解説を確認できます。",
+  },
+  {
+    Icon: RotateCcw,
+    title: "間違えた問題を復習",
+    description: "「復習」で解き直し、「学習記録」でこのブラウザでの進み具合を確認できます。",
+  },
+];
+
+export function LearnGuide({ onDismiss }: { onDismiss: () => void }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const titleId = useId();
+
+  useEffect(() => {
+    dialog.current?.showModal();
+    heading.current?.focus({ preventScroll: true });
+  }, []);
+
+  function dismiss() {
+    dialog.current?.close();
+    onDismiss();
+  }
+
+  return (
+    <dialog
+      ref={dialog}
+      className="learn-guide"
+      aria-labelledby={titleId}
+      onCancel={(event) => {
+        event.preventDefault();
+        dismiss();
+      }}
+    >
+      <div className="learn-guide-intro">
+        <div>
+          <h2 ref={heading} id={titleId} tabIndex={-1}>
+            Taskly Learn の使い方
+          </h2>
+          <p>単元ごとに英作文を練習しましょう。</p>
+        </div>
+        <Mascot mood="happy" />
+      </div>
+      <ol className="learn-guide-steps">
+        {steps.map(({ Icon, title, description }) => (
+          <li key={title}>
+            <Icon aria-hidden="true" size={22} strokeWidth={2.4} />
+            <div>
+              <h3>{title}</h3>
+              <p>{description}</p>
+            </div>
+          </li>
+        ))}
+      </ol>
+      <div className="learn-guide-footer">
+        <button className="action" type="button" onClick={dismiss}>
+          学習ページへ
+        </button>
+      </div>
+    </dialog>
+  );
+}

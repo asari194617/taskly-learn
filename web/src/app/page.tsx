@@ -1,8 +1,9 @@
 "use client";
 import { useState, useEffect, useRef } from "react";
-import { ListChecks, RotateCcw, Target, Trophy } from "lucide-react";
+import { CircleHelp, ListChecks, RotateCcw, Target, Trophy } from "lucide-react";
 import { Course } from "../components/Course";
 import { Header, type Tab } from "../components/Header";
+import { LearnGuide } from "../components/LearnGuide";
 import { Mascot } from "../components/Mascot";
 import { UnitTile } from "../components/UnitTile";
 import { Writing, type WritingResult } from "../components/Writing";
@@ -25,6 +26,7 @@ const tips = [
   "文末のピリオドは省略しても採点できます。",
   "迷った問題は「ヒント」を開いてみよう。",
 ];
+const guideSeenKey = "taskly.learn.guide.seen";
 type Run = { title: string; questions: Question[]; index: number; missed: Question[] };
 function topOfPage() {
   window.scrollTo(0, 0);
@@ -36,6 +38,7 @@ export default function Home() {
   const [failure, setFailure] = useState("");
   const [tip, setTip] = useState(0);
   const [progress, setProgress] = useState<Progress>({});
+  const [guideOpen, setGuideOpen] = useState(false);
   const [unsaved, setUnsaved] = useState(false);
   const [tab, select] = useState<Tab>("study");
   const [subjectIndex, switchSubject] = useState(0);
@@ -44,11 +47,20 @@ export default function Home() {
   const [result, setResult] = useState<WritingResult>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const guideButton = useRef<HTMLButtonElement>(null);
   const request = useRef<AbortController | undefined>(undefined);
   useEffect(() => {
     const controller = new AbortController();
     setTip((Math.floor(Math.random() * tips.length) + retry) % tips.length);
-    setProgress(load());
+    const savedProgress = load();
+    setProgress(savedProgress);
+    if (Object.keys(savedProgress).length === 0) {
+      try {
+        setGuideOpen(localStorage.getItem(guideSeenKey) !== "1");
+      } catch {
+        setGuideOpen(true);
+      }
+    }
     catalog(controller.signal)
       .then((data) => {
         if (!controller.signal.aborted) setSubjects(data);
@@ -95,6 +107,15 @@ export default function Home() {
     setResult(undefined);
     setError("");
     topOfPage();
+  }
+  function dismissGuide() {
+    setGuideOpen(false);
+    guideButton.current?.focus({ preventScroll: true });
+    try {
+      localStorage.setItem(guideSeenKey, "1");
+    } catch {
+      // The learner can continue even when this browser cannot remember the dismissal.
+    }
   }
   async function submit(q: Question, answer: string) {
     if (busy) return;
@@ -202,6 +223,7 @@ export default function Home() {
   return (
     <>
       <Header tab={tab} days={score.days} onSelect={select} />
+      {guideOpen && <LearnGuide onDismiss={dismissGuide} />}
       <main className="frame home">
         {warning}
         {subjects.length > 1 && (
@@ -227,6 +249,16 @@ export default function Home() {
                 onStart={() => begin(unitName(current), practice)}
               />
             )}
+            <button
+              ref={guideButton}
+              className="guide-link"
+              type="button"
+              aria-haspopup="dialog"
+              onClick={() => setGuideOpen(true)}
+            >
+              <CircleHelp size={18} aria-hidden="true" />
+              使い方ガイド
+            </button>
             <div className="heading">
               <h2>
                 <ListChecks aria-hidden="true" />

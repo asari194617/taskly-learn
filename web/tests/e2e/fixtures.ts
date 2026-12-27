@@ -17,12 +17,12 @@ export const test = base.extend<{ measure: undefined }>({
   ],
 });
 
-export async function capture(page: Page, name: string) {
+export async function capture(page: Page, name: string, fullPage = true) {
   if (process.env.LEARN_SCREENSHOTS !== "1") return;
   await page.evaluate(() => document.fonts.ready.then(() => true));
   await page.screenshot({
     path: `../screenshots/${name}.png`,
-    fullPage: true,
+    fullPage,
     animations: "disabled",
   });
 }

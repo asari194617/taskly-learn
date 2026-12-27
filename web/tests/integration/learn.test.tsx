@@ -54,6 +54,7 @@ beforeEach(() => {
   api.mockReset();
   vi.stubGlobal("fetch", api);
   vi.stubGlobal("scrollTo", vi.fn());
+  window.localStorage.setItem("taskly.learn.guide.seen", "1");
 });
 
 afterEach(() => {
