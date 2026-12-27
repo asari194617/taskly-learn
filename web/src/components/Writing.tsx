@@ -65,8 +65,12 @@ function Feedback({ result }: { result: WritingResult }) {
             ))}
           </>
         )}
-        <dt>解説</dt>
-        <dd>{result.explanation}</dd>
+        {result.correct && (
+          <>
+            <dt>解説</dt>
+            <dd>{result.explanation}</dd>
+          </>
+        )}
       </dl>
     </section>
   );
