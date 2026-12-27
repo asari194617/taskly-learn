@@ -46,7 +46,9 @@ async function request(
     response = await fetch(learnerEndpoint(submission ? "/api/check" : "/api/catalog"), {
       credentials: "include",
       signal: controller.signal,
-      cache: "no-store",
+      // Chromium also bypasses the CORS preflight cache with no-store.
+      // The Worker still returns private, no-store for every grading response.
+      cache: submission ? "default" : "no-store",
       redirect: "error",
       ...(submission && {
         method: "POST",

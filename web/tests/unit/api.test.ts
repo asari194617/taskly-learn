@@ -44,12 +44,17 @@ describe("production API", () => {
     expect(fetchMock).toHaveBeenNthCalledWith(
       1,
       "https://api.learn.taskly.iy0306.com/api/catalog",
-      expect.objectContaining({ credentials: "include", redirect: "error" }),
+      expect.objectContaining({ credentials: "include", redirect: "error", cache: "no-store" }),
     );
     expect(fetchMock).toHaveBeenNthCalledWith(
       2,
       "https://api.learn.taskly.iy0306.com/api/check",
-      expect.objectContaining({ credentials: "include", method: "POST", redirect: "error" }),
+      expect.objectContaining({
+        credentials: "include",
+        method: "POST",
+        redirect: "error",
+        cache: "default",
+      }),
     );
   });
 

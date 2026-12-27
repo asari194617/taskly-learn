@@ -82,6 +82,7 @@ function preflight(request: Request, method: "GET" | "POST") {
       "Access-Control-Allow-Credentials": "true",
       "Access-Control-Allow-Methods": method,
       "Access-Control-Allow-Headers": "Content-Type, X-Learn-Account",
+      "Access-Control-Max-Age": "600",
       Vary: "Origin, Access-Control-Request-Method, Access-Control-Request-Headers",
     },
   });
