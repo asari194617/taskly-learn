@@ -24,7 +24,7 @@
 | ホストの `private/api.env` | `SAKURA_AI_ENGINE_API_KEY`、`OPENAI_API_KEY` | 採点の優先プロバイダーと切り替え先のAPIキー |
 | production の Variable | `NEXT_PUBLIC_SENTRY_DSN` | ブラウザ用の公開 DSN |
 | production の Variable | `NEXT_PUBLIC_DD_APPLICATION_ID`、`NEXT_PUBLIC_DD_CLIENT_TOKEN`、`NEXT_PUBLIC_DD_SITE` | ブラウザ用の Datadog RUM 設定 |
-| リポジトリの Secret | `DISCORD_WEBHOOK_URL` | 本番障害通知用の Webhook |
+| リポジトリの Secret | `DISCORD_WEBHOOK_URL` | 本番障害通知用の Discord Webhook。API の[監視設定](observability.md)と同じ形式で、末尾に `/github` やクエリを付けない |
 
 `NEXT_PUBLIC_` が付く値はビルドしたファイルから読み取れます。監視用の秘密鍵、採点の API キー、DB パスワードは配備先ホストで管理します。[監視の設定](observability.md)も参照してください。
 
