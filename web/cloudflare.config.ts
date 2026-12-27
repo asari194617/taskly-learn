@@ -5,7 +5,7 @@ export default defineConfig({
     name: "taskly-learn",
     compatibilityDate: "2026-12-27",
     entrypoint: "./worker/index.ts",
-    domains: ["learn.taskly.iy0306.com"],
+    domains: ["learn.taskly.iy0306.com", "api.learn.taskly.iy0306.com"],
     workersDev: false,
     previewUrls: false,
     // Verify the original URL before Assets can normalize aliases to admin.html.

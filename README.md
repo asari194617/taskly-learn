@@ -2,7 +2,7 @@
 
 科学技術英語の英作文を練習できます。授業の7単元に合わせたオリジナルの必修28問、追加41問を収録しています。各問にヒント、模範解答、別解と解説があります。間違えた問題だけの復習と、過去7日間の学習記録にも対応します。
 
-[学習を始める](https://learn.taskly.iy0306.com) ・ [貢献方法](CONTRIBUTING.md) ・ [脆弱性の報告](SECURITY.md)
+[学習を始める](https://learn.taskly.iy0306.com) ・ [教材 API](https://api.learn.taskly.iy0306.com/api/catalog) ・ [貢献方法](CONTRIBUTING.md) ・ [脆弱性の報告](SECURITY.md)
 
 ![科学技術英語の単元一覧](screenshots/course.png)
 
