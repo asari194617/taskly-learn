@@ -212,6 +212,7 @@ function publicAsset(path: string) {
       "/icon.svg",
       "/robots.txt",
       "/favicon.ico",
+      "/social-preview.png",
     ].includes(path) ||
     /^\/login\/__next\.[\w.-]+\.txt$/.test(path) ||
     /^\/_next\/static\/[\w./~-]+\.(?:js|css|woff2|svg|webp|png)$/.test(path)
