@@ -30,11 +30,11 @@ MariaDB 11.8 の InnoDB を使用します。文字列は UTF-8（utf8mb4）、�
 ## 変更を検証する
 
 1. 適用済み SQL は変更せず、`migrations/` に既存の最大バージョンより大きい `YYYYMMDDHHMM_name.sql` を追加します。名前は英小文字、数字、アンダースコアを使います。
-2. 以下のコマンドで `atlas.sum` を更新し、SQL とともに PR に含めます。
+2. リポジトリのルートで次のコマンドを実行し、更新した `atlas.sum` を SQL とともに PR に含めます。Compose では `/migrations` が読み取り専用のため、チェックサムを更新するときだけ同じディレクトリを `/hash-input` に書き込み可能な状態でマウントします。
 
 ```bash
-docker compose run --rm --no-deps -v "$PWD/migrations:/migrations:rw" atlas \
-  migrate hash --dir file:///migrations
+docker compose run --rm --no-deps -v "$PWD/migrations:/hash-input:rw" atlas \
+  migrate hash --dir file:///hash-input
 ```
 
 3. PR と同じ検証をローカルで行う場合は、Docker を起動して次のコマンドを実行します。
