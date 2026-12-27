@@ -17,46 +17,54 @@ async function start(page: Page) {
   await expect(page.getByText(first)).toBeVisible();
 }
 
-async function setVisualViewport(page: Page, height: number, offsetTop: number, event = "resize") {
+async function setVisualViewport(
+  page: Page,
+  height: number,
+  offsetTop: number,
+  innerHeight: number,
+  event = "resize",
+) {
   await page.evaluate(
-    ({ height, offsetTop, event }) => {
+    ({ height, offsetTop, innerHeight, event }) => {
       const viewport = window.visualViewport;
       if (!viewport) throw new Error("VisualViewport is unavailable");
+      Object.defineProperty(window, "innerHeight", { configurable: true, value: innerHeight });
       Object.defineProperties(viewport, {
         height: { configurable: true, value: height },
         offsetTop: { configurable: true, value: offsetTop },
       });
       viewport.dispatchEvent(new Event(event));
     },
-    { height, offsetTop, event },
+    { height, offsetTop, innerHeight, event },
   );
 }
 
 test("the mobile keyboard leaves the prompt visible while typing", async ({ page }) => {
-  await page.setViewportSize({ width: 402, height: 800 });
+  await page.setViewportSize({ width: 402, height: 714 });
   await page.emulateMedia({ colorScheme: "dark" });
   await page.goto("/practice?unit=se-1");
   const answer = field(page);
   await answer.click();
-  await setVisualViewport(page, 420, 100);
+  // A direct tap in iPhone Safari shrank innerHeight to 473 while the layout stayed at 714.
+  await setVisualViewport(page, 376, 262, 473);
 
   const editor = page.locator(".writing-exercise form");
   await expect(editor).toHaveCSS("position", "fixed");
-  await expect(editor).toHaveCSS("top", "100px");
-  await expect(editor).toHaveCSS("height", "420px");
+  await expect(editor).toHaveCSS("top", "262px");
+  await expect(editor).toHaveCSS("height", "376px");
   await expect(answer).toBeFocused();
   await answer.fill(model);
   for (const element of [page.getByText(first), answer]) {
     const box = await element.boundingBox();
     if (!box) throw new Error("The prompt and answer field must be visible");
-    expect(box.y).toBeGreaterThanOrEqual(100);
-    expect(box.y + box.height).toBeLessThanOrEqual(520);
+    expect(box.y).toBeGreaterThanOrEqual(262);
+    expect(box.y + box.height).toBeLessThanOrEqual(638);
   }
 
-  await setVisualViewport(page, 420, 140, "scroll");
+  await setVisualViewport(page, 376, 140, 473, "scroll");
   await expect(editor).toHaveCSS("top", "140px");
 
-  await setVisualViewport(page, 800, 0);
+  await setVisualViewport(page, 714, 0, 714);
   await expect(editor).toHaveCSS("position", "static");
   await expect(answer).toHaveValue(model);
   await button(page, "答え合わせ").click();

@@ -118,8 +118,9 @@ export function Writing({
     };
 
     const fit = () => {
-      // A software keyboard shrinks the visual viewport without shrinking the page.
-      if (viewport.scale !== 1 || window.innerHeight - viewport.height < 100) {
+      // Safari can shrink innerHeight along with the visual viewport when focusing a field.
+      const layoutHeight = document.documentElement.clientHeight;
+      if (viewport.scale !== 1 || layoutHeight - viewport.height < 100) {
         reset();
         return;
       }
