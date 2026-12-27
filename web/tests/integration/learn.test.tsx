@@ -310,7 +310,8 @@ describe("review", () => {
     await user.click(button("答え合わせ"));
     expect(screen.getByRole("heading", { name: "不正解" })).toBeVisible();
     expect(screen.getByText(graded.model)).toBeVisible();
-    expect(screen.getByText(graded.explanation)).toBeVisible();
+    expect(screen.queryByText("解説")).not.toBeInTheDocument();
+    expect(screen.queryByText(graded.explanation)).not.toBeInTheDocument();
     expect(screen.queryByText("別解")).not.toBeInTheDocument();
     expect(screen.queryByText(graded.alternatives[0])).not.toBeInTheDocument();
     await user.click(button("結果を見る"));
