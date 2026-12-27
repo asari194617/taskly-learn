@@ -20,8 +20,6 @@ export type WritingResult = {
   correct: boolean;
   method: string;
   model: string;
-  alternatives: string[];
-  explanation: string;
 };
 
 type WritingProps = {
@@ -52,15 +50,7 @@ const headings: Record<ExerciseFormat, string> = {
   translation: "技術英文の和訳",
 };
 
-function Feedback({
-  result,
-  language,
-  choice,
-}: {
-  result: WritingResult;
-  language: string;
-  choice: boolean;
-}) {
+function Feedback({ result, language }: { result: WritingResult; language: string }) {
   const title = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     title.current?.focus();
@@ -78,22 +68,6 @@ function Feedback({
         <dd className="writing-example" lang={language}>
           {result.model}
         </dd>
-        {result.correct && result.alternatives.length > 0 && (
-          <>
-            <dt>別解</dt>
-            {result.alternatives.map((alternative) => (
-              <dd className="writing-example" lang={language} key={alternative}>
-                {alternative}
-              </dd>
-            ))}
-          </>
-        )}
-        {(result.correct || choice) && (
-          <>
-            <dt>解説</dt>
-            <dd>{result.explanation}</dd>
-          </>
-        )}
       </dl>
     </section>
   );
@@ -156,7 +130,7 @@ export function Writing({
               <p lang={language}>{answer}</p>
             </div>
           )}
-          <Feedback result={result} language={language} choice={choice} />
+          <Feedback result={result} language={language} />
           <button type="button" className="writing-submit" onClick={onNext}>
             {index + 1 === total ? "結果を見る" : "次へ"}
             <ArrowRight aria-hidden />

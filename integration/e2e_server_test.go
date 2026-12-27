@@ -84,7 +84,7 @@ func TestBrowserServer(t *testing.T) {
 		t.Fatal("cannot open test database")
 	}
 	defer db.Close()
-	handler := api.New(store.New(db), grading.New(""), discardMetrics{}, token, browserAuth{})
+	handler := api.New(store.New(db), grading.New("", ""), discardMetrics{}, token, browserAuth{})
 	server := http.Server{Addr: "127.0.0.1:3473", Handler: handler, ReadHeaderTimeout: 5 * time.Second}
 	t.Fatal(server.ListenAndServe())
 }

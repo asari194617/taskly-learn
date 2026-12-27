@@ -36,9 +36,8 @@ SQL
 APP_ENV=$environment
 LEARN_ORIGIN_TOKEN=$origin
 DATABASE_DSN=learn_api:$api_password@tcp(db:3306)/learn?parseTime=true&charset=utf8mb4
+SAKURA_AI_ENGINE_API_KEY=
 OPENAI_API_KEY=
-COHERE_API_KEY=
-DEEPINFRA_API_KEY=
 SENTRY_DSN=
 DISCORD_WEBHOOK_URL=
 API

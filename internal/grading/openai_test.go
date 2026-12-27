@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
-	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -20,10 +19,10 @@ const (
 
 func testGrader(t *testing.T, handler http.HandlerFunc) *Grader {
 	t.Helper()
-	s := httptest.NewServer(handler)
-	t.Cleanup(s.Close)
-	g := New("test")
-	g.openAI.endpoint = s.URL + "/v1/responses"
+	g := New("sakura-test", "test")
+	serveGraders(t, g, func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusServiceUnavailable)
+	}, handler)
 	return g
 }
 
@@ -84,7 +83,7 @@ func TestTranslationGrading(t *testing.T) {
 		{"The engine is running.", "reject", nil},
 		{paraphrase, "", ErrPending},
 	} {
-		ok, method, err := New("").CheckTranslation(t.Context(), source, japanese, []string{alternative}, tc.answer)
+		ok, method, err := New("", "").CheckTranslation(t.Context(), source, japanese, []string{alternative}, tc.answer)
 		if method != tc.method || err != tc.err || ok != (method == "exact" || method == "alternative") {
 			t.Errorf("%q: got %v, %q, %v", tc.answer, ok, method, err)
 		}

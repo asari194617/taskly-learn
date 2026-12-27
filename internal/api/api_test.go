@@ -138,7 +138,7 @@ const sample = `{"questionId":"se-1-1","answer":"Iron is hard."}`
 func TestWritingFlow(t *testing.T) {
 	repo := &memoryRepo{}
 	m := &recorder{}
-	h := New(repo, grading.New(""), m, testOrigin, learner)
+	h := New(repo, grading.New("", ""), m, testOrigin, learner)
 	w := serve(h, request("GET", "/api/catalog", ""))
 	if w.Code != 200 || !strings.Contains(w.Body.String(), "鉄は硬い。") || strings.Contains(w.Body.String(), "Iron") {
 		t.Fatal(w.Code, w.Body.String())
@@ -218,7 +218,7 @@ func TestFailuresAreRedacted(t *testing.T) {
 }
 
 func TestNoAlternativesIsEmptyArray(t *testing.T) {
-	h := New(&memoryRepo{noAlternatives: true}, grading.New(""), &recorder{}, testOrigin, learner)
+	h := New(&memoryRepo{noAlternatives: true}, grading.New("", ""), &recorder{}, testOrigin, learner)
 	w := serve(h, request("POST", "/api/check", sample))
 	if w.Code != 200 || !strings.Contains(w.Body.String(), `"alternatives":[]`) {
 		t.Error(w.Code, w.Body.String())

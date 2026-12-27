@@ -61,7 +61,9 @@ test("final exam choice answers are graded and incorrect answers enter review", 
   await choice.check();
   await button(page, "答え合わせ").click();
   await expect(page.getByRole("heading", { name: "不正解" })).toBeVisible();
-  await expect(page.getByText(/that drives the conveyor が motor を修飾/)).toBeVisible();
+  await expect(
+    page.locator(".writing-feedback").getByText("consumes", { exact: true }),
+  ).toBeVisible();
 
   const invalid = await page.request.post("/api/check", {
     headers: { "X-Learn-Account": subject },
@@ -234,7 +236,8 @@ test("keyboard users can reveal hints, submit normalized English and retain prog
   await page.keyboard.press("Enter");
   await expect(page.getByRole("heading", { name: "正解！" })).toBeFocused();
   await expect(page.getByText(model, { exact: true })).toBeVisible();
-  await expect(page.getByText(alternative, { exact: true })).toBeVisible();
+  await expect(page.getByText(alternative, { exact: true })).toHaveCount(0);
+  await expect(page.getByText("解説", { exact: true })).toHaveCount(0);
   await capture(page, "answer");
   await button(page, "次へ").press("Enter");
   await expect(answer).toHaveValue("");

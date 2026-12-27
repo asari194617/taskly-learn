@@ -18,8 +18,6 @@ const solution = {
   correct: true,
   method: "exact",
   model: "This graph shows the relationship between time and temperature.",
-  alternatives: ["This graph shows how temperature changes over time."],
-  explanation: "主語は単数なので、動詞 show に s を付けます。",
 };
 const fetchMock = vi.fn<typeof fetch>();
 const signal = new AbortController().signal;
@@ -166,11 +164,16 @@ describe("check", () => {
     );
   });
 
-  it("allows a 64-character ID, 500 Unicode characters and no alternatives", async () => {
-    const result = { ...solution, alternatives: [] };
-    fetchMock.mockResolvedValue(Response.json(result));
+  it("allows a 64-character ID and 500 Unicode characters and ignores legacy feedback", async () => {
+    fetchMock.mockResolvedValue(
+      Response.json({
+        ...solution,
+        alternatives: ["This graph shows how temperature changes over time."],
+        explanation: "主語は単数なので、動詞 show に s を付けます。",
+      }),
+    );
     await expect(check(account.id, "A".repeat(64), "𠮷".repeat(500), signal)).resolves.toEqual(
-      result,
+      solution,
     );
   });
 
@@ -194,10 +197,6 @@ describe("check", () => {
     { method: "reject" },
     { correct: false },
     { model: " " },
-    { explanation: null },
-    { alternatives: null },
-    { alternatives: [""] },
-    { alternatives: ["a", "a"] },
   ])("rejects malformed grades %j", async (change) => {
     fetchMock.mockResolvedValue(Response.json({ ...solution, ...change }));
     await expect(submit()).rejects.toThrow(invalid);

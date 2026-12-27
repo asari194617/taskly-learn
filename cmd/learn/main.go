@@ -74,7 +74,7 @@ func run(ctx context.Context) error {
 		return err
 	}
 	defer metrics.Close()
-	grader := grading.NewRouter(os.Getenv("OPENAI_API_KEY"), os.Getenv("COHERE_API_KEY"), os.Getenv("DEEPINFRA_API_KEY"))
+	grader := grading.New(os.Getenv("SAKURA_AI_ENGINE_API_KEY"), os.Getenv("OPENAI_API_KEY"))
 	handler := api.New(store.New(db), grader, metrics, token, sessions)
 	addr := os.Getenv("LISTEN_ADDR")
 	if addr == "" {

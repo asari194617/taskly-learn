@@ -96,7 +96,7 @@ func TestSessionAndAuthFlow(t *testing.T) {
 
 func TestAccountBindingAndProgress(t *testing.T) {
 	repo := &memoryRepo{}
-	h := New(repo, grading.New(""), &recorder{}, testOrigin, learner)
+	h := New(repo, grading.New("", ""), &recorder{}, testOrigin, learner)
 	for _, accounts := range [][]string{nil, {"99"}, {"101", "101"}} {
 		r := request("POST", "/api/check", sample)
 		r.Header["X-Learn-Account"] = accounts
@@ -122,7 +122,7 @@ func TestAccountBindingAndProgress(t *testing.T) {
 func TestPersistenceErrors(t *testing.T) {
 	sensitive := errors.New("private failure")
 	repo := &memoryRepo{progressErr: sensitive, recordErr: sensitive}
-	h := New(repo, grading.New(""), &recorder{}, testOrigin, learner)
+	h := New(repo, grading.New("", ""), &recorder{}, testOrigin, learner)
 	for _, r := range []*http.Request{request("POST", "/api/check", sample), request("GET", "/api/catalog", "")} {
 		w := serve(h, r)
 		if w.Code != 503 || strings.TrimSpace(w.Body.String()) != `{"error":"progress_unavailable"}` {

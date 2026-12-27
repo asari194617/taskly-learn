@@ -192,25 +192,15 @@ export async function check(
     correct,
     method,
     model,
-    alternatives,
-    explanation,
     history: entry,
   } = await request(signal, {
     accountId,
     questionId,
     answer,
   });
-  if (
-    typeof correct !== "boolean" ||
-    !validMethod(method, correct) ||
-    !text(model) ||
-    typeof explanation !== "string" ||
-    !Array.isArray(alternatives) ||
-    !alternatives.every(text) ||
-    new Set(alternatives).size !== alternatives.length
-  )
+  if (typeof correct !== "boolean" || !validMethod(method, correct) || !text(model))
     throw new Error(invalidData);
   const history = readHistory(entry);
   if (!history || history.last !== correct) throw new Error(invalidData);
-  return { correct, method, model, alternatives, explanation, history };
+  return { correct, method, model, history };
 }

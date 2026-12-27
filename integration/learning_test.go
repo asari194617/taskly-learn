@@ -62,7 +62,7 @@ func start(t *testing.T, token string) (*httptest.Server, *sql.DB) {
 			t.Error(err)
 		}
 	})
-	srv := httptest.NewServer(api.New(store.New(db), grading.New(""), discardMetrics{}, token, browserAuth{}))
+	srv := httptest.NewServer(api.New(store.New(db), grading.New("", ""), discardMetrics{}, token, browserAuth{}))
 	t.Cleanup(srv.Close)
 	return srv, db
 }
@@ -275,8 +275,7 @@ func TestIntegrationDatabaseOutage(t *testing.T) {
 func TestIntegrationAdmin(t *testing.T) {
 
 	t.Setenv("LEARN_REVISION", "test-revision")
-	t.Setenv("COHERE_API_KEY", "test-config")
-	t.Setenv("DEEPINFRA_API_KEY", "")
+	t.Setenv("SAKURA_AI_ENGINE_API_KEY", "test-config")
 	t.Setenv("OPENAI_API_KEY", "")
 	srv, db := start(t, originToken)
 
@@ -306,7 +305,7 @@ func TestIntegrationAdmin(t *testing.T) {
 	if err := dec.Decode(&got); err != nil {
 		t.Fatal(err)
 	}
-	if got.Revision != "test-revision" || !maps.Equal(got.Providers, map[string]bool{"cohere": true, "deepinfra": false, "openai": false}) ||
+	if got.Revision != "test-revision" || !maps.Equal(got.Providers, map[string]bool{"sakura": true, "openai": false}) ||
 		!maps.Equal(got.Grading, map[string]int{"exact": 1, "alternative": 1, "reject": 1, "pending": 1, "ai": 0}) {
 		t.Fatal("incorrect provider configuration or grading aggregates")
 	}
