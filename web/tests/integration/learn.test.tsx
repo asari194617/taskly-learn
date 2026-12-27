@@ -455,6 +455,36 @@ describe("vocabulary in practice", () => {
 });
 
 describe("learning history", () => {
+  it("restores the unit link's question mode when returning to the study page", async () => {
+    const user = userEvent.setup();
+    navigate("/practice?unit=se-1&all=1&remaining=1");
+    api.mockResolvedValueOnce(Response.json({ ...catalog, progress: { [first.id]: history } }));
+    render(<Page />);
+    expect(await screen.findByText(extra.prompt)).toBeVisible();
+    await user.click(button("演習を閉じる"));
+    expect(button(/全問/)).toHaveAttribute("aria-pressed", "true");
+    expect(button(/Unit 1\s*基本構文\s*1 \/ 2問/)).toBeVisible();
+
+    act(() => navigate("/practice?unit=se-1"));
+    expect(screen.getByText(first.prompt)).toBeVisible();
+    await user.click(button("演習を閉じる"));
+    expect(button(/必修/)).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("keeps the selected mode across review and invalid unit links", async () => {
+    const { user } = await open({ progress: { [first.id]: missed } });
+    await user.click(button(/全問/));
+    await user.click(link("復習"));
+    await user.click(button("復習をはじめる"));
+    await user.click(button("演習を閉じる"));
+    await user.click(link("学習"));
+    expect(button(/全問/)).toHaveAttribute("aria-pressed", "true");
+
+    act(() => navigate("/practice?unit=missing"));
+    await user.click(link("学習に戻る"));
+    expect(button(/全問/)).toHaveAttribute("aria-pressed", "true");
+  });
+
   it("records the required and extra questions together, while filtering the unit total by mode", async () => {
     const { user } = await open();
     await user.click(button(/全問/));

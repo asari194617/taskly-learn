@@ -543,6 +543,10 @@ test("completing a required unit advances the starting point and all mode includ
   await button(page, /Unit 2 動詞の構文と受動態/).click();
   await begin(page);
   await expect(page.getByRole("progressbar")).toHaveAttribute("max", "9");
+  await page.reload();
+  await button(page, "演習を閉じる").click();
+  await expect(button(page, /全問 93問/)).toHaveAttribute("aria-pressed", "true");
+  await expect(button(page, /Unit 1 基本構文 4 \/ 10問/)).toBeVisible();
 });
 
 test("a transient catalog outage can be retried without refreshing", async ({ page }) => {
