@@ -40,7 +40,7 @@ Agent の停止や混雑時には計測値が欠落することがあります�
 | `progress_failed` | 進捗テーブルへの読み取り権限と DB の応答時間 |
 | `record_failed` | 進捗テーブルへの書き込み権限、ロック待ち、ストレージ容量 |
 | `catalog_failed`、`lookup_failed` | 直近の Atlas 適用結果、DB 接続、教材の整合性 |
-| `grading_unavailable` | Cohere、DeepInfra、OpenAI の利用可否、タイムアウト、API キーの設定有無 |
+| `grading_unavailable` | さくらのAI Engine と OpenAI の利用可否、タイムアウト、API キーの設定状況 |
 | `internal_error` | 直前のリリースと API の稼働状態 |
 
 `APP_ENV=production` のときだけ [Discord Embed](https://docs.discord.com/developers/resources/webhook) を非同期で送ります。同一プロセス・同一障害種別につき5分に1回までです。通知エラー時は再送せず、HTTP ステータスまたは固定の警告文をログに残します。API 自体が停止すると通知できないため、外部からの死活監視も併用してください。

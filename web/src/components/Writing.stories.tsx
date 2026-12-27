@@ -26,8 +26,6 @@ const correct = {
   correct: true,
   method: "exact",
   model: "This graph shows the relationship between time and temperature.",
-  alternatives: ["This graph shows how temperature changes over time."],
-  explanation: "主語は単数なので、動詞 show に s を付けます。",
 };
 
 export const Question: Story = {
@@ -79,8 +77,9 @@ export const Correct: Story = {
   args: { result: correct },
   play: async ({ canvas, userEvent, args }) => {
     await expect(canvas.getByText("正解！")).toBeVisible();
-    await expect(canvas.getByText(correct.alternatives[0])).toBeVisible();
-    await expect(canvas.getByText(correct.explanation)).toBeVisible();
+    await expect(canvas.getByText(correct.model)).toBeVisible();
+    await expect(canvas.queryByText("別解")).not.toBeInTheDocument();
+    await expect(canvas.queryByText("解説")).not.toBeInTheDocument();
     await userEvent.click(canvas.getByRole("button", { name: "次へ" }));
     await expect(args.onNext).toHaveBeenCalledOnce();
   },
@@ -96,9 +95,7 @@ export const Incorrect: Story = {
     await expect(canvas.getByText("AI判定")).toBeVisible();
     await expect(canvas.getByText(correct.model)).toBeVisible();
     await expect(canvas.queryByText("解説")).not.toBeInTheDocument();
-    await expect(canvas.queryByText(correct.explanation)).not.toBeInTheDocument();
     await expect(canvas.queryByText("別解")).not.toBeInTheDocument();
-    await expect(canvas.queryByText(correct.alternatives[0])).not.toBeInTheDocument();
     await userEvent.click(canvas.getByRole("button", { name: "結果を見る" }));
     await expect(args.onNext).toHaveBeenCalledOnce();
   },

@@ -19,8 +19,6 @@ export type WritingResult = {
   correct: boolean;
   method: string;
   model: string;
-  alternatives: string[];
-  explanation: string;
 };
 
 type WritingProps = {
@@ -55,22 +53,6 @@ function Feedback({ result }: { result: WritingResult }) {
       <dl>
         <dt>模範解答</dt>
         <dd lang="en">{result.model}</dd>
-        {result.correct && result.alternatives.length > 0 && (
-          <>
-            <dt>別解</dt>
-            {result.alternatives.map((alternative) => (
-              <dd lang="en" key={alternative}>
-                {alternative}
-              </dd>
-            ))}
-          </>
-        )}
-        {result.correct && (
-          <>
-            <dt>解説</dt>
-            <dd>{result.explanation}</dd>
-          </>
-        )}
       </dl>
     </section>
   );
