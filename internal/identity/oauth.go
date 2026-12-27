@@ -43,6 +43,9 @@ func (s *Service) request(ctx context.Context, path, access string, form url.Val
 		return ErrUnauthorized
 	}
 	if result == nil {
+		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+			return errUnavailable
+		}
 		return nil
 	}
 	const limit = 16384
@@ -97,8 +100,8 @@ func (s *Service) userinfo(ctx context.Context, access string) (User, error) {
 }
 
 // Taskly Auth revokes the entire token family when given a refresh token.
-func (s *Service) revoke(ctx context.Context, refresh string) {
+func (s *Service) revoke(ctx context.Context, refresh string) error {
 	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
 	defer cancel()
-	_ = s.request(cleanup, "/oauth/revoke", "", url.Values{"token": {refresh}}, nil)
+	return s.request(cleanup, "/oauth/revoke", "", url.Values{"token": {refresh}}, nil)
 }

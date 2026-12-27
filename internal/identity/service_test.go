@@ -1,11 +1,11 @@
 package identity
 
 import (
+	"context"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/base64"
 	"errors"
-	"github.com/DATA-DOG/go-sqlmock"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -13,6 +13,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/DATA-DOG/go-sqlmock"
 )
 
 const (
@@ -38,13 +40,18 @@ func (s *Service) mock(t *testing.T, handler http.HandlerFunc) {
 	})
 }
 
-func newService(t *testing.T, db *sql.DB) *Service {
+func setupEnv(t *testing.T) {
 	t.Helper()
 	t.Setenv("APP_ENV", "test")
 	t.Setenv("LEARN_ADMIN_EMAIL", "admin@example.test")
 	t.Setenv("LEARN_ADMIN_SUB", "")
 	t.Setenv("LEARN_SESSION_KEY", strings.Repeat("ab", 32))
-	s, err := New(db)
+}
+
+func newService(t *testing.T, db *sql.DB) *Service {
+	t.Helper()
+	setupEnv(t)
+	s, err := New(db, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -67,21 +74,21 @@ func withDB(t *testing.T) (*Service, sqlmock.Sqlmock) {
 }
 
 func TestProductionRequiresPinnedAdmin(t *testing.T) {
-	newService(t, nil)
+	setupEnv(t)
 	t.Setenv("APP_ENV", "production")
 	for _, sub := range []string{"", " ", "0", "007", "-1", "18446744073709551616"} {
 		t.Setenv("LEARN_ADMIN_SUB", sub)
-		if _, err := New(nil); err == nil || !strings.Contains(err.Error(), "LEARN_ADMIN_SUB") {
+		if _, err := New(nil, nil); err == nil || !strings.Contains(err.Error(), "LEARN_ADMIN_SUB") {
 			t.Errorf("accepted invalid administrator subject %q", sub)
 		}
 	}
 	t.Setenv("LEARN_ADMIN_SUB", "42")
-	if s, err := New(nil); err != nil || s.adminSub != "42" {
+	if s, err := New(nil, nil); err != nil || s.adminSub != "42" {
 		t.Fatal("expected valid production configuration")
 	}
 	t.Setenv("APP_ENV", "qa")
 	t.Setenv("LEARN_ADMIN_SUB", "")
-	if _, err := New(nil); err != nil {
+	if _, err := New(nil, nil); err != nil {
 		t.Fatalf("subject should be optional outside production: %v", err)
 	}
 }
@@ -92,9 +99,9 @@ func TestConfig(t *testing.T) {
 		{"LEARN_ADMIN_EMAIL", ""}, {"LEARN_ADMIN_EMAIL", "Name <admin@example.test>"},
 		{"LEARN_ADMIN_SUB", "00"}, {"LEARN_ADMIN_SUB", "18446744073709551616"},
 	} {
-		newService(t, nil)
+		setupEnv(t)
 		t.Setenv(tc.key, tc.value)
-		if _, err := New(nil); err == nil {
+		if _, err := New(nil, nil); err == nil {
 			t.Error("accepted invalid config")
 		}
 	}
@@ -136,8 +143,25 @@ func callback(state string) string {
 	return "/auth/callback?" + url.Values{"state": {state}, "iss": {issuer}, "code": {"test-code"}}.Encode()
 }
 
+func failureReporter(t *testing.T, want int) func(error) {
+	t.Helper()
+	got := 0
+	t.Cleanup(func() {
+		if got != want {
+			t.Errorf("reported %d failures, want %d", got, want)
+		}
+	})
+	return func(err error) {
+		got++
+		if err.Error() != "identity_failed" {
+			t.Error("unexpected failure classification")
+		}
+	}
+}
+
 func TestInvalidCallbacks(t *testing.T) {
 	s := newService(t, nil)
+	s.reportFailure = failureReporter(t, 0)
 	c, q := start(t, s, "/auth/start?returnTo=admin")
 	valid := callback(q.Get("state"))
 	changed := *c
@@ -179,12 +203,15 @@ func TestLogin(t *testing.T) {
 	for _, tc := range []struct {
 		name, path, dest string
 		saveErr          bool
+		failures         int
 	}{
-		{"normal", "/auth/start", "/", false}, {"open redirect", "/auth/start?returnTo=//outside.test", "/", false},
-		{"restart", "/auth/start?returnTo=admin", "/admin", false}, {"insert failed", "/auth/start", loginError, true},
+		{"normal", "/auth/start", "/", false, 0}, {"open redirect", "/auth/start?returnTo=//outside.test", "/", false, 0},
+		{"restart", "/auth/start?returnTo=admin", "/admin", false, 0}, {"insert failed", "/auth/start", loginError, true, 1},
+		{"cleanup failed", "/auth/start", "/", false, 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s, m := withDB(t)
+			s.reportFailure = failureReporter(t, tc.failures)
 			c, q := start(t, s, tc.path)
 			oldState := q.Get("state")
 			c, q = start(t, s, "/auth/start?restart=1", c)
@@ -217,7 +244,12 @@ func TestLogin(t *testing.T) {
 				insert.WillReturnError(errors.New("database unavailable"))
 			} else {
 				insert.WillReturnResult(sqlmock.NewResult(0, 1))
-				m.ExpectExec("DELETE FROM learn_sessions WHERE expires_at").WillReturnResult(sqlmock.NewResult(0, 0))
+				cleanup := m.ExpectExec("DELETE FROM learn_sessions WHERE expires_at")
+				if tc.name == "cleanup failed" {
+					cleanup.WillReturnError(errors.New("private failure"))
+				} else {
+					cleanup.WillReturnResult(sqlmock.NewResult(0, 0))
+				}
 			}
 			resp := run(t, s, "GET", callback(q.Get("state")), c)
 			if resp.Header.Get("Location") != tc.dest || revoked != tc.saveErr || resp.Cookies()[0].MaxAge != -1 {
@@ -270,5 +302,104 @@ func TestUpstreamValidation(t *testing.T) {
 	s.client.Transport = transport(func(*http.Request) (*http.Response, error) { return nil, errors.New("private") })
 	if _, err := s.userinfo(t.Context(), "secret"); err != errUnavailable {
 		t.Error(err)
+	}
+}
+
+func TestCallbackFailures(t *testing.T) {
+	for _, tc := range []struct {
+		name                string
+		token, info, revoke int
+		failures            int
+	}{
+		{"invalid grant", 400, 0, 0, 0},
+		{"exchange outage", 503, 0, 0, 1},
+		{"access denied", 200, 401, 204, 0},
+		{"userinfo outage", 200, 503, 204, 1},
+		{"userinfo and revocation failed", 200, 503, 503, 1},
+		{"revocation failed after denial", 200, 403, 503, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			setupEnv(t)
+			s, err := New(nil, failureReporter(t, tc.failures))
+			if err != nil {
+				t.Fatal(err)
+			}
+			c, q := start(t, s, "/auth/start")
+			s.mock(t, func(w http.ResponseWriter, r *http.Request) {
+				switch r.URL.Path {
+				case "/oauth/token":
+					w.WriteHeader(tc.token)
+					if tc.token == 400 {
+						_, _ = io.WriteString(w, `{"error":"invalid_grant"}`)
+					} else {
+						_, _ = io.WriteString(w, tokenJSON)
+					}
+				case "/oauth/userinfo":
+					w.WriteHeader(tc.info)
+					_, _ = io.WriteString(w, "private userinfo")
+				case "/oauth/revoke":
+					w.WriteHeader(tc.revoke)
+				default:
+					t.Error("unexpected request")
+				}
+			})
+			resp := run(t, s, "GET", callback(q.Get("state")), c)
+			if resp.StatusCode != 303 || resp.Header.Get("Location") != loginError || resp.Cookies()[0].MaxAge != -1 {
+				t.Error("unexpected failure response")
+			}
+		})
+	}
+}
+
+func TestCanceledCallback(t *testing.T) {
+	s := newService(t, nil)
+	s.reportFailure = failureReporter(t, 0)
+	c, q := start(t, s, "/auth/start")
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	s.client.Transport = transport(func(r *http.Request) (*http.Response, error) {
+		cancel()
+		return nil, r.Context().Err()
+	})
+	r := httptest.NewRequestWithContext(ctx, "GET", callback(q.Get("state")), nil)
+	r.AddCookie(c)
+	w := httptest.NewRecorder()
+	s.ServeHTTP(w, r)
+	if w.Code != 303 || w.Header().Get("Location") != loginError {
+		t.Error("unexpected failure response")
+	}
+}
+
+func TestLogoutFailures(t *testing.T) {
+	for _, tc := range []struct {
+		name, dest       string
+		revoke, failures int
+	}{
+		{"ok", "/login", 204, 0},
+		{"revoke failed", "/login", 503, 1},
+		{"delete failed", loginError, 0, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, m := withDB(t)
+			s.reportFailure = failureReporter(t, tc.failures)
+			r := withSession()
+			id := sessionID(r)
+			remove := m.ExpectQuery("DELETE FROM learn_sessions .* RETURNING encrypted_tokens").WithArgs(id)
+			if tc.revoke == 0 {
+				remove.WillReturnError(errors.New("private database failure"))
+			} else {
+				remove.WillReturnRows(sessionRows(s.seal(credentials{Refresh: "secret"}, id)))
+				s.mock(t, func(w http.ResponseWriter, r *http.Request) {
+					if r.URL.Path != "/oauth/revoke" {
+						t.Error("unexpected request")
+					}
+					w.WriteHeader(tc.revoke)
+				})
+			}
+			resp := run(t, s, "POST", "/auth/logout", r.Cookies()...)
+			if resp.StatusCode != 303 || resp.Header.Get("Location") != tc.dest || resp.Cookies()[1].MaxAge != -1 {
+				t.Error("unexpected logout response")
+			}
+		})
 	}
 }
