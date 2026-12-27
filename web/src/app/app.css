@@ -23,9 +23,7 @@
 }
 .heading,
 .heading h2,
-.modes,
-.totals,
-.week {
+.modes {
   display: flex;
   align-items: center;
 }
@@ -114,8 +112,11 @@
   border: 2px solid var(--line);
   border-radius: 24px;
   padding: 30px 10px;
-  justify-content: space-around;
   margin: 8px 0 16px;
+}
+.totals {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 .totals > div,
 .week > div {
@@ -128,7 +129,9 @@
   font-size: 22px;
 }
 .week {
+  display: flex;
   align-items: flex-end;
+  justify-content: space-around;
 }
 .week div div {
   background: #18bc9e;
