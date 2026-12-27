@@ -64,6 +64,30 @@ describe("production API", () => {
 });
 
 describe("catalog", () => {
+  it("keeps the unit glossary with its display order and alternate forms", async () => {
+    const vocabulary = [
+      { term: "measure", meaning: "測る", forms: ["measured"] },
+      { term: "flow rate", meaning: "流量" },
+    ];
+    const units = [{ ...unit, vocabulary }];
+    fetchMock.mockResolvedValue(Response.json({ ...auth, subjects: [{ ...subject, units }] }));
+    await expect(catalog(signal)).resolves.toEqual({ ...auth, subjects: [{ ...subject, units }] });
+  });
+
+  it.each([
+    {},
+    [null],
+    [{ term: "", meaning: "測る" }],
+    [{ term: "measure", meaning: " " }],
+    [{ term: "measure", meaning: "測る", forms: [42] }],
+    [{ term: "measure", meaning: "測る", forms: ["MEASURE"] }],
+    [{ term: ".*", meaning: "測る" }],
+  ])("rejects invalid or ambiguous vocabulary %j", async (vocabulary) => {
+    const units = [{ ...unit, vocabulary }];
+    fetchMock.mockResolvedValue(Response.json({ ...auth, subjects: [{ ...subject, units }] }));
+    await expect(catalog(signal)).rejects.toThrow(invalid);
+  });
+
   it("preserves course order and only exposes learner-facing fields", async () => {
     const second = {
       id: "physics",

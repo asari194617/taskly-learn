@@ -1,12 +1,27 @@
 "use client";
 import Link from "next/link";
 import { learnPaths } from "../../../lib/learn-routes";
+import { VocabularyReview } from "../../../components/VocabularyReview";
 import { Writing } from "../../../components/Writing";
 import { usePractice } from "./PracticeSession";
 
 export function PracticePage() {
-  const { title, questions, index, attempt, busy, result, error, returnTo, close, submit, next } =
-    usePractice();
+  const {
+    title,
+    questions,
+    index,
+    attempt,
+    preparation,
+    prepared,
+    begin,
+    busy,
+    result,
+    error,
+    returnTo,
+    close,
+    submit,
+    next,
+  } = usePractice();
   const question = questions[index];
   if (!question) {
     return (
@@ -17,6 +32,14 @@ export function PracticePage() {
         <Link href={returnTo} replace className="action">
           {returnTo === learnPaths.review ? "復習に戻る" : "学習に戻る"}
         </Link>
+      </main>
+    );
+  }
+
+  if (preparation?.length && !prepared && !attempt && index === 0) {
+    return (
+      <main className="frame learn-enter">
+        <VocabularyReview unit={title} terms={preparation} onClose={close} onStart={begin} />
       </main>
     );
   }
@@ -33,6 +56,8 @@ export function PracticePage() {
         format={question.format}
         passage={question.passage}
         options={question.options}
+        vocabulary={question.vocabulary}
+        focusHeading={prepared && index === 0 && !attempt}
         busy={busy}
         result={result}
         error={error}

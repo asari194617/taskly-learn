@@ -345,3 +345,31 @@ it("forwards the active account and origin to Go for grading", async () => {
   expect(headers.get("Origin")).toBe(siteOrigin);
   expect(headers.get("Cookie")).toBe(session);
 });
+
+it("serves immutable assets from a retained deployment without a session", async () => {
+  const revision = "a".repeat(40);
+  const path = `/__learn/${revision}/_next/static/chunks/lesson.js`;
+  const response = await worker.fetch(open(path), bindings);
+  expect(response.status).toBe(200);
+  expect(response.headers.get("Cache-Control")).toContain("immutable");
+  expect(new URL(assets.mock.calls[0][0].url).pathname).toBe(path);
+  expect(backend).not.toHaveBeenCalled();
+});
+
+it("keeps an open lesson on its deployment's flight data after checking its session", async () => {
+  const revision = "b".repeat(40);
+  backend.mockResolvedValue(Response.json({ admin: false }));
+  const headers = { RSC: "1", "X-Deployment-Id": revision };
+  const denied = await worker.fetch(open("/practice.txt", "GET", headers), bindings);
+  expect(denied.status).toBe(303);
+  const direct = await worker.fetch(open(`/__learn/${revision}/practice.txt`), bindings);
+  expect(direct.status).toBe(404);
+  expect(assets).not.toHaveBeenCalled();
+  const response = await worker.fetch(
+    open("/practice.txt", "GET", { ...headers, Cookie: session }),
+    bindings,
+  );
+  expect(response.status).toBe(200);
+  expect(response.headers.get("Cache-Control")).toBe("private, no-store");
+  expect(new URL(assets.mock.calls[0][0].url).pathname).toBe(`/__learn/${revision}/practice.txt`);
+});

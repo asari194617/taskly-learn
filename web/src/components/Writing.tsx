@@ -12,8 +12,9 @@ import {
   X,
 } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
-import type { ExerciseFormat } from "../lib/learn";
+import type { ExerciseFormat, VocabularyTerm } from "../lib/learn";
 import { Mascot } from "./Mascot";
+import { VocabularyText } from "./VocabularyText";
 import "./Writing.css";
 
 export type WritingResult = {
@@ -31,6 +32,8 @@ type WritingProps = {
   format?: ExerciseFormat;
   passage?: string;
   options?: string[];
+  vocabulary?: VocabularyTerm[];
+  focusHeading?: boolean;
   busy: boolean;
   error?: string;
   result?: WritingResult;
@@ -50,7 +53,15 @@ const headings: Record<ExerciseFormat, string> = {
   translation: "技術英文の和訳",
 };
 
-function Feedback({ result, language }: { result: WritingResult; language: string }) {
+function Feedback({
+  result,
+  language,
+  vocabulary,
+}: {
+  result: WritingResult;
+  language: string;
+  vocabulary: VocabularyTerm[];
+}) {
   const title = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     title.current?.focus();
@@ -66,7 +77,11 @@ function Feedback({ result, language }: { result: WritingResult; language: strin
       <dl>
         <dt>模範解答</dt>
         <dd className="writing-example" lang={language}>
-          {result.model}
+          {language === "en" ? (
+            <VocabularyText text={result.model} terms={vocabulary} />
+          ) : (
+            result.model
+          )}
         </dd>
       </dl>
     </section>
@@ -82,6 +97,8 @@ export function Writing({
   format = "writing",
   passage,
   options,
+  vocabulary = [],
+  focusHeading = false,
   busy,
   error,
   result,
@@ -92,6 +109,7 @@ export function Writing({
   const [answer, setAnswer] = useState("");
   const exercise = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
   const id = useId();
   const choice = options !== undefined;
   const editable = !choice && !result;
@@ -101,6 +119,10 @@ export function Writing({
     !busy &&
     (choice ? options.includes(answer) : answer.trim().length > 0 && answer.length <= limit);
   const mood = result ? (result.correct ? "happy" : "think") : "study";
+
+  useEffect(() => {
+    if (focusHeading) heading.current?.focus({ preventScroll: true });
+  }, [focusHeading]);
 
   useEffect(() => {
     if (!editable) return;
@@ -148,11 +170,13 @@ export function Writing({
     <>
       <div className="writing-question">
         <Mascot mood={mood} className="writing-mascot" />
-        <p id={`${id}-question`}>{prompt}</p>
+        <p id={`${id}-question`}>
+          <VocabularyText text={prompt} terms={vocabulary} />
+        </p>
       </div>
       {passage && (
         <p className="writing-passage" id={`${id}-passage`} lang="en">
-          {passage}
+          <VocabularyText text={passage} terms={vocabulary} />
         </p>
       )}
     </>
@@ -170,7 +194,9 @@ export function Writing({
         </span>
       </div>
       <p className="writing-unit">{unit}</p>
-      <h1>{headings[format]}</h1>
+      <h1 ref={heading} tabIndex={-1}>
+        {headings[format]}
+      </h1>
 
       {result ? (
         <>
@@ -181,7 +207,7 @@ export function Writing({
               <p lang={language}>{answer}</p>
             </div>
           )}
-          <Feedback result={result} language={language} />
+          <Feedback result={result} language={language} vocabulary={vocabulary} />
           <button type="button" className="writing-submit" onClick={onNext}>
             {index + 1 === total ? "結果を見る" : "次へ"}
             <ArrowRight aria-hidden />
@@ -204,7 +230,9 @@ export function Writing({
                     ヒント
                     <ChevronDown size={18} aria-hidden />
                   </summary>
-                  <p>{hint}</p>
+                  <p>
+                    <VocabularyText text={hint} terms={vocabulary} />
+                  </p>
                 </details>
               )}
             </div>

@@ -8,12 +8,14 @@ const button = (page: Page, name: string | RegExp) =>
   page.getByRole("button", { name, exact: true });
 const link = (page: Page, name: string) => page.getByRole("link", { name, exact: true });
 const field = (page: Page) => page.getByRole("textbox", { name: "あなたの解答" });
+const begin = (page: Page) => button(page, "問題へ進む").click();
 const guide = (page: Page) => page.getByRole("dialog", { name: "Taskly Learn の使い方" });
 
 async function start(page: Page) {
   await page.goto("/");
   await dismissGuide(page);
   await button(page, "学習をはじめる").click();
+  await begin(page);
   await expect(page.getByText(first)).toBeVisible();
 }
 
@@ -43,6 +45,7 @@ test("the mobile keyboard leaves the prompt visible while typing", async ({ page
   await page.setViewportSize({ width: 402, height: 714 });
   await page.emulateMedia({ colorScheme: "dark" });
   await page.goto("/practice?unit=se-1");
+  await begin(page);
   const answer = field(page);
   await answer.click();
   // A direct tap in iPhone Safari shrank innerHeight to 473 while the layout stayed at 714.
@@ -82,6 +85,10 @@ test("the catalog withholds solutions and the API validates blank, unknown and o
   const data = await response.json();
   expect(data.account).toMatchObject({ id: subject, admin: false });
   expect(data.progress).toEqual({});
+  expect(data.subjects[0].units[0].vocabulary[0]).toMatchObject({
+    term: "graph",
+    meaning: "グラフ",
+  });
   const question = data.subjects[0].units[0].questions[0];
   expect(Object.keys(question).sort()).toEqual(["format", "hint", "id", "prompt", "required"]);
   expect(question.prompt).toBe(first);
@@ -101,6 +108,53 @@ test("the catalog withholds solutions and the API validates blank, unknown and o
   }
 });
 
+test("vocabulary precedes the questions and a focused word shows its translation", async ({
+  page,
+}) => {
+  await page.goto("/practice?unit=se-11");
+  await expect(page.getByRole("heading", { name: "単語を確認" })).toBeFocused();
+  await expect(page.getByText("槽、装置内の空間", { exact: true })).toBeVisible();
+  await expect(page.getByRole("radio")).toHaveCount(0);
+  await capture(page, "vocabulary-review");
+  await begin(page);
+  await expect(page.getByRole("heading", { name: "技術英文の読解" })).toBeFocused();
+  const word = button(page, "switches off");
+  await page.keyboard.press("Tab");
+  await expect(word).toBeFocused();
+  await expect(word).toHaveCSS("text-decoration-style", "dotted");
+  await expect(word).toHaveAccessibleDescription("電源が切れる、停止する");
+  const tooltip = page.locator(".vocabulary-tooltip");
+  await expect(tooltip).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(tooltip).toHaveCount(0);
+  await expect(word).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(tooltip).toHaveText("槽、装置内の空間");
+  await capture(page, "vocabulary-focus");
+});
+
+test.describe("touch vocabulary", () => {
+  test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
+
+  test("tapping a marked word displays its meaning and tapping outside closes it", async ({
+    page,
+  }) => {
+    await page.goto("/practice?unit=se-11");
+    await button(page, "問題へ進む").tap();
+    await button(page, "chamber").tap();
+    const tooltip = page.locator(".vocabulary-tooltip");
+    await expect(tooltip).toBeVisible();
+    await expect(tooltip).toHaveText("槽、装置内の空間");
+    const bounds = await tooltip.boundingBox();
+    expect(bounds?.x).toBeGreaterThanOrEqual(0);
+    expect(bounds && bounds.x + bounds.width).toBeLessThanOrEqual(390);
+    await capture(page, "vocabulary-tap", false);
+    await page.getByRole("heading", { name: "技術英文の読解" }).tap();
+    await expect(tooltip).toHaveCount(0);
+    await expect(page.getByRole("radio", { name: /槽内が30 °C未満/ })).not.toBeChecked();
+  });
+});
+
 test("final exam choice answers are graded and incorrect answers enter review", async ({
   page,
   subject,
@@ -108,6 +162,7 @@ test("final exam choice answers are graded and incorrect answers enter review", 
   await page.goto("/");
   await dismissGuide(page);
   await button(page, /Unit 8 期末対策｜構文・文法/).click();
+  await begin(page);
   const choice = page.getByRole("radio", { name: "drives", exact: true });
   await expect(choice).toBeVisible();
   await expect(button(page, "答え合わせ")).toBeDisabled();
@@ -135,6 +190,7 @@ test("final exam choice answers are graded and incorrect answers enter review", 
 
 test("reading practice moves between choices and written Japanese", async ({ page }) => {
   await page.goto("/practice?unit=se-11");
+  await begin(page);
   const choice = page.getByRole("radio", { name: /槽内が30 °C未満/ });
   await expect(choice).toBeVisible();
   await capture(page, "final-reading");
@@ -173,6 +229,7 @@ test("the exam's two English writing units keep their own prompts and progress",
     },
   ]) {
     await page.goto(`/practice?unit=${exercise.unit}`);
+    await begin(page);
     await expect(page.getByRole("heading", { name: exercise.title })).toBeVisible();
     await expect(field(page)).toHaveValue("");
     await capture(page, exercise.shot);
@@ -210,11 +267,13 @@ test("learning routes support history and unit links without replacing the docum
   await page.emulateMedia({ reducedMotion: "reduce" });
   await link(page, "学習").click();
   await button(page, /Unit 1 基本構文/).click();
+  await begin(page);
   await expect(page).toHaveURL("/practice?unit=se-1");
   await expect(page.getByText(first)).toBeVisible();
   await expect(page.locator(".learn-enter")).toHaveCSS("animation-name", "none");
   await button(page, "演習を閉じる").click();
   await button(page, /Unit 2 動詞の構文と受動態/).click();
+  await begin(page);
   await expect(page).toHaveURL("/practice?unit=se-2");
   await expect(page.getByText(/Unit 2.*動詞の構文と受動態/)).toBeVisible();
   await expect(page.locator("html")).toHaveAttribute("data-learn-navigation", "same-document");
@@ -280,6 +339,7 @@ test("the mobile navigation stays at the bottom with three equal tap targets", a
   await expect(link(page, "学習記録")).toHaveAttribute("aria-current", "page");
   await link(page, "学習").click();
   await button(page, /Unit 1 基本構文/).click();
+  await begin(page);
   await expect(page).toHaveURL("/practice?unit=se-1");
   await expect(navigation).toHaveCount(0);
 });
@@ -331,10 +391,13 @@ test("keyboard users can reveal hints, submit normalized English and retain prog
   await expect(button(page, "学習をはじめる")).toBeVisible();
   await capture(page, "course");
   await button(page, "学習をはじめる").press("Enter");
+  await begin(page);
   const answer = field(page);
   await expect(button(page, "答え合わせ")).toBeDisabled();
   await page.getByText("ヒント", { exact: true }).press("Enter");
-  await expect(page.getByText(/the relationship between A and B/)).toBeVisible();
+  await expect(page.locator(".writing details p")).toHaveText(/the relationship between A and B/, {
+    useInnerText: true,
+  });
   await answer.fill("  ");
   await expect(button(page, "答え合わせ")).toBeDisabled();
   await answer.fill("  This   graph shows the relationship between time and temperature ");
@@ -343,7 +406,7 @@ test("keyboard users can reveal hints, submit normalized English and retain prog
   await expect(button(page, "答え合わせ")).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(page.getByRole("heading", { name: "正解！" })).toBeFocused();
-  await expect(page.getByText(model, { exact: true })).toBeVisible();
+  await expect(page.locator(".writing-example")).toHaveText(model, { useInnerText: true });
   await expect(page.getByText(alternative, { exact: true })).toHaveCount(0);
   await expect(page.getByText("解説", { exact: true })).toHaveCount(0);
   await capture(page, "answer");
@@ -358,6 +421,7 @@ test("keyboard users can reveal hints, submit normalized English and retain prog
   await expect(button(page, /Unit 1 基本構文 1 \/ 4問/)).toBeVisible();
   await expect(guide(page)).toHaveCount(0);
   await button(page, "つづきから").click();
+  await begin(page);
   await expect(page.getByText("このポンプは故障しているようだ。")).toBeVisible();
 });
 
@@ -391,6 +455,7 @@ test("wrong answers are reviewable on mobile, with length enforcement and no ove
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
   await capture(page, "mobile");
   await button(page, /Unit 1 基本構文/).click();
+  await begin(page);
   await field(page).fill("z".repeat(501));
   await expect(field(page)).toHaveValue("z".repeat(500));
   const pending = page.waitForResponse("**/api/check");
@@ -448,6 +513,7 @@ test("completing a required unit advances the starting point and all mode includ
   await button(page, /全問 93問/).click();
   await expect(button(page, /Unit 1 基本構文 4 \/ 10問/)).toBeVisible();
   await button(page, /Unit 2 動詞の構文と受動態/).click();
+  await begin(page);
   await expect(page.getByRole("progressbar")).toHaveAttribute("max", "9");
 });
 
@@ -494,6 +560,7 @@ test("the course and exercise follow the system color scheme", async ({ page }) 
   await expect(body).toHaveCSS("color", "rgb(241, 248, 255)");
   await capture(page, "dark");
   await button(page, "学習をはじめる").click();
+  await begin(page);
   await expect(field(page)).toHaveCSS("background-color", "rgb(20, 39, 55)");
   await field(page).fill(model);
   await expect(field(page)).toHaveCSS("background-color", "rgb(27, 46, 64)");
@@ -536,6 +603,7 @@ test("the same account syncs progress between browsers despite unavailable local
     expect(Object.values(history.daily)).toEqual([1]);
     await expect(page.getByRole("heading", { name: "正解！" })).toBeVisible();
     await page.reload();
+    await begin(page);
     await expect(field(page)).toBeVisible();
     await button(page, "演習を閉じる").click();
     await expect(button(page, /Unit 1 基本構文 1 \/ 4問/)).toBeVisible();

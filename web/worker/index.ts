@@ -4,6 +4,10 @@ import { apiOrigin, siteOrigin } from "../src/lib/origins";
 
 type Bindings = Partial<InferEnv<typeof config.worker>>;
 const maxBytes = 8192;
+const webRevision = process.env.LEARN_WEB_REVISION;
+const revisionPattern = /^[a-f0-9]{40}$/;
+const versionedStatic =
+  /^\/__learn\/[a-f0-9]{40}\/_next\/static\/[\w./~-]+\.(?:js|css|woff2|svg|webp|png)$/;
 const responseHeaders = {
   "Content-Type": "application/json; charset=utf-8",
   "Cache-Control": "private, no-store",
@@ -248,14 +252,44 @@ async function authorizePage(request: Request, env: Bindings, admin: boolean) {
 async function web(request: Request, url: URL, env: Bindings) {
   if (url.pathname.startsWith("/auth/")) return auth(request, url, env);
   if (request.method !== "GET" && request.method !== "HEAD") return methodNotAllowed("GET, HEAD");
-  if (!publicAsset(url.pathname)) {
+  const immutable = versionedStatic.test(url.pathname);
+  // The namespace also holds protected flight data. Only the Worker can request it.
+  if (url.pathname.startsWith("/__learn/") && !immutable) return failure(404, "not_found");
+  if (!immutable && !publicAsset(url.pathname)) {
     const denied = await authorizePage(request, env, url.pathname.startsWith("/admin"));
     if (denied) return denied;
   }
   if (!env.ASSETS) return failure(503, "unavailable");
-  const file = await env.ASSETS.fetch(new Request(url, { method: request.method }));
+  const revision = request.headers.get("X-Deployment-Id");
+  let pinned: Response | undefined;
+  if (
+    request.headers.get("RSC") === "1" &&
+    revision &&
+    revisionPattern.test(revision) &&
+    url.pathname.endsWith(".txt") &&
+    url.pathname !== "/robots.txt"
+  ) {
+    const flight = new URL(url);
+    flight.pathname = `/__learn/${revision}${url.pathname}`;
+    const versioned: Response = await env.ASSETS.fetch(
+      new Request(flight, { method: request.method }),
+    );
+    if (versioned.status === 404) {
+      await versioned.body?.cancel();
+    } else {
+      pinned = versioned;
+    }
+  }
+  const file: Response =
+    pinned ?? (await env.ASSETS.fetch(new Request(url, { method: request.method })));
   const response = new Response(file.body, file);
-  response.headers.set("Cache-Control", responseHeaders["Cache-Control"]);
+  response.headers.set(
+    "Cache-Control",
+    immutable && file.ok ? "public, max-age=31536000, immutable" : responseHeaders["Cache-Control"],
+  );
+  if (webRevision && file.headers.get("Content-Type")?.startsWith("text/html")) {
+    response.headers.set("X-Learn-Web-Revision", webRevision);
+  }
   response.headers.set("X-Robots-Tag", responseHeaders["X-Robots-Tag"]);
   // Logout is a same-origin form POST. no-referrer would send Origin: null.
   response.headers.set("Referrer-Policy", "same-origin");

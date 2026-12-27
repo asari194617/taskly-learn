@@ -20,9 +20,16 @@ type Subject struct {
 }
 
 type Unit struct {
-	ID        string     `json:"id"`
-	Title     string     `json:"title"`
-	Questions []Question `json:"questions"`
+	ID         string           `json:"id"`
+	Title      string           `json:"title"`
+	Vocabulary []VocabularyTerm `json:"vocabulary,omitempty"`
+	Questions  []Question       `json:"questions"`
+}
+
+type VocabularyTerm struct {
+	Term    string   `json:"term"`
+	Meaning string   `json:"meaning"`
+	Forms   []string `json:"forms,omitempty"`
 }
 
 type Question struct {
@@ -63,7 +70,7 @@ func (s *Store) Ping(ctx context.Context) error {
 // public fields and returns each question once, regardless of alternative count.
 const catalogSQL = `
 SELECT s.id, s.title, u.id, u.title, q.id, q.prompt, q.hint, q.required,
-       q.format, q.passage, COALESCE(q.options, 'null')
+       q.format, q.passage, COALESCE(q.options, 'null'), COALESCE(u.vocabulary, 'null')
 FROM subjects AS s
 JOIN units AS u ON u.subject_id = s.id
 JOIN questions AS q ON q.unit_id = u.id
@@ -82,10 +89,10 @@ func (s *Store) Catalog(ctx context.Context) (Catalog, error) {
 		var subject Subject
 		var unit Unit
 		var question Question
-		var options []byte
+		var options, vocabulary []byte
 		if err := rows.Scan(&subject.ID, &subject.Title, &unit.ID, &unit.Title,
 			&question.ID, &question.Prompt, &question.Hint, &question.Required,
-			&question.Format, &question.Passage, &options); err != nil {
+			&question.Format, &question.Passage, &options, &vocabulary); err != nil {
 			return Catalog{}, err
 		}
 		if err := json.Unmarshal(options, &question.Options); err != nil {
@@ -97,6 +104,9 @@ func (s *Store) Catalog(ctx context.Context) (Catalog, error) {
 		}
 		lastSubject := &catalog.Subjects[len(catalog.Subjects)-1]
 		if n := len(lastSubject.Units); n == 0 || lastSubject.Units[n-1].ID != unit.ID {
+			if err := json.Unmarshal(vocabulary, &unit.Vocabulary); err != nil {
+				return Catalog{}, err
+			}
 			lastSubject.Units = append(lastSubject.Units, unit)
 		}
 		lastUnit := &lastSubject.Units[len(lastSubject.Units)-1]

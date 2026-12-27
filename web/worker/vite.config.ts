@@ -9,6 +9,9 @@ if (!existsSync("out/index.html") || !existsSync("out/_headers")) {
 
 export default defineConfig({
   publicDir: "out",
+  define: {
+    "process.env.LEARN_WEB_REVISION": JSON.stringify(process.env.LEARN_WEB_REVISION ?? ""),
+  },
   plugins: [cloudflare()],
   build: { outDir: ".cloudflare/dist" },
 });

@@ -42,7 +42,9 @@ jobs:
   web:
     needs: api
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
+    permissions:
+      contents: write
     environment:
       name: production
       url: https://learn.taskly.iy0306.com
@@ -61,34 +63,19 @@ jobs:
       - name: Build Next.js export and Worker
         env:
           NEXT_TELEMETRY_DISABLED: "1"
+          GH_TOKEN: ${{ github.token }}
           NEXT_PUBLIC_SENTRY_DSN: ${{ vars.NEXT_PUBLIC_SENTRY_DSN }}
           NEXT_PUBLIC_DD_APPLICATION_ID: ${{ vars.NEXT_PUBLIC_DD_APPLICATION_ID }}
           NEXT_PUBLIC_DD_CLIENT_TOKEN: ${{ vars.NEXT_PUBLIC_DD_CLIENT_TOKEN }}
           NEXT_PUBLIC_DD_SITE: ${{ vars.NEXT_PUBLIC_DD_SITE }}
-        run: |
-          npm run build
-          ./node_modules/.bin/vite build --config worker/vite.config.ts
-          ./node_modules/.bin/cf deploy --prebuilt --dry-run
-      - name: Reject stale retries
+        run: bash ../.github/scripts/build-web.sh
+      - name: Roll out Workers and verify compatible exports
         env:
           GH_TOKEN: ${{ github.token }}
-        run: test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$GITHUB_SHA"
-      - name: Deploy Workers Static Assets
-        env:
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           LEARN_ORIGIN_TOKEN: ${{ secrets.LEARN_ORIGIN_TOKEN }}
-        run: |
-          set -euo pipefail
-          : "${CLOUDFLARE_ACCOUNT_ID:?}" "${CLOUDFLARE_API_TOKEN:?}" "${LEARN_ORIGIN_TOKEN:?}"
-          umask 077
-          secrets_file=$(mktemp "$RUNNER_TEMP/learn-secrets-XXXXXX.json")
-          trap 'rm -f "$secrets_file"' EXIT
-          jq -n 'env | {LEARN_ORIGIN_TOKEN}' > "$secrets_file"
-          unset LEARN_ORIGIN_TOKEN
-          ./node_modules/.bin/cf deploy --prebuilt --secrets-file "$secrets_file"
-      - name: Verify static export, indexing policy and API
-        run: bash ../.github/scripts/check-web.sh
+        run: bash ../.github/scripts/roll-web.sh
 
   report:
     if: always() && github.repository == 'asari194617/taskly-learn'

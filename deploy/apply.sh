@@ -25,6 +25,22 @@ if [[ -e current ]]; then
   [[ "$previous" =~ ^[0-9a-f]{40}$ ]]
   [[ "$previous" != "$sha" ]] || exit 0
 fi
+source deploy/gateway.sh
+active=$(read_slot)
+candidate=$active
+if [[ -n "$previous" ]]; then
+  # Check the current route before applying migrations or touching the other slot.
+  wait_for_gateway "$previous"
+  if [[ "$active" == api ]]; then
+    candidate=api-next
+  else
+    candidate=api
+  fi
+fi
+port=3072
+if [[ "$candidate" == api-next ]]; then
+  port=3074
+fi
 
 # Copy only ordinary files into a root-owned staging area. No links or device nodes.
 [[ -d "$source_dir" && ! -L "$source_dir" ]]
@@ -65,7 +81,7 @@ if uses_sessions; then
     exit 1
   fi
 fi
-compose up -d --wait --wait-timeout 130 db
+compose up -d --no-recreate --wait --wait-timeout 130 db
 compose exec -T db sh -ec 'MYSQL_PWD="$MARIADB_ROOT_PASSWORD" mariadb -uroot' < private/runtime.sql
 backup="backups/$(date -u +%Y%m%d%H%M%S)-$sha.sql.gz"
 compose exec -T db sh -ec 'MYSQL_PWD="$MARIADB_ROOT_PASSWORD" mariadb-dump -uroot --single-transaction --databases learn' | gzip > "$backup.tmp"
@@ -83,11 +99,8 @@ GRANT INSERT, UPDATE, DELETE ON learn.learn_sessions TO 'learn_api'@'%';
 SQL
 fi
 verify() {
-  compose up -d --no-deps --wait --wait-timeout 95 api || return 1
-  local revision
-  revision=$(curl --fail --silent --max-time 5 -o /dev/null \
-    --write-out '%header{x-learn-revision}' http://127.0.0.1:3072/healthz) || return 1
-  [[ "$revision" == "$LEARN_REVISION" ]] || return 1
+  local port=$1
+  [[ "$(health_revision "$port")" == "$sha" ]] || return 1
   # Only a pre-session release can use the old public catalog probe. Never
   # downgrade the readiness check in response to an error from the new API.
   local path=internal/ready predicate='.status == "ok"'
@@ -98,17 +111,29 @@ verify() {
   # Keep the token out of argv, logs and the public reverse proxy.
   sed -n 's/^LEARN_ORIGIN_TOKEN=/X-Learn-Token: /p' private/api.env |
     curl -fsS --max-time 8 -H @- -H 'CF-Connecting-IP: 127.0.0.1' \
-      "http://127.0.0.1:3072/$path" | jq -e "$predicate" >/dev/null
+      "http://127.0.0.1:$port/$path" | jq -e "$predicate" >/dev/null
 }
-if ! verify; then
-  if [[ -n "$previous" ]]; then
-    echo 'Restoring previous API. Inspect the schema before resuming.' >&2
-    LEARN_REVISION=$previous
-    verify
-  else
-    compose stop api
-  fi
+if ! compose up -d --no-deps --wait --wait-timeout 95 "$candidate" || ! verify "$port"; then
+  echo 'Candidate failed readiness. Inspect the schema before resuming.' >&2
+  compose stop "$candidate"
   exit 1
+fi
+if [[ -n "$previous" ]]; then
+  write_slot "$candidate"
+  if ! reload_gateway || ! wait_for_gateway "$sha" || ! verify 3073; then
+    echo 'Restoring the previous route. Inspect the schema before resuming.' >&2
+    write_slot "$active"
+    reload_gateway && wait_for_gateway "$previous"
+    exit 1
+  fi
+  # The reload stops accepting on old workers and lets their requests finish.
+  # Keep their upstream running through the gateway's worker shutdown timeout.
+  sleep 41
+  compose stop "$active"
+else
+  compose up -d --no-deps --no-recreate gateway
+  wait_for_gateway "$sha"
+  verify 3073
 fi
 printf '%s\n' "$sha" > current.new
 chmod 0644 current.new

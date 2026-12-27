@@ -292,6 +292,107 @@ describe("writing", () => {
   });
 });
 
+describe("vocabulary in practice", () => {
+  const readingSubject: Subject = {
+    ...subject,
+    units: [
+      {
+        id: "se-11",
+        title: "技術英文の読解",
+        questions: [
+          {
+            ...first,
+            id: "se-11-1",
+            format: "reading",
+            passage: "The chamber cools when the heater switches off.",
+            options: ["槽が冷える。", "槽が温まる。"],
+          },
+        ],
+        vocabulary: [
+          { term: "chamber", meaning: "槽" },
+          { term: "switch off", meaning: "電源が切れる", forms: ["switches off"] },
+        ],
+      },
+    ],
+  };
+
+  it("previews the terms, then shows inflected words inline without submitting an answer", async () => {
+    const { user } = await open({ subjects: [readingSubject] });
+    await user.click(button("学習をはじめる"));
+    expect(screen.getByRole("heading", { name: "単語を確認" })).toHaveFocus();
+    expect(screen.getByText("switch off")).toBeVisible();
+    expect(screen.queryByRole("radio")).not.toBeInTheDocument();
+    await user.click(button("問題へ進む"));
+    expect(screen.getByRole("heading", { name: "技術英文の読解" })).toHaveFocus();
+
+    const chamber = button("chamber");
+    await user.tab();
+    expect(chamber).toHaveFocus();
+    expect(chamber).toHaveAccessibleDescription("槽");
+    expect(document.querySelector(".vocabulary-tooltip")).toHaveTextContent("槽");
+
+    const switchOff = button("switches off");
+    await user.click(switchOff);
+    expect(switchOff).toHaveAccessibleDescription("電源が切れる");
+    expect(document.querySelector(".vocabulary-tooltip")).toHaveTextContent("電源が切れる");
+    await user.keyboard("{Escape}");
+    expect(switchOff).toHaveFocus();
+    expect(document.querySelector(".vocabulary-tooltip")).toBeNull();
+    await user.click(switchOff);
+    await user.click(screen.getByRole("heading", { name: "技術英文の読解" }));
+    expect(document.querySelector(".vocabulary-tooltip")).toBeNull();
+    expect(button("答え合わせ")).toBeDisabled();
+    expect(api).toHaveBeenCalledTimes(1);
+    await user.click(button("演習を閉じる"));
+    expect(screen.getByRole("heading", { name: subject.title })).toBeVisible();
+  });
+
+  it("keeps the glossary in review and places the tooltip within the visible viewport", async () => {
+    const viewport = Object.assign(new EventTarget(), {
+      width: 390,
+      height: 300,
+      offsetTop: 100,
+      offsetLeft: 4,
+    });
+    vi.stubGlobal("visualViewport", viewport);
+    const { user } = await open({
+      subjects: [readingSubject],
+      progress: { "se-11-1": missed },
+    });
+    await user.click(link("復習"));
+    await user.click(button("復習をはじめる"));
+    expect(screen.queryByRole("heading", { name: "単語を確認" })).not.toBeInTheDocument();
+    const word = button("chamber");
+    const position = vi
+      .spyOn(word, "getBoundingClientRect")
+      .mockReturnValue(new DOMRect(360, 381, 12, 14));
+    await user.click(word);
+    const tooltip = document.querySelector(".vocabulary-tooltip");
+    expect(tooltip).toHaveStyle({ top: "375px", visibility: "visible" });
+    position.mockReturnValue(new DOMRect(360, 50, 12, 14));
+    viewport.dispatchEvent(new Event("scroll"));
+    expect(tooltip).toHaveStyle({ visibility: "hidden" });
+    position.mockReturnValue(new DOMRect(100, 150, 12, 14));
+    viewport.dispatchEvent(new Event("resize"));
+    expect(tooltip).toHaveStyle({ top: "170px", visibility: "visible" });
+    await user.tab();
+    expect(button("switches off")).toHaveFocus();
+    expect(document.querySelector(".vocabulary-tooltip")).toHaveTextContent("電源が切れる");
+  });
+
+  it.each([
+    "invalid",
+    [{ term: "chamber", meaning: "" }],
+    [{ term: "chamber", meaning: "槽", forms: "chambers" }],
+    [{ term: "chamber", meaning: "槽", forms: ["CHAMBER"] }],
+  ])("shows a retryable catalog error for invalid vocabulary %#", async (vocabulary) => {
+    const units = [{ ...readingSubject.units[0], vocabulary }];
+    api.mockResolvedValueOnce(Response.json({ ...catalog, subjects: [{ ...subject, units }] }));
+    render(<Page />);
+    expect(await screen.findByRole("alert")).toHaveTextContent("受信したデータを読み取れません");
+  });
+});
+
 describe("learning history", () => {
   it("records the required and extra questions together, while filtering the unit total by mode", async () => {
     const { user } = await open();
