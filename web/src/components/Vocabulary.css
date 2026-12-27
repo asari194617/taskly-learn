@@ -1,6 +1,59 @@
-.writing .vocabulary-instruction {
+.vocabulary-question,
+.vocabulary-summary {
+  margin-top: 22px;
+}
+
+.vocabulary-question h2 {
+  padding: 16px 20px;
+  background: var(--mint);
+  border-radius: 16px;
+  font-size: clamp(24px, 6vw, 34px);
+  text-align: center;
+}
+
+.vocabulary-choices {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  margin: 20px 0 0;
+  padding: 0;
+  border: 0;
+}
+
+.vocabulary-choices legend {
+  margin-bottom: 8px;
+  padding: 0;
+}
+
+.writing .vocabulary-choices button {
+  min-height: 52px;
+  justify-content: flex-start;
+  padding: 9px 16px;
+  background: var(--surface);
+  border: 2px solid var(--line);
+  border-radius: 14px;
+  text-align: start;
+}
+
+@media (hover: hover) {
+  .writing .vocabulary-choices button:hover {
+    border-color: var(--teal);
+    background: var(--mint);
+  }
+}
+
+.vocabulary-summary h2 {
+  font-size: clamp(20px, 4vw, 24px);
+}
+
+.writing .vocabulary-summary > p {
+  margin-block: 4px 12px;
   color: var(--muted);
-  margin-block: 8px 20px;
+}
+
+.writing .vocabulary-summary .writing-submit {
+  width: min(100%, 280px);
+  padding-inline: 12px;
 }
 
 .writing .vocabulary-list {
@@ -10,7 +63,7 @@
 
 .vocabulary-list > div {
   display: grid;
-  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
   gap: 8px 16px;
   padding: 11px 14px;
   background: var(--surface);

@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { learnPaths } from "../../../lib/learn-routes";
-import { VocabularyReview } from "../../../components/VocabularyReview";
+import { VocabularyQuiz } from "../../../components/VocabularyQuiz";
 import { Writing } from "../../../components/Writing";
 import { usePractice } from "./PracticeSession";
 
@@ -39,7 +39,7 @@ export function PracticePage() {
   if (preparation?.length && !prepared && !attempt && index === 0) {
     return (
       <main className="frame learn-enter">
-        <VocabularyReview unit={title} terms={preparation} onClose={close} onStart={begin} />
+        <VocabularyQuiz unit={title} terms={preparation} onClose={close} onStart={begin} />
       </main>
     );
   }
