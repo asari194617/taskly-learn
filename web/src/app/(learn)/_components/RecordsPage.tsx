@@ -46,7 +46,7 @@ export function RecordsPage() {
           );
         })}
       </div>
-      <p className="privacy">学習記録はアカウントに保存されます。入力した英文は保存しません。</p>
+      <p className="privacy">学習記録はアカウントに保存されます。解答の本文は保存しません。</p>
     </section>
   );
 }

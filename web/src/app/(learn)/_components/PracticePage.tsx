@@ -30,6 +30,9 @@ export function PracticePage() {
         total={questions.length}
         prompt={question.prompt}
         hint={question.hint}
+        format={question.format}
+        passage={question.passage}
+        options={question.options}
         busy={busy}
         result={result}
         error={error}
@@ -37,9 +40,11 @@ export function PracticePage() {
         onCheck={submit}
         onNext={next}
       />
-      <p className="privacy">
-        別解の判定に AI を使う場合があります。個人情報は入力しないでください。
-      </p>
+      {!question.options && (
+        <p className="privacy">
+          別解の判定に AI を使う場合があります。個人情報は入力しないでください。
+        </p>
+      )}
     </main>
   );
 }

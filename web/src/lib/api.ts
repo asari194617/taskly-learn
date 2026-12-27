@@ -1,5 +1,14 @@
 import type { WritingResult } from "../components/Writing";
-import { type Account, type History, type Subject, type Progress, readHistory } from "./learn";
+import {
+  type Account,
+  type ExerciseFormat,
+  type History,
+  type Progress,
+  type Question,
+  type Subject,
+  exerciseFormats,
+  readHistory,
+} from "./learn";
 import { learnerEndpoint } from "./origins";
 
 export type Catalog = { subjects: Subject[]; account: Account; progress: Progress };
@@ -90,6 +99,41 @@ function validAccountId(value: unknown): value is string {
   );
 }
 
+function isExerciseFormat(value: unknown): value is ExerciseFormat {
+  return exerciseFormats.some((format) => format === value);
+}
+
+function readQuestion({ id, data }: { id: string; data: Record<string, unknown> }): Question {
+  const { prompt, hint, required, format, passage, options } = data;
+  if (!text(prompt) || typeof hint !== "string" || typeof required !== "boolean")
+    throw new Error(invalidData);
+  if (format !== undefined && !isExerciseFormat(format)) throw new Error(invalidData);
+  const choice = format === "grammar" || format === "reading";
+  if ((choice || format === "translation" || passage !== undefined) && !text(passage))
+    throw new Error(invalidData);
+  const question = {
+    id,
+    prompt,
+    hint,
+    required,
+    format,
+    passage: text(passage) ? passage : undefined,
+  };
+  if (!choice && options === undefined) return question;
+  if (
+    !choice ||
+    !Array.isArray(options) ||
+    options.length < 2 ||
+    options.length > 6 ||
+    !options.every(
+      (option) => text(option) && option.trim() === option && Array.from(option).length <= 500,
+    ) ||
+    new Set(options).size !== options.length
+  )
+    throw new Error(invalidData);
+  return { ...question, options };
+}
+
 export async function catalog(signal: AbortSignal): Promise<Catalog> {
   const { subjects, account, progress } = await request(signal);
   if (
@@ -114,12 +158,7 @@ export async function catalog(signal: AbortSignal): Promise<Catalog> {
     if (!text(data.title)) throw new Error(invalidData);
     const units = entries(data.units, unitIds).map(({ id, data }) => {
       if (!text(data.title)) throw new Error(invalidData);
-      const questions = entries(data.questions, questionIds).map(({ id, data }) => {
-        const { prompt, hint, required } = data;
-        if (!text(prompt) || typeof hint !== "string" || typeof required !== "boolean")
-          throw new Error(invalidData);
-        return { id, prompt, hint, required };
-      });
+      const questions = entries(data.questions, questionIds).map(readQuestion);
       return { id, title: data.title, questions };
     });
     return { id, title: data.title, units };

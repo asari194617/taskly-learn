@@ -46,7 +46,7 @@ func TestIntegrationStore(t *testing.T) {
 		t.Fatal("science-english is missing")
 	}
 	english := catalog.Subjects[idx]
-	sizes := []int{10, 9, 10, 10, 10, 10, 10}
+	sizes := []int{10, 9, 10, 10, 10, 10, 10, 6, 6, 6, 6}
 	if english.Title != "科学技術英語" || len(english.Units) != len(sizes) {
 		t.Fatalf("subject %q, units = %d", english.Title, len(english.Units))
 	}
@@ -63,8 +63,40 @@ func TestIntegrationStore(t *testing.T) {
 				t.Fatalf("solution %s: %v", question.ID, err)
 			}
 			if question.Prompt == "" || question.Hint == "" || question.Prompt != solution.Prompt ||
-				solution.Explanation == "" || len(solution.Alternatives) == 0 {
+				solution.Explanation == "" || question.Format != solution.Format ||
+				question.Passage != solution.Passage || !slices.Equal(question.Options, solution.Options) {
 				t.Errorf("incomplete exercise %s", question.ID)
+			}
+			format := "writing"
+			switch i {
+			case 7:
+				format = "grammar"
+			case 8:
+				format = "rewrite"
+			case 9:
+				format = "composition"
+			case 10:
+				format = "reading"
+				if j%2 == 1 {
+					format = "translation"
+				}
+			}
+			if question.Format != format || ((format == "grammar" || format == "reading" || format == "translation") && question.Passage == "") {
+				t.Errorf("exercise %s has wrong format or missing passage: %+v", question.ID, question.Exercise)
+			}
+			if format == "grammar" || format == "reading" {
+				if len(question.Options) != 4 || len(solution.Alternatives) != 0 || !slices.Contains(question.Options, solution.Model) {
+					t.Errorf("invalid choice set for %s", question.ID)
+				}
+				options := map[string]bool{}
+				for _, option := range question.Options {
+					if option == "" || option != strings.TrimSpace(option) || options[option] || utf8.RuneCountInString(option) > 500 {
+						t.Errorf("invalid option for %s", question.ID)
+					}
+					options[option] = true
+				}
+			} else if len(question.Options) != 0 || len(solution.Alternatives) == 0 {
+				t.Errorf("invalid written exercise %s", question.ID)
 			}
 			seen := map[string]bool{}
 			for _, answer := range append([]string{solution.Model}, solution.Alternatives...) {

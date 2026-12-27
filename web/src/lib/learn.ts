@@ -1,4 +1,23 @@
-export type Question = { id: string; prompt: string; hint: string; required: boolean };
+export const exerciseFormats = [
+  "writing",
+  "grammar",
+  "rewrite",
+  "composition",
+  "reading",
+  "translation",
+] as const;
+
+export type ExerciseFormat = (typeof exerciseFormats)[number];
+
+export type Question = {
+  id: string;
+  prompt: string;
+  hint: string;
+  required: boolean;
+  format?: ExerciseFormat;
+  passage?: string;
+  options?: string[];
+};
 export type Unit = { id: string; title: string; questions: Question[] };
 export type Subject = { id: string; title: string; units: Unit[] };
 

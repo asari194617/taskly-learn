@@ -11,9 +11,9 @@ const steps = [
   },
   {
     Icon: PencilLine,
-    title: "英文を書いて答え合わせ",
+    title: "解答して答え合わせ",
     description:
-      "日本語を英語に訳します。迷ったらヒントを開き、採点後は模範解答と解説を確認できます。",
+      "選択式・英作文・和訳を練習できます。迷ったらヒントを開き、採点後に模範解答を確認しましょう。",
   },
   {
     Icon: RotateCcw,
@@ -52,7 +52,7 @@ export function LearnGuide({ onDismiss }: { onDismiss: () => void }) {
           <h2 ref={heading} id={titleId} tabIndex={-1}>
             Taskly Learn の使い方
           </h2>
-          <p>単元ごとに英作文を練習しましょう。</p>
+          <p>単元ごとに科学技術英語を練習しましょう。</p>
         </div>
         <Mascot mood="happy" />
       </div>

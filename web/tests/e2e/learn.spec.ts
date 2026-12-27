@@ -29,7 +29,7 @@ test("the catalog withholds solutions and the API validates blank, unknown and o
   expect(data.account).toMatchObject({ id: subject, admin: false });
   expect(data.progress).toEqual({});
   const question = data.subjects[0].units[0].questions[0];
-  expect(Object.keys(question).sort()).toEqual(["hint", "id", "prompt", "required"]);
+  expect(Object.keys(question).sort()).toEqual(["format", "hint", "id", "prompt", "required"]);
   expect(question.prompt).toBe(first);
   expect(JSON.stringify(data)).not.toContain(model);
 
@@ -44,6 +44,87 @@ test("the catalog withholds solutions and the API validates blank, unknown and o
     });
     expect(result.status()).toBe(status);
     expect(Object.keys(await result.json())).toEqual(["error"]);
+  }
+});
+
+test("final exam choice answers are graded and incorrect answers enter review", async ({
+  page,
+  subject,
+}) => {
+  await page.goto("/");
+  await dismissGuide(page);
+  await button(page, /Unit 8 期末対策｜構文・文法/).click();
+  const choice = page.getByRole("radio", { name: "drives", exact: true });
+  await expect(choice).toBeVisible();
+  await expect(button(page, "答え合わせ")).toBeDisabled();
+  await capture(page, "final-grammar");
+  await choice.check();
+  await button(page, "答え合わせ").click();
+  await expect(page.getByRole("heading", { name: "不正解" })).toBeVisible();
+  await expect(
+    page.locator(".writing-feedback").getByText("consumes", { exact: true }),
+  ).toBeVisible();
+
+  const invalid = await page.request.post("/api/check", {
+    headers: { "X-Learn-Account": subject },
+    data: { questionId: "se-8-1", answer: "not an option" },
+  });
+  expect(invalid.status()).toBe(400);
+  await button(page, "演習を閉じる").click();
+  await link(page, "復習").click();
+  await expect(page.getByText(/前回間違えた問題.*1問/)).toBeVisible();
+  await page.goto("/practice?review=science-english");
+  await page.getByRole("radio", { name: "consumes", exact: true }).check();
+  await button(page, "答え合わせ").click();
+  await expect(page.getByRole("heading", { name: "正解！" })).toBeVisible();
+});
+
+test("reading practice moves between choices and written Japanese", async ({ page }) => {
+  await page.goto("/practice?unit=se-11");
+  const choice = page.getByRole("radio", { name: /槽内が30 °C未満/ });
+  await expect(choice).toBeVisible();
+  await capture(page, "final-reading");
+  await choice.check();
+  await button(page, "答え合わせ").click();
+  await expect(page.getByRole("heading", { name: "正解！" })).toBeVisible();
+  await button(page, "次へ").click();
+  const answer = field(page);
+  await expect(answer).toHaveValue("");
+  await expect(answer).toHaveAttribute("placeholder", "ここに和訳を入力");
+  await expect(page.getByRole("radio")).toHaveCount(0);
+  await capture(page, "final-translation");
+  await answer.fill("下部の溝に通されたケーブルは金属カバーで保護されている");
+  await button(page, "答え合わせ").click();
+  await expect(page.getByRole("heading", { name: "正解！" })).toBeVisible();
+  await expect(
+    page.getByText("下側の溝を通るケーブルは金属製のカバーで保護されている。"),
+  ).toHaveAttribute("lang", "ja");
+});
+
+test("the exam's two English writing units keep their own prompts and progress", async ({
+  page,
+}) => {
+  for (const exercise of [
+    {
+      unit: "se-9",
+      title: "日本語を英語に書き換え",
+      answer: "This housing is made from recycled aluminium.",
+      shot: "final-rewrite",
+    },
+    {
+      unit: "se-10",
+      title: "短い技術英文を作成",
+      answer: "Stop the pump before replacing the filter.",
+      shot: "final-composition",
+    },
+  ]) {
+    await page.goto(`/practice?unit=${exercise.unit}`);
+    await expect(page.getByRole("heading", { name: exercise.title })).toBeVisible();
+    await expect(field(page)).toHaveValue("");
+    await capture(page, exercise.shot);
+    await field(page).fill(exercise.answer);
+    await button(page, "答え合わせ").click();
+    await expect(page.getByRole("heading", { name: "正解！" })).toBeVisible();
   }
 });
 
@@ -256,7 +337,7 @@ test("completing a required unit advances the starting point and all mode includ
   await link(page, "学習に戻る").click();
   await expect(button(page, /Unit 1 基本構文 4 \/ 4問/)).toBeVisible();
   await expect(page.getByRole("heading", { name: /Unit 2/ })).toBeVisible();
-  await button(page, /全問 69問/).click();
+  await button(page, /全問 93問/).click();
   await expect(button(page, /Unit 1 基本構文 4 \/ 10問/)).toBeVisible();
   await button(page, /Unit 2 動詞の構文と受動態/).click();
   await expect(page.getByRole("progressbar")).toHaveAttribute("max", "9");
@@ -269,7 +350,7 @@ test("a transient catalog outage can be retried without refreshing", async ({ pa
   await expect(guide(page)).toHaveCount(0);
   await button(page, "再読み込み").click();
   await dismissGuide(page);
-  await expect(button(page, /必修 28問/)).toHaveAttribute("aria-pressed", "true");
+  await expect(button(page, /必修 44問/)).toHaveAttribute("aria-pressed", "true");
   await expect(button(page, /Unit 1 基本構文/)).toBeVisible();
 });
 

@@ -17,7 +17,7 @@ export function Course({ subject, unit, started, onStart }: CourseProps) {
         <div className="course-headings">
           <span className="course-badge">
             <PencilLine size={17} strokeWidth={2.6} aria-hidden="true" />
-            <span lang="en">Writing</span> 英作文
+            演習
           </span>
           <h1>{subject}</h1>
           <h2>{unit}</h2>

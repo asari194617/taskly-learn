@@ -12,6 +12,7 @@ import {
   X,
 } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
+import type { ExerciseFormat } from "../lib/learn";
 import { Mascot } from "./Mascot";
 import "./Writing.css";
 
@@ -27,6 +28,9 @@ type WritingProps = {
   total: number;
   prompt: string;
   hint: string;
+  format?: ExerciseFormat;
+  passage?: string;
+  options?: string[];
   busy: boolean;
   error?: string;
   result?: WritingResult;
@@ -37,7 +41,16 @@ type WritingProps = {
 
 const limit = 500;
 
-function Feedback({ result }: { result: WritingResult }) {
+const headings: Record<ExerciseFormat, string> = {
+  writing: "英語で書いてみよう",
+  grammar: "構文・文法",
+  rewrite: "日本語を英語に書き換え",
+  composition: "短い技術英文を作成",
+  reading: "技術英文の読解",
+  translation: "技術英文の和訳",
+};
+
+function Feedback({ result, language }: { result: WritingResult; language: string }) {
   const title = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     title.current?.focus();
@@ -52,7 +65,9 @@ function Feedback({ result }: { result: WritingResult }) {
       </h2>
       <dl>
         <dt>模範解答</dt>
-        <dd lang="en">{result.model}</dd>
+        <dd className="writing-example" lang={language}>
+          {result.model}
+        </dd>
       </dl>
     </section>
   );
@@ -64,6 +79,9 @@ export function Writing({
   total,
   prompt,
   hint,
+  format = "writing",
+  passage,
+  options,
   busy,
   error,
   result,
@@ -73,7 +91,12 @@ export function Writing({
 }: WritingProps) {
   const [answer, setAnswer] = useState("");
   const id = useId();
-  const canSubmit = !busy && answer.trim().length > 0 && answer.length <= limit;
+  const choice = options !== undefined;
+  const language = format === "translation" || format === "reading" ? "ja" : "en";
+  const description = passage ? `${id}-question ${id}-passage` : `${id}-question`;
+  const canSubmit =
+    !busy &&
+    (choice ? options.includes(answer) : answer.trim().length > 0 && answer.length <= limit);
   const mood = result ? (result.correct ? "happy" : "think") : "study";
 
   return (
@@ -88,21 +111,26 @@ export function Writing({
         </span>
       </div>
       <p className="writing-unit">{unit}</p>
-      <h1>英語で書いてみよう</h1>
+      <h1>{headings[format]}</h1>
       <div className="writing-question">
         <Mascot mood={mood} className="writing-mascot" />
         <p id={`${id}-question`}>{prompt}</p>
       </div>
+      {passage && (
+        <p className="writing-passage" id={`${id}-passage`} lang="en">
+          {passage}
+        </p>
+      )}
 
       {result ? (
         <>
           {answer && (
             <div className="writing-attempt">
               あなたの解答
-              <p lang="en">{answer}</p>
+              <p lang={language}>{answer}</p>
             </div>
           )}
-          <Feedback result={result} />
+          <Feedback result={result} language={language} />
           <button type="button" className="writing-submit" onClick={onNext}>
             {index + 1 === total ? "結果を見る" : "次へ"}
             <ArrowRight aria-hidden />
@@ -125,25 +153,45 @@ export function Writing({
               <p>{hint}</p>
             </details>
           )}
-          <div className="writing-field">
-            <label htmlFor={id}>あなたの解答</label>
-            <span id={`${id}-count`}>
-              {answer.length} / {limit} 文字
-            </span>
-          </div>
-          <textarea
-            id={id}
-            aria-describedby={`${id}-question ${id}-count`}
-            placeholder="ここに英文を入力"
-            autoComplete="off"
-            autoCorrect="off"
-            spellCheck={false}
-            value={answer}
-            onChange={(event) => setAnswer(event.target.value)}
-            maxLength={limit}
-            rows={4}
-            readOnly={busy}
-          />
+          {choice ? (
+            <fieldset className="writing-choices" aria-describedby={description} disabled={busy}>
+              <legend>あなたの解答</legend>
+              {options.map((option) => (
+                <label key={option}>
+                  <input
+                    type="radio"
+                    name={id}
+                    checked={answer === option}
+                    onChange={() => setAnswer(option)}
+                    value={option}
+                  />
+                  <span lang={language}>{option}</span>
+                </label>
+              ))}
+            </fieldset>
+          ) : (
+            <>
+              <div className="writing-field">
+                <label htmlFor={id}>あなたの解答</label>
+                <span id={`${id}-count`}>
+                  {answer.length} / {limit} 文字
+                </span>
+              </div>
+              <textarea
+                id={id}
+                aria-describedby={`${description} ${id}-count`}
+                placeholder={language === "ja" ? "ここに和訳を入力" : "ここに英文を入力"}
+                autoComplete="off"
+                autoCorrect="off"
+                spellCheck={false}
+                value={answer}
+                onChange={(event) => setAnswer(event.target.value)}
+                maxLength={limit}
+                rows={4}
+                readOnly={busy}
+              />
+            </>
+          )}
           {error && !busy && (
             <p role="alert">
               <CircleAlert size={20} aria-hidden />

@@ -4,6 +4,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 )
 
@@ -25,13 +26,21 @@ type Unit struct {
 }
 
 type Question struct {
+	Exercise
 	ID       string `json:"id"`
 	Prompt   string `json:"prompt"`
 	Hint     string `json:"hint"`
 	Required bool   `json:"required"`
 }
 
+type Exercise struct {
+	Format  string   `json:"format,omitempty"`
+	Passage string   `json:"passage,omitempty"`
+	Options []string `json:"options,omitempty"`
+}
+
 type Solution struct {
+	Exercise
 	Prompt       string
 	Model        string
 	Explanation  string
@@ -53,7 +62,8 @@ func (s *Store) Ping(ctx context.Context) error {
 // The model-answer join hides unfinished questions. The query only selects
 // public fields and returns each question once, regardless of alternative count.
 const catalogSQL = `
-SELECT s.id, s.title, u.id, u.title, q.id, q.prompt, q.hint, q.required
+SELECT s.id, s.title, u.id, u.title, q.id, q.prompt, q.hint, q.required,
+       q.format, q.passage, COALESCE(q.options, 'null')
 FROM subjects AS s
 JOIN units AS u ON u.subject_id = s.id
 JOIN questions AS q ON q.unit_id = u.id
@@ -72,8 +82,13 @@ func (s *Store) Catalog(ctx context.Context) (Catalog, error) {
 		var subject Subject
 		var unit Unit
 		var question Question
+		var options []byte
 		if err := rows.Scan(&subject.ID, &subject.Title, &unit.ID, &unit.Title,
-			&question.ID, &question.Prompt, &question.Hint, &question.Required); err != nil {
+			&question.ID, &question.Prompt, &question.Hint, &question.Required,
+			&question.Format, &question.Passage, &options); err != nil {
+			return Catalog{}, err
+		}
+		if err := json.Unmarshal(options, &question.Options); err != nil {
 			return Catalog{}, err
 		}
 
@@ -94,7 +109,8 @@ func (s *Store) Catalog(ctx context.Context) (Catalog, error) {
 }
 
 const solutionSQL = `
-SELECT q.prompt, q.explanation, a.position, a.answer_text
+SELECT q.prompt, q.explanation, a.position, a.answer_text,
+       q.format, q.passage, COALESCE(q.options, 'null')
 FROM questions AS q
 JOIN answers AS a ON a.question_id = q.id
 WHERE q.id = ?
@@ -110,10 +126,12 @@ func (s *Store) Solution(ctx context.Context, id string) (Solution, error) {
 	defer rows.Close()
 
 	result := Solution{Alternatives: []string{}}
+	var options []byte
 	for rows.Next() {
 		var position int
 		var answer string
-		if err := rows.Scan(&result.Prompt, &result.Explanation, &position, &answer); err != nil {
+		if err := rows.Scan(&result.Prompt, &result.Explanation, &position, &answer,
+			&result.Format, &result.Passage, &options); err != nil {
 			return Solution{}, err
 		}
 		if position == 0 {
@@ -130,6 +148,9 @@ func (s *Store) Solution(ctx context.Context, id string) (Solution, error) {
 			return Solution{}, errors.New("question missing a model answer")
 		}
 		return Solution{}, sql.ErrNoRows
+	}
+	if err := json.Unmarshal(options, &result.Options); err != nil {
+		return Solution{}, err
 	}
 	return result, nil
 }

@@ -97,14 +97,36 @@ describe("catalog", () => {
     await expect(catalog(signal)).rejects.toThrow(invalid);
   });
 
-  it.each([{ id: "" }, { prompt: "  " }, { hint: false }, { required: 1 }])(
-    "rejects invalid question %j",
-    async (change) => {
-      const units = [{ ...unit, questions: [{ ...question, ...change }] }];
-      fetchMock.mockResolvedValue(Response.json({ ...auth, subjects: [{ ...subject, units }] }));
-      await expect(catalog(signal)).rejects.toThrow(invalid);
-    },
-  );
+  it("preserves the format, source text and option order", async () => {
+    const choice = {
+      ...question,
+      format: "grammar",
+      passage: "The fan is spinning.",
+      options: ["is spinning", "the fan"],
+    };
+    const units = [{ ...unit, questions: [choice] }];
+    fetchMock.mockResolvedValue(Response.json({ ...auth, subjects: [{ ...subject, units }] }));
+    await expect(catalog(signal)).resolves.toEqual({ ...auth, subjects: [{ ...subject, units }] });
+  });
+
+  it.each([
+    { id: "" },
+    { prompt: "  " },
+    { hint: false },
+    { required: 1 },
+    { format: "unknown" },
+    { format: "translation", passage: " " },
+    { format: "reading", passage: "A test." },
+    { format: "grammar", passage: "A test.", options: ["one"] },
+    { format: "grammar", passage: "A test.", options: ["one", "one"] },
+    { format: "grammar", passage: "A test.", options: ["one", " "] },
+    { format: "grammar", passage: "A test.", options: ["one", "x".repeat(501)] },
+    { format: "writing", options: ["one", "two"] },
+  ])("rejects invalid question %j", async (change) => {
+    const units = [{ ...unit, questions: [{ ...question, ...change }] }];
+    fetchMock.mockResolvedValue(Response.json({ ...auth, subjects: [{ ...subject, units }] }));
+    await expect(catalog(signal)).rejects.toThrow(invalid);
+  });
 
   it("distinguishes empty courses from temporary outages", async () => {
     fetchMock

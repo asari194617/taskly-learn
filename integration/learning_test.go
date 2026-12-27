@@ -120,6 +120,7 @@ func TestIntegrationWriting(t *testing.T) {
 	data := request(t, srv, "GET", "/api/catalog", "", originToken, clientIP, 200)
 	// Do not let newly added solution fields silently leak into the initial response.
 	type question struct {
+		store.Exercise
 		ID, Prompt, Hint string
 		Required         bool
 	}
@@ -313,7 +314,7 @@ func TestIntegrationAdmin(t *testing.T) {
 		if subject.ID != "science-english" {
 			continue
 		}
-		if subject.Title != "科学技術英語" || len(subject.Units) != 7 {
+		if subject.Title != "科学技術英語" || len(subject.Units) != 11 {
 			t.Fatal("unexpected science English curriculum")
 		}
 		for _, unit := range subject.Units {
@@ -324,7 +325,7 @@ func TestIntegrationAdmin(t *testing.T) {
 			required += unit.Required
 		}
 	}
-	if total != 69 || required != 28 {
+	if total != 93 || required != 44 {
 		t.Fatalf("got %d questions (%d required)", total, required)
 	}
 	for _, value := range []string{testSub, originToken, clientIP, "test-config", model, alternative, "Nonsense."} {

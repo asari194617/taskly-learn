@@ -129,3 +129,42 @@ export const Retry: Story = {
     await expect(canvas.queryByRole("alert")).not.toBeInTheDocument();
   },
 };
+
+export const GrammarChoice: Story = {
+  args: {
+    format: "grammar",
+    unit: "Unit 8　期末対策｜構文・文法",
+    prompt: "主節の動詞を選んでください。",
+    passage: "The motor that drives the conveyor consumes little power.",
+    options: ["drives", "consumes", "conveyor", "power"],
+  },
+  play: async ({ canvas, userEvent, args }) => {
+    const submit = canvas.getByRole("button", { name: "答え合わせ" });
+    await expect(submit).toBeDisabled();
+    await userEvent.click(canvas.getByRole("radio", { name: "drives" }));
+    await userEvent.keyboard("{ArrowDown}");
+    await expect(canvas.getByRole("radio", { name: "consumes" })).toBeChecked();
+    await userEvent.click(submit);
+    await expect(args.onCheck).toHaveBeenCalledWith("consumes");
+  },
+};
+
+export const Translation: Story = {
+  args: {
+    format: "translation",
+    unit: "Unit 11　期末対策｜技術英文の読解・和訳",
+    prompt: "英文を日本語に訳してください。",
+    passage: "The circuit board is protected by a plastic cover.",
+    hint: "is protected by は「〜で保護されている」を表します。",
+  },
+  play: async ({ canvas, userEvent, args }) => {
+    const answer = "基板はプラスチック製のカバーで保護されている。";
+    const field = canvas.getByRole("textbox", { name: "あなたの解答" });
+    await expect(field).toHaveAttribute("placeholder", "ここに和訳を入力");
+    await expect(canvas.getByText(args.passage ?? "")).toHaveAttribute("lang", "en");
+    await userEvent.click(field);
+    await userEvent.paste(answer);
+    await userEvent.click(canvas.getByRole("button", { name: "答え合わせ" }));
+    await expect(args.onCheck).toHaveBeenCalledWith(answer);
+  },
+};
