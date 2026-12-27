@@ -1,5 +1,5 @@
 import "@testing-library/jest-dom/vitest";
-import { act, cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { type ComponentProps, useSyncExternalStore } from "react";
@@ -272,6 +272,47 @@ describe("writing", () => {
     expect(screen.getByText("今日")).toHaveTextContent("1問");
   });
 
+  it("counts and submits 500 supplementary characters without splitting a pair", async () => {
+    const { user } = await start();
+    const answer = "𠮷".repeat(500);
+    await user.click(input());
+    await user.paste(`${answer}𠮷`);
+    expect(input()).toHaveValue(answer);
+    expect(screen.getByText("500 / 500 文字")).toBeVisible();
+    api.mockResolvedValueOnce(Response.json(graded));
+    await user.click(button("答え合わせ"));
+    expect(api.mock.calls[1][1]?.body).toBe(JSON.stringify({ questionId: first.id, answer }));
+  });
+
+  it("limits the inserted text and preserves the suffix and caret when replacing a selection", async () => {
+    const { user } = await start();
+    const field = screen.getByRole<HTMLTextAreaElement>("textbox");
+    const prefix = "あ".repeat(497);
+    await user.click(field);
+    await user.paste(`${prefix}a𠮷。`);
+    field.setSelectionRange(prefix.length, prefix.length + 1);
+    await user.paste("𠮷野");
+    expect(field).toHaveValue(`${prefix}𠮷𠮷。`);
+    expect(field.selectionStart).toBe(prefix.length + 2);
+    expect(field.selectionEnd).toBe(prefix.length + 2);
+  });
+
+  it("waits for IME composition to finish before limiting or submitting", async () => {
+    const { user } = await start();
+    const field = input();
+    const prefix = "a".repeat(499);
+    await user.click(field);
+    await user.paste(prefix);
+    fireEvent.compositionStart(field);
+    expect(button("答え合わせ")).toBeDisabled();
+    fireEvent.input(field, { target: { value: `${prefix}よし` } });
+    expect(field).toHaveValue(`${prefix}よし`);
+    fireEvent.input(field, { target: { value: `${prefix}𠮷野` } });
+    fireEvent.compositionEnd(field);
+    expect(field).toHaveValue(`${prefix}𠮷`);
+    expect(button("答え合わせ")).toBeEnabled();
+  });
+
   it("prevents double submission and discards a response that arrives after closing", async () => {
     const { user } = await start();
     const pending = Promise.withResolvers<Response>();
@@ -414,6 +455,36 @@ describe("vocabulary in practice", () => {
 });
 
 describe("learning history", () => {
+  it("restores the unit link's question mode when returning to the study page", async () => {
+    const user = userEvent.setup();
+    navigate("/practice?unit=se-1&all=1&remaining=1");
+    api.mockResolvedValueOnce(Response.json({ ...catalog, progress: { [first.id]: history } }));
+    render(<Page />);
+    expect(await screen.findByText(extra.prompt)).toBeVisible();
+    await user.click(button("演習を閉じる"));
+    expect(button(/全問/)).toHaveAttribute("aria-pressed", "true");
+    expect(button(/Unit 1\s*基本構文\s*1 \/ 2問/)).toBeVisible();
+
+    act(() => navigate("/practice?unit=se-1"));
+    expect(screen.getByText(first.prompt)).toBeVisible();
+    await user.click(button("演習を閉じる"));
+    expect(button(/必修/)).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("keeps the selected mode across review and invalid unit links", async () => {
+    const { user } = await open({ progress: { [first.id]: missed } });
+    await user.click(button(/全問/));
+    await user.click(link("復習"));
+    await user.click(button("復習をはじめる"));
+    await user.click(button("演習を閉じる"));
+    await user.click(link("学習"));
+    expect(button(/全問/)).toHaveAttribute("aria-pressed", "true");
+
+    act(() => navigate("/practice?unit=missing"));
+    await user.click(link("学習に戻る"));
+    expect(button(/全問/)).toHaveAttribute("aria-pressed", "true");
+  });
+
   it("records the required and extra questions together, while filtering the unit total by mode", async () => {
     const { user } = await open();
     await user.click(button(/全問/));
@@ -425,6 +496,7 @@ describe("learning history", () => {
     await user.click(button("答え合わせ"));
     await user.click(button("次へ"));
     expect(screen.getByText(extra.prompt)).toBeVisible();
+    expect(screen.getByRole("heading", { name: "英語で書いてみよう" })).toHaveFocus();
     expect(input()).toHaveValue("");
     expect(screen.queryByText("ヒント")).not.toBeInTheDocument();
     await user.click(input());
@@ -516,6 +588,7 @@ describe("review", () => {
     expect(screen.getByText("1問中 0問正解")).toBeVisible();
     await user.click(button("間違えた問題を解き直す"));
     expect(screen.getByText(first.prompt)).toBeVisible();
+    expect(screen.getByRole("heading", { name: "英語で書いてみよう" })).toHaveFocus();
     expect(input()).toHaveValue("");
     await user.click(input());
     await user.paste(graded.model);

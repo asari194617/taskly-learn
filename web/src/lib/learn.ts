@@ -9,6 +9,13 @@ export const exerciseFormats = [
 
 export type ExerciseFormat = (typeof exerciseFormats)[number];
 
+export const answerLimit = 500;
+
+// Match the Go API's Unicode code point count, including supplementary characters.
+export function answerLength(value: string) {
+  return Array.from(value).length;
+}
+
 export type Question = {
   id: string;
   prompt: string;

@@ -8,7 +8,11 @@ import "./Vocabulary.css";
 export function VocabularyText({ text, terms }: { text: string; terms: VocabularyTerm[] }) {
   const id = useId();
   const tooltip = useRef<HTMLSpanElement>(null);
-  const [active, setActive] = useState<{ button: HTMLButtonElement; meaning: string }>();
+  const [active, setActive] = useState<{
+    button: HTMLButtonElement;
+    meaning: string;
+    id: string;
+  }>();
 
   useEffect(() => {
     if (!active || !tooltip.current) return;
@@ -38,6 +42,7 @@ export function VocabularyText({ text, terms }: { text: string; terms: Vocabular
     };
 
     place();
+    bubble.dataset.positioned = "";
     document.addEventListener("pointerdown", dismissOutside);
     document.addEventListener("keydown", dismissOnEscape);
     window.addEventListener("scroll", place, true);
@@ -72,6 +77,8 @@ export function VocabularyText({ text, terms }: { text: string; terms: Vocabular
     start = index + word.length;
     const meaning = meanings.get(word.toLowerCase());
     const description = `${id}-${index}`;
+    const show = (button: HTMLButtonElement) =>
+      setActive({ button, meaning: meaning ?? "", id: description });
     return (
       <span key={index}>
         {before}
@@ -80,8 +87,8 @@ export function VocabularyText({ text, terms }: { text: string; terms: Vocabular
           type="button"
           lang="en"
           aria-describedby={description}
-          onFocus={(event) => setActive({ button: event.currentTarget, meaning: meaning ?? "" })}
-          onClick={(event) => setActive({ button: event.currentTarget, meaning: meaning ?? "" })}
+          onFocus={(event) => show(event.currentTarget)}
+          onClick={(event) => show(event.currentTarget)}
           onBlur={() => setActive(undefined)}
         >
           {word}
@@ -103,6 +110,7 @@ export function VocabularyText({ text, terms }: { text: string; terms: Vocabular
             {active.meaning}
           </span>,
           document.body,
+          active.id,
         )}
     </>
   );

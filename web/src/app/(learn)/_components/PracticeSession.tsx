@@ -11,6 +11,7 @@ type PracticeQuestion = Question & Pick<Unit, "vocabulary">;
 type Selection = {
   title: string;
   subject: string;
+  all?: boolean;
   questions: PracticeQuestion[];
   preparation?: VocabularyTerm[];
 };
@@ -28,7 +29,8 @@ function selectQuestions(
   if (unitId && !reviewId) {
     const subject = subjects.find((item) => item.units.some((unit) => unit.id === unitId));
     if (!subject) return;
-    const units = studyUnits(subject, params.get("all") === "1");
+    const all = params.get("all") === "1";
+    const units = studyUnits(subject, all);
     const index = units.findIndex((unit) => unit.id === unitId);
     const unit = units[index];
     if (!unit) return;
@@ -38,6 +40,7 @@ function selectQuestions(
     return {
       title: unitTitle(index, unit.title),
       subject: subject.id,
+      all,
       questions: remaining.length ? remaining : questions,
       preparation: unit.vocabulary,
     };
@@ -92,7 +95,7 @@ export function PracticeSession({ children }: { children: ReactNode }) {
 }
 
 function PracticeRun({ children, query }: { children: ReactNode; query: string }) {
-  const { data, setSubject, setGradeBusy, updateHistory, expire } = useLearn();
+  const { data, setSubject, setAll, setGradeBusy, updateHistory, expire } = useLearn();
   const router = useRouter();
   const params = new URLSearchParams(query);
   const returnTo = params.has("review") ? learnPaths.review : learnPaths.study;
@@ -110,8 +113,10 @@ function PracticeRun({ children, query }: { children: ReactNode; query: string }
   const question = questions[index];
 
   useEffect(() => {
-    if (selection) setSubject(selection.subject);
-  }, [selection, setSubject]);
+    if (!selection) return;
+    setSubject(selection.subject);
+    if (selection.all !== undefined) setAll(selection.all);
+  }, [selection, setSubject, setAll]);
 
   useEffect(
     () => () => {

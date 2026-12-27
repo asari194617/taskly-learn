@@ -44,12 +44,17 @@ describe("production API", () => {
     expect(fetchMock).toHaveBeenNthCalledWith(
       1,
       "https://api.learn.taskly.iy0306.com/api/catalog",
-      expect.objectContaining({ credentials: "include", redirect: "error" }),
+      expect.objectContaining({ credentials: "include", redirect: "error", cache: "no-store" }),
     );
     expect(fetchMock).toHaveBeenNthCalledWith(
       2,
       "https://api.learn.taskly.iy0306.com/api/check",
-      expect.objectContaining({ credentials: "include", method: "POST", redirect: "error" }),
+      expect.objectContaining({
+        credentials: "include",
+        method: "POST",
+        redirect: "error",
+        cache: "default",
+      }),
     );
   });
 
@@ -126,7 +131,7 @@ describe("catalog", () => {
       ...question,
       format: "grammar",
       passage: "The fan is spinning.",
-      options: ["is spinning", "the fan"],
+      options: ["is spinning", "the fan", "𠮷".repeat(500)],
     };
     const units = [{ ...unit, questions: [choice] }];
     fetchMock.mockResolvedValue(Response.json({ ...auth, subjects: [{ ...subject, units }] }));
@@ -145,6 +150,7 @@ describe("catalog", () => {
     { format: "grammar", passage: "A test.", options: ["one", "one"] },
     { format: "grammar", passage: "A test.", options: ["one", " "] },
     { format: "grammar", passage: "A test.", options: ["one", "x".repeat(501)] },
+    { format: "reading", passage: "A test.", options: ["one", "𠮷".repeat(501)] },
     { format: "writing", options: ["one", "two"] },
   ])("rejects invalid question %j", async (change) => {
     const units = [{ ...unit, questions: [{ ...question, ...change }] }];
@@ -206,6 +212,7 @@ describe("check", () => {
     ["", "A"],
     [question.id, " \n　"],
     [question.id, "a".repeat(501)],
+    [question.id, "𠮷".repeat(501)],
   ])("rejects invalid input before sending", async (id, answer) => {
     await expect(check(account.id, id, answer, signal)).rejects.toThrow(
       /問題が見つかりません|1〜500文字/,
