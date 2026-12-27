@@ -14,6 +14,7 @@ type Story = StoryObj<typeof meta>;
 
 export const Study: Story = {
   play: async ({ canvas }) => {
+    await expect(canvas.getByRole("navigation")).toHaveStyle({ position: "static" });
     await expect(canvas.getByRole("link", { current: "page" })).toHaveTextContent("学習");
     await expect(canvas.getByTitle("連続学習日数")).toHaveTextContent("0日");
     await expect(canvas.getByRole("link", { name: "復習" })).toHaveAttribute("href", "/review");
@@ -34,18 +35,17 @@ export const Review: Story = {
 
 export const Compact: Story = {
   args: { tab: "stats", days: 1000 },
-  decorators: [
-    (Story) => (
-      <div style={{ width: 320 }}>
-        <Story />
-      </div>
-    ),
-  ],
-  play: async ({ canvas }) => {
+  globals: { viewport: { value: "mobile1" } },
+  play: async ({ canvas, userEvent }) => {
     const header = canvas.getByRole("banner");
     await expect(header.scrollWidth).toBeLessThanOrEqual(header.clientWidth);
+    await expect(canvas.getByRole("navigation")).toHaveStyle({ position: "fixed" });
     await expect(canvas.getByRole("link", { current: "page" })).toHaveTextContent("学習記録");
-    await expect(canvas.getByRole("link", { name: "学習" })).toHaveAttribute("href", "/");
+    canvas.getByRole("link", { name: "Taskly Learn" }).focus();
+    await userEvent.tab();
+    const study = canvas.getByRole("link", { name: "学習" });
+    await expect(study).toHaveFocus();
+    await expect(study).toHaveAttribute("href", "/");
   },
 };
 

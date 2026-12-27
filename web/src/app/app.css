@@ -1,6 +1,6 @@
 .home {
   padding-top: 30px;
-  padding-bottom: 64px;
+  padding-bottom: max(64px, calc(var(--learn-bottom-nav-height, 0px) + 16px));
 }
 .home select {
   padding: 8px 18px;

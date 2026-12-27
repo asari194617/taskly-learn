@@ -67,7 +67,7 @@
   color: var(--teal);
   background: var(--mint);
 }
-@container (max-width: 960px) {
+@media (max-width: 960px) {
   .learn-account-trigger {
     width: 44px;
     padding: 0;
