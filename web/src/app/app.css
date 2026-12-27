@@ -219,7 +219,7 @@
 
 @media (prefers-reduced-motion: no-preference) {
   .learn-enter {
-    animation: learn-enter 180ms ease-out both;
+    animation: learn-enter 180ms ease-out;
   }
 }
 

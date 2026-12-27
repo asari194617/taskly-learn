@@ -221,6 +221,43 @@
   border-color: var(--teal);
   background: var(--surface);
 }
+.writing-exercise[data-keyboard] {
+  min-height: var(--writing-flow-height);
+}
+.writing-exercise[data-keyboard] form {
+  position: fixed;
+  z-index: 1;
+  inset: var(--writing-viewport-top) 0 auto;
+  width: min(100%, 720px);
+  height: var(--writing-viewport-height);
+  margin-inline: auto;
+  padding: 16px;
+  overflow-y: auto;
+  background: var(--page);
+}
+.writing-exercise[data-keyboard] .writing-context {
+  max-height: 50%;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  padding: 7px;
+  margin: -7px -7px 12px;
+}
+.writing-exercise[data-keyboard] .writing-question {
+  display: block;
+  margin-block: 0 8px;
+}
+.writing-exercise[data-keyboard] .writing-question p::before,
+.writing-exercise[data-keyboard] .writing-mascot {
+  display: none;
+}
+.writing-exercise[data-keyboard] .writing-field {
+  margin-top: 0;
+}
+.writing-exercise[data-keyboard] textarea {
+  height: clamp(64px, calc(var(--writing-viewport-height) / 4), 130px);
+  min-height: 0;
+  padding-block: 8px;
+}
 .writing .writing-submit {
   margin: 22px 0 0 auto;
   width: min(100%, 232px);
