@@ -80,6 +80,10 @@ if uses_sessions; then
     echo 'Configure LEARN_SESSION_KEY and LEARN_ADMIN_EMAIL before deployment.' >&2
     exit 1
   fi
+  if ! LC_ALL=C awk -f deploy/admin-sub.awk private/api.env; then
+    echo 'Check APP_ENV and LEARN_ADMIN_SUB before deployment. Production requires a positive user ID.' >&2
+    exit 1
+  fi
 fi
 compose up -d --no-recreate --wait --wait-timeout 130 db
 compose exec -T db sh -ec 'MYSQL_PWD="$MARIADB_ROOT_PASSWORD" mariadb -uroot' < private/runtime.sql
@@ -99,8 +103,9 @@ GRANT INSERT, UPDATE, DELETE ON learn.learn_sessions TO 'learn_api'@'%';
 SQL
 fi
 verify() {
-  local port=$1
-  [[ "$(health_revision "$port")" == "$sha" ]] || return 1
+  local port=$1 observed
+  observed=$(health_revision "$port") || return 1
+  [[ "$observed" == "$sha" ]] || return 1
   # Only a pre-session release can use the old public catalog probe. Never
   # downgrade the readiness check in response to an error from the new API.
   local path=internal/ready predicate='.status == "ok"'
@@ -113,6 +118,12 @@ verify() {
     curl -fsS --max-time 8 -H @- -H 'CF-Connecting-IP: 127.0.0.1' \
       "http://127.0.0.1:$port/$path" | jq -e "$predicate" >/dev/null
 }
+drain_and_stop() {
+  # Reloaded workers may still have requests using the previous route.
+  # Keep their upstream running through the gateway's worker shutdown timeout.
+  sleep 41
+  compose stop "$1"
+}
 if ! compose up -d --no-deps --wait --wait-timeout 95 "$candidate" || ! verify "$port"; then
   echo 'Candidate failed readiness. Inspect the schema before resuming.' >&2
   compose stop "$candidate"
@@ -123,13 +134,14 @@ if [[ -n "$previous" ]]; then
   if ! reload_gateway || ! wait_for_gateway "$sha" || ! verify 3073; then
     echo 'Restoring the previous route. Inspect the schema before resuming.' >&2
     write_slot "$active"
-    reload_gateway && wait_for_gateway "$previous"
+    if reload_gateway && wait_for_gateway "$previous"; then
+      drain_and_stop "$candidate"
+    else
+      echo 'Could not confirm the previous route. Keeping both API slots running.' >&2
+    fi
     exit 1
   fi
-  # The reload stops accepting on old workers and lets their requests finish.
-  # Keep their upstream running through the gateway's worker shutdown timeout.
-  sleep 41
-  compose stop "$active"
+  drain_and_stop "$active"
 else
   compose up -d --no-deps --no-recreate gateway
   wait_for_gateway "$sha"

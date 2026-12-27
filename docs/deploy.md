@@ -24,7 +24,7 @@
 | ホストの `private/api.env` | `SAKURA_AI_ENGINE_API_KEY`、`OPENAI_API_KEY` | 採点の優先プロバイダーと切り替え先のAPIキー |
 | production の Variable | `NEXT_PUBLIC_SENTRY_DSN` | ブラウザ用の公開 DSN |
 | production の Variable | `NEXT_PUBLIC_DD_APPLICATION_ID`、`NEXT_PUBLIC_DD_CLIENT_TOKEN`、`NEXT_PUBLIC_DD_SITE` | ブラウザ用の Datadog RUM 設定 |
-| リポジトリの Secret | `DISCORD_WEBHOOK_URL` | 本番障害通知用の Webhook |
+| リポジトリの Secret | `DISCORD_WEBHOOK_URL` | 本番障害通知用の Discord Webhook。API の[監視設定](observability.md)と同じ形式で、末尾に `/github` やクエリを付けない |
 
 `NEXT_PUBLIC_` が付く値はビルドしたファイルから読み取れます。監視用の秘密鍵、採点の API キー、DB パスワードは配備先ホストで管理します。[監視の設定](observability.md)も参照してください。
 
@@ -40,4 +40,6 @@
 
 - API の配備を確認できない場合、ホストで `sudo journalctl -u taskly-learn.service -n 100` を確認します。DB に一部だけ反映された変更がある場合は、再試行の前に反映済みの内容を確認してください。
 - Workers 配信で失敗した場合は、先に API の更新が完了している可能性があります。既存の画面との互換性を保てるよう、列の追加と削除は段階的に行います。
-- 一時的な障害の復旧後は、最新の `main` に対応する Actions の失敗ジョブを再実行できます。既存の API 成果物を照合し、配布済みの Web 成果物を再利用します。強制中断で交通配分が途中の場合は、Cloudflare の Deployments で互換アセットを含む旧画面の版を100%に戻してから再実行します。恒久的な修正は PR で行い、適用済み SQL は編集せず新たなマイグレーションを追加します。
+- 一時的な障害の復旧後は、最新の `main` に対応する Actions の失敗ジョブを再実行できます。既存の API 成果物を照合し、配布済みの Web 成果物を再利用します。
+- Workers の再実行時は、1つのバージョンが100%の配信を受け持つことを確認します。配信が分割されたままの場合は処理が停止するため、Cloudflare の Deployments で互換アセットを含む旧画面の版を100%に戻してから再実行します。対象の SHA がすでに100%配信されている場合も、公開済みの成果物を検証し、トリガー設定を再適用します。
+- 恒久的な修正は PR で行い、適用済み SQL は編集せず新たなマイグレーションを追加します。

@@ -11,6 +11,7 @@ Linux amd64、systemd、Docker Compose v2.30 以降、curl 7.84 以降、git、j
 3. ホストで生成された `LEARN_ORIGIN_TOKEN` を GitHub の production 環境の同名の Secret に登録する。`LEARN_SESSION_KEY` はセッションの暗号化用にホストで生成する 64 桁の 16 進数であり、Worker や GitHub に渡さない。紛失や変更により既存セッションが使えなくなるため、ホストの秘密情報と一緒に安全に保管する。標準出力、ログ、コマンド引数に値を残さない。
 4. 本番では `api.taskly.iy0306.com` の TLS 用 server ブロックだけに `include /srv/taskly-learn/deploy/nginx.conf;` を追加する。元設定を退避し、`sudo nginx -t` が成功したら `sudo systemctl reload nginx` を実行する。
 5. 本番に限り `sudo systemctl enable --now taskly-learn.timer` を実行する。`sudo journalctl -u taskly-learn.service` と `curl -fsSi https://api.taskly.iy0306.com/learn/healthz` で、main の SHA と `X-Learn-Revision` が一致することを確認する。
+6. 初回配備が完了したら、[定期バックアップ](#定期バックアップ)を検証して本番のタイマーを有効にする。
 
 ## Taskly Auth への切り替え
 
@@ -25,9 +26,11 @@ Linux amd64、systemd、Docker Compose v2.30 以降、curl 7.84 以降、git、j
 
 ## 定常運用
 
+セッション対応版の配備では DB 操作の前に `private/api.env` の管理者 ID を検査する。本番の `LEARN_ADMIN_SUB` は 1 以上 18446744073709551615 以下の十進整数で、符号や先頭のゼロを付けずに 1 回だけ指定する。QA は省略または空欄も可。検査で停止した場合は設定を直し、次回の配備で再試行する。ホストの更新時は `deploy/admin-sub.awk` を含めて初期設定の手順 1 を再実行する。
+
 45 秒間隔で非特権ユーザーが公開リポジトリの main を照合する。GitHub Actions が作成した `learn-<SHA>` タグ、リリースの対象 SHA、アセットの発行者と SHA-256 を検証し、取得後に main を再確認する。サーバー用の SSH 鍵や GitHub トークンを Actions に預ける必要はない。
 
-ホストに設置した `apply.sh` だけが Docker を操作する。処理中はファイルロックを保持し、適用前に DB をダンプする。Atlas で未適用分を反映した後で、`learn_api` の既存の SELECT 権限に以下の書き込み権限だけを追加する。
+配備時の Docker 操作はホストに設置した `apply.sh` が行う。処理中はファイルロックを保持し、適用前に DB をダンプする。Atlas で未適用分を反映した後で、`learn_api` の既存の SELECT 権限に以下の書き込み権限だけを追加する。
 
 | テーブル | 権限 |
 | --- | --- |
@@ -35,6 +38,16 @@ Linux amd64、systemd、Docker Compose v2.30 以降、curl 7.84 以降、git、j
 | `learn.learn_sessions` | INSERT、UPDATE、DELETE |
 
 空いている側の API を起動し、リビジョンと、ホスト内から中継トークンと送信元 IP を付けて呼ぶ `/internal/ready` の応答 `{"status":"ok"}` を確認する。ゲートウェイを graceful reload してから、同じ検査をゲートウェイ経由で繰り返す。切り替え後は旧ワーカーの処理が終わるまで41秒待って旧 API を停止し、`current` を更新する。切り替え検査に失敗した場合は旧 API に経路を戻す。公開経路 `/learn/internal/ready` は常に 404 とする。旧版への復旧時など、セッション用マイグレーションを含まないリリースに限り旧版の教材 API で検証する。旧 API が移行中も稼働できるよう、列の削除などは対応コードの配備と分ける。秘密情報を含む `private/`、DB ダンプと Atlas ログを含む `backups/` は管理者のみ参照できる。定期的にディスク使用量と復旧に必要な世代を確認する。
+
+## 定期バックアップ
+
+本番では `taskly-learn-backup.timer` が配備の有無にかかわらず毎日 UTC 00:15、06:15、12:15、18:15 に実行される。正常時に失う可能性がある学習記録を約6時間分に抑え、発見が週末をまたぐ場合に備えて直近28回分（通常約1週間）を保持する。停止中に予定時刻を過ぎた場合はタイマー再開時に1回実行する。ホスト内での保管なので、ホスト自体を失う障害には別途外部保管が必要になる。
+
+1. 既存ホストにも初期設定の `deploy/install.sh` を再適用する。QA は `sudo /srv/taskly-learn/deploy/backup.sh`、本番は `sudo systemctl start taskly-learn-backup.service` で1回実行する。出力と `sudo journalctl -u taskly-learn-backup.service` で保存結果を確認する。
+2. `/srv/taskly-learn/backups/scheduled/<UTC日時>-<SHA>.sql.gz` は管理者のみ読める。QA で `gzip -t` による検査後、空の隔離した MariaDB 11.8 に `gzip -dc` の出力を読み込ませる。教材と学習記録の件数、Atlas 履歴をダンプ元と照合し、検証用 DB を片付ける。ダンプには認証関連のデータが含まれるため、共有やログへの出力は避ける。
+3. 本番で `sudo systemctl enable --now taskly-learn-backup.timer` を実行し、`systemctl list-timers taskly-learn-backup.timer` で次回の予定を確認する。復旧作業時は配備と定期バックアップの両タイマーを停止し、各サービスの終了を確認する。作業後に両方を再開する。
+
+定期処理は配備ロックを最長6分待ち、`needs-recovery` がある場合は停止する。成功したダンプを完全に展開して検査後、定期分だけを世代管理する。配備前のダンプや Atlas ログは対象外とする。失敗時はサービスのログ、ディスク空き容量と DB の状態を調べ、復旧後に手順1の単発実行で補う。手動で取得した定期分も1回に数える。
 
 ## QA の検証
 
