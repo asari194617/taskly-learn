@@ -117,6 +117,12 @@ verify() {
     curl -fsS --max-time 8 -H @- -H 'CF-Connecting-IP: 127.0.0.1' \
       "http://127.0.0.1:$port/$path" | jq -e "$predicate" >/dev/null
 }
+drain_and_stop() {
+  # Reloaded workers may still have requests using the previous route.
+  # Keep their upstream running through the gateway's worker shutdown timeout.
+  sleep 41
+  compose stop "$1"
+}
 if ! compose up -d --no-deps --wait --wait-timeout 95 "$candidate" || ! verify "$port"; then
   echo 'Candidate failed readiness. Inspect the schema before resuming.' >&2
   compose stop "$candidate"
@@ -127,13 +133,14 @@ if [[ -n "$previous" ]]; then
   if ! reload_gateway || ! wait_for_gateway "$sha" || ! verify 3073; then
     echo 'Restoring the previous route. Inspect the schema before resuming.' >&2
     write_slot "$active"
-    reload_gateway && wait_for_gateway "$previous"
+    if reload_gateway && wait_for_gateway "$previous"; then
+      drain_and_stop "$candidate"
+    else
+      echo 'Could not confirm the previous route. Keeping both API slots running.' >&2
+    fi
     exit 1
   fi
-  # The reload stops accepting on old workers and lets their requests finish.
-  # Keep their upstream running through the gateway's worker shutdown timeout.
-  sleep 41
-  compose stop "$active"
+  drain_and_stop "$active"
 else
   compose up -d --no-deps --no-recreate gateway
   wait_for_gateway "$sha"
