@@ -229,9 +229,14 @@ describe("writing", () => {
         method: "POST",
         credentials: "include",
         headers: expect.objectContaining({ "X-Learn-Account": account.id }),
-        body: JSON.stringify({ questionId: first.id, answer: graded.model }),
+        body: expect.any(String),
       }),
     );
+    expect(JSON.parse(String(api.mock.calls[1][1]?.body))).toEqual({
+      questionId: first.id,
+      answer: graded.model,
+      attemptId: expect.stringMatching(/^[a-f0-9-]{36}$/),
+    });
     expect(await screen.findByRole("heading", { name: "正解！" })).toHaveFocus();
     expect(screen.getByText("模範解答")).toBeVisible();
     expect(screen.queryByText(graded.alternatives[0])).not.toBeInTheDocument();
@@ -266,6 +271,7 @@ describe("writing", () => {
 
     api.mockResolvedValueOnce(Response.json({ ...graded, method: "alternative" }));
     await user.click(button("もう一度送信"));
+    expect(api.mock.calls[2][1]?.body).toBe(api.mock.calls[1][1]?.body);
     expect(await screen.findByRole("heading", { name: "正解！" })).toBeVisible();
     await user.click(button("演習を閉じる"));
     await user.click(link("学習記録"));
@@ -281,7 +287,11 @@ describe("writing", () => {
     expect(screen.getByText("500 / 500 文字")).toBeVisible();
     api.mockResolvedValueOnce(Response.json(graded));
     await user.click(button("答え合わせ"));
-    expect(api.mock.calls[1][1]?.body).toBe(JSON.stringify({ questionId: first.id, answer }));
+    expect(JSON.parse(String(api.mock.calls[1][1]?.body))).toEqual({
+      questionId: first.id,
+      answer,
+      attemptId: expect.stringMatching(/^[a-f0-9-]{36}$/),
+    });
   });
 
   it("limits the inserted text and preserves the suffix and caret when replacing a selection", async () => {
@@ -311,6 +321,32 @@ describe("writing", () => {
     fireEvent.compositionEnd(field);
     expect(field).toHaveValue(`${prefix}𠮷`);
     expect(button("答え合わせ")).toBeEnabled();
+  });
+
+  it("uses a new attempt for an edited draft and for an independent repetition", async () => {
+    const { user } = await start();
+    await user.click(input());
+    await user.paste("Draft");
+    api.mockRejectedValueOnce(new TypeError("response lost"));
+    await user.click(button("答え合わせ"));
+    expect(await screen.findByRole("alert")).toHaveTextContent("通信できません");
+    await user.clear(input());
+    await user.paste("New draft");
+    const wrong = { ...graded, correct: false, method: "reject", history: missed };
+    api.mockResolvedValueOnce(Response.json(wrong));
+    await user.click(button("もう一度送信"));
+    expect(await screen.findByRole("heading", { name: "不正解" })).toBeVisible();
+    await user.click(button("結果を見る"));
+    await user.click(button(/間違えた問題/));
+    await user.click(input());
+    await user.paste("New draft");
+    api.mockResolvedValueOnce(Response.json(wrong));
+    await user.click(button("答え合わせ"));
+    const attempts = api.mock.calls
+      .slice(1)
+      .map(([, options]) => JSON.parse(String(options?.body)));
+    expect(attempts.map((a) => a.answer)).toEqual(["Draft", "New draft", "New draft"]);
+    expect(new Set(attempts.map((a) => a.attemptId)).size).toBe(3);
   });
 
   it("prevents double submission and discards a response that arrives after closing", async () => {

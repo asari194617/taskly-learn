@@ -110,6 +110,7 @@ function PracticeRun({ children, query }: { children: ReactNode; query: string }
   const [result, setResult] = useState<WritingResult>();
   const [error, setError] = useState("");
   const request = useRef<AbortController | undefined>(undefined);
+  const pending = useRef<{ answer: string; id: string } | undefined>(undefined);
   const question = questions[index];
 
   useEffect(() => {
@@ -137,13 +138,20 @@ function PracticeRun({ children, query }: { children: ReactNode; query: string }
     setBusy(true);
     setError("");
     try {
+      // Keep the same ID only for an unchanged retry in this exercise.
+      // Never persist the draft or its identifier to browser storage.
+      if (pending.current?.answer !== answer) {
+        pending.current = { answer, id: crypto.randomUUID() };
+      }
       const { history, ...value } = await check(
         data.account.id,
         question.id,
         answer,
         controller.signal,
+        pending.current.id,
       );
       if (controller.signal.aborted) return;
+      pending.current = undefined;
       setResult(value);
       updateHistory(question.id, history);
     } catch (error) {

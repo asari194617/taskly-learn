@@ -31,7 +31,7 @@ function failure(status: number, grading: boolean) {
 
 async function request(
   signal: AbortSignal,
-  submission?: { accountId: string; questionId: string; answer: string },
+  submission?: { accountId: string; questionId: string; answer: string; attemptId?: string },
 ) {
   const controller = new AbortController();
   const cancel = () => controller.abort();
@@ -53,7 +53,11 @@ async function request(
       ...(submission && {
         method: "POST",
         headers: { "Content-Type": "application/json", "X-Learn-Account": submission.accountId },
-        body: JSON.stringify({ questionId: submission.questionId, answer: submission.answer }),
+        body: JSON.stringify({
+          questionId: submission.questionId,
+          answer: submission.answer,
+          attemptId: submission.attemptId,
+        }),
       }),
     });
     if (response.ok) data = await response.json();
@@ -208,6 +212,7 @@ export async function check(
   questionId: string,
   answer: string,
   signal: AbortSignal,
+  attemptId?: string,
 ): Promise<WritingResult & { history: History }> {
   if (!validAccountId(accountId)) throw new Error(invalidData);
   if (!validId(questionId)) throw new Error(failure(404, true));
@@ -217,14 +222,18 @@ export async function check(
     method,
     model,
     history: entry,
+    replayed,
   } = await request(signal, {
     accountId,
     questionId,
     answer,
+    attemptId,
   });
   if (typeof correct !== "boolean" || !validMethod(method, correct) || !text(model))
     throw new Error(invalidData);
   const history = readHistory(entry);
-  if (!history || history.last !== correct) throw new Error(invalidData);
+  // A retry can replay an earlier grade after a different device has answered.
+  if (replayed !== undefined && !(replayed === true && attemptId)) throw new Error(invalidData);
+  if (!history || (!replayed && history.last !== correct)) throw new Error(invalidData);
   return { correct, method, model, history };
 }

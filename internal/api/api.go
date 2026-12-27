@@ -21,7 +21,8 @@ type Repository interface {
 	Solution(context.Context, string) (store.Solution, error)
 	Ping(context.Context) error
 	Progress(ctx context.Context, sub string) (store.Progress, error)
-	Record(ctx context.Context, sub, questionID string, correct bool, day int) (store.History, error)
+	Replay(ctx context.Context, sub, questionID, id string) (store.Receipt, error)
+	Record(ctx context.Context, sub, questionID string, attempt store.Attempt, day int) (store.Receipt, error)
 }
 
 type Authenticator interface {
@@ -57,6 +58,7 @@ type result struct {
 	Alternatives []string      `json:"alternatives"`
 	Explanation  string        `json:"explanation"`
 	History      store.History `json:"history"`
+	Replayed     bool          `json:"replayed,omitempty"`
 }
 
 type account struct {
@@ -92,13 +94,14 @@ func (h *handler) reportFailure(r *http.Request, code string) {
 }
 
 func (h *handler) check(w http.ResponseWriter, r *http.Request, sub string) bool {
-	id, answer, valid := readAnswer(w, r)
+	input, valid := readAnswer(w, r)
 	if !valid {
 		return failure(w, http.StatusBadRequest, "invalid_input")
 	}
+	id, answer := input.questionID, input.answer
 	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
+	defer cancel()
 	solution, err := h.repo.Solution(ctx, id)
-	cancel()
 	if errors.Is(err, sql.ErrNoRows) {
 		return failure(w, http.StatusNotFound, "not_found")
 	}
@@ -108,6 +111,17 @@ func (h *handler) check(w http.ResponseWriter, r *http.Request, sub string) bool
 	}
 	if len(solution.Options) > 0 && !slices.Contains(solution.Options, answer) {
 		return failure(w, http.StatusBadRequest, "invalid_option")
+	}
+
+	if input.attemptID != "" {
+		receipt, err := h.repo.Replay(ctx, sub, id, input.attemptID)
+		if err == nil {
+			return respondGrade(w, solution, receipt)
+		}
+		if !errors.Is(err, sql.ErrNoRows) {
+			h.reportFailure(r, "progress_failed")
+			return failure(w, http.StatusServiceUnavailable, "progress_unavailable")
+		}
 	}
 
 	start := time.Now()
@@ -141,20 +155,29 @@ func (h *handler) check(w http.ResponseWriter, r *http.Request, sub string) bool
 		h.reportFailure(r, "grading_unavailable")
 		return failure(w, http.StatusServiceUnavailable, "grading_unavailable")
 	}
-	h.admin.count(method)
-	h.metrics.Record("grading."+method, time.Since(start))
+	duration := time.Since(start)
 	saveCtx, done := context.WithTimeout(r.Context(), 3*time.Second)
-	history, err := h.repo.Record(saveCtx, sub, id, correct, jstDay(time.Now()))
+	attempt := store.Attempt{ID: input.attemptID, Correct: correct, Method: method}
+	receipt, err := h.repo.Record(saveCtx, sub, id, attempt, jstDay(time.Now()))
 	done()
 	if err != nil {
 		h.reportFailure(r, "record_failed")
 		return failure(w, http.StatusServiceUnavailable, "progress_unavailable")
 	}
+	if !receipt.Replayed {
+		h.admin.count(method)
+		h.metrics.Record("grading."+method, duration)
+	}
+	return respondGrade(w, solution, receipt)
+}
+
+func respondGrade(w http.ResponseWriter, solution store.Solution, receipt store.Receipt) bool {
 	if solution.Alternatives == nil {
 		solution.Alternatives = []string{}
 	}
 	return respond(w, http.StatusOK, result{
-		Correct: correct, Method: method, Model: solution.Model, Alternatives: solution.Alternatives, Explanation: solution.Explanation, History: history,
+		Correct: receipt.Correct, Method: receipt.Method, Model: solution.Model, Alternatives: solution.Alternatives,
+		Explanation: solution.Explanation, History: receipt.History, Replayed: receipt.Replayed,
 	})
 }
 

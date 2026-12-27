@@ -594,6 +594,32 @@ test("a transient catalog outage can be retried without refreshing", async ({ pa
   await expect(button(page, /Unit 1 基本構文/)).toBeVisible();
 });
 
+test("retrying after a lost grading response counts one attempt", async ({ page }) => {
+  await start(page);
+  await field(page).fill(model);
+  await page.route(
+    "**/api/check",
+    async (route) => {
+      // Let the real Go API commit. Only its response is lost.
+      const response = await route.fetch();
+      expect(response.status()).toBe(200);
+      await route.abort();
+    },
+    { times: 1 },
+  );
+  await button(page, "答え合わせ").click();
+  await expect(page.getByRole("main").getByRole("alert")).toContainText("通信できませんでした");
+  await capture(page, "retry-after-response-loss");
+  const retry = page.waitForResponse("**/api/check");
+  await button(page, "もう一度送信").click();
+  expect(await (await retry).json()).toMatchObject({ replayed: true, correct: true });
+  await expect(page.getByRole("heading", { name: "正解！" })).toBeVisible();
+  const catalog = await (await page.request.get("/api/catalog")).json();
+  const saved = catalog.progress["se-1-1"];
+  expect(saved.correct).toBe(1);
+  expect(Object.values(saved.daily)).toEqual([1]);
+});
+
 test("rate limiting preserves the answer and an invalid response cannot award credit", async ({
   page,
 }) => {

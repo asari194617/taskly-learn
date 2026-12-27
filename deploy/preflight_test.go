@@ -35,7 +35,7 @@ func TestAdminSubjectPreflightMatchesAPI(t *testing.T) {
 		} {
 			t.Run(env+"/"+value, func(t *testing.T) {
 				t.Setenv("LEARN_ADMIN_SUB", value)
-				_, err := identity.New(nil)
+				_, err := identity.New(nil, nil)
 				checkAdminSub(t, input+"LEARN_ADMIN_SUB="+value+"\n", err == nil)
 			})
 		}

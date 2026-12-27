@@ -194,6 +194,20 @@ describe("check", () => {
     );
   });
 
+  it("keeps the latest history when an earlier attempt is replayed", async () => {
+    const attemptId = crypto.randomUUID();
+    const latest = { last: false, correct: 1, daily: { 1: 2 } };
+    const replay = { ...solution, history: latest, replayed: true };
+    fetchMock.mockImplementation(async () => Response.json(replay));
+    await expect(
+      check(account.id, question.id, solution.model, signal, attemptId),
+    ).resolves.toEqual({
+      ...solution,
+      history: latest,
+    });
+    await expect(submit()).rejects.toThrow(invalid);
+  });
+
   it("allows a 64-character ID and 500 Unicode characters and ignores legacy feedback", async () => {
     fetchMock.mockResolvedValue(
       Response.json({

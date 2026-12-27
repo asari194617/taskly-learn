@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/DATA-DOG/go-sqlmock"
+	"github.com/go-sql-driver/mysql"
 )
 
 func progressRows() *sqlmock.Rows {
@@ -45,17 +46,17 @@ func TestProgressRejectsInvalidKeys(t *testing.T) {
 		if _, err := s.Progress(t.Context(), sub); err == nil {
 			t.Errorf("read accepted %q", sub)
 		}
-		if _, err := s.Record(t.Context(), sub, "q", true, 0); err == nil {
+		if _, err := s.Record(t.Context(), sub, "q", Attempt{Correct: true}, 0); err == nil {
 			t.Errorf("write accepted %q", sub)
 		}
 	}
 	for _, id := range []string{"", "q ", "q\n", "q?", strings.Repeat("a", 65)} {
-		if _, err := s.Record(t.Context(), "1", id, true, 0); err == nil {
+		if _, err := s.Record(t.Context(), "1", id, Attempt{Correct: true}, 0); err == nil {
 			t.Errorf("accepted question %q", id)
 		}
 	}
 	for _, day := range []int{-1, 100000000} {
-		if _, err := s.Record(t.Context(), "1", "q", true, day); err == nil {
+		if _, err := s.Record(t.Context(), "1", "q", Attempt{Correct: true}, day); err == nil {
 			t.Errorf("accepted day %d", day)
 		}
 	}
@@ -84,8 +85,8 @@ func TestRecord(t *testing.T) {
 		mock.ExpectQuery(progressSQL+" AND p.question_id = ?").WithArgs("1", id).
 			WillReturnRows(progressRows().AddRow(id, false, 0, day, 1)).RowsWillBeClosed()
 		mock.ExpectCommit()
-		got, err := s.Record(t.Context(), "1", id, false, day)
-		if err != nil || !reflect.DeepEqual(got, History{Daily: map[int]int{day: 1}}) {
+		got, err := s.Record(t.Context(), "1", id, Attempt{Correct: false}, day)
+		if err != nil || !reflect.DeepEqual(got.History, History{Daily: map[int]int{day: 1}}) {
 			t.Fatalf("wrong history returned: %+v, %v", got, err)
 		}
 	}
@@ -128,9 +129,54 @@ func TestRecordFailure(t *testing.T) {
 			if stage != "begin" && stage != "commit" {
 				mock.ExpectRollback()
 			}
-			if got, err := s.Record(t.Context(), "1", "q", true, 1); !errors.Is(err, wantErr) || !reflect.DeepEqual(got, History{}) {
+			if got, err := s.Record(t.Context(), "1", "q", Attempt{Correct: true}, 1); !errors.Is(err, wantErr) || !reflect.DeepEqual(got, Receipt{}) {
 				t.Fatalf("expected no history and %v, got %+v, %v", wantErr, got, err)
 			}
 		})
+	}
+}
+
+func TestAttemptReceipt(t *testing.T) {
+	s, m := mockStore(t)
+	a := Attempt{ID: "99fa97c0-526a-492c-ab9f-beed7e377620", Correct: true, Method: "exact"}
+	if _, err := s.Replay(t.Context(), "1", "q", "invalid"); err == nil {
+		t.Fatal("invalid attempt id")
+	}
+	if _, err := s.Record(t.Context(), "1", "q", Attempt{ID: "not-a-uuid"}, 0); err == nil {
+		t.Fatal("invalid attempt id")
+	}
+	get := func() *sqlmock.ExpectedQuery {
+		return m.ExpectQuery(attemptSQL).WithArgs("1", "q", a.ID)
+	}
+	get().WillReturnError(sql.ErrNoRows)
+	if _, err := s.Replay(t.Context(), "1", "q", a.ID); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatal(err)
+	}
+	insert := func() *sqlmock.ExpectedExec {
+		m.ExpectBegin()
+		m.ExpectExec(recordSQL).WithArgs("1", "q", true, true).WillReturnResult(sqlmock.NewResult(0, 1))
+		return m.ExpectExec(insertAttemptSQL).WithArgs("1", "q", a.ID, true, "exact")
+	}
+	insert().WillReturnError(io.ErrUnexpectedEOF)
+	m.ExpectRollback()
+	if _, err := s.Record(t.Context(), "1", "q", a, 1); !errors.Is(err, io.ErrUnexpectedEOF) {
+		t.Fatal(err)
+	}
+	insert().WillReturnResult(sqlmock.NewResult(0, 1))
+	m.ExpectExec(dailySQL).WithArgs("1", "q", 1).WillReturnResult(sqlmock.NewResult(0, 1))
+	m.ExpectQuery(progressSQL+" AND p.question_id = ?").WithArgs("1", "q").WillReturnRows(progressRows().AddRow("q", true, 1, 1, 1))
+	m.ExpectCommit()
+	m.ExpectExec(pruneAttemptsSQL).WillReturnError(io.ErrUnexpectedEOF)
+	receipt, err := s.Record(t.Context(), "1", "q", a, 1)
+	if err != nil || receipt.Replayed || receipt.History.Correct != 1 {
+		t.Fatal(receipt, err)
+	}
+	insert().WillReturnError(&mysql.MySQLError{Number: 1062})
+	m.ExpectRollback()
+	get().WillReturnRows(sqlmock.NewRows([]string{"correct", "method"}).AddRow(true, "exact"))
+	m.ExpectQuery(progressSQL+" AND p.question_id = ?").WithArgs("1", "q").WillReturnRows(progressRows().AddRow("q", false, 1, 1, 2))
+	receipt, err = s.Record(t.Context(), "1", "q", a, 1)
+	if err != nil || !receipt.Replayed || receipt.Attempt != a || receipt.History.Last || receipt.History.Daily[1] != 2 {
+		t.Fatal(receipt, err)
 	}
 }

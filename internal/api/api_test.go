@@ -27,6 +27,7 @@ type memoryRepo struct {
 	records                int
 	lastSub                string
 	recordedDay            int
+	receipt                *store.Receipt
 }
 
 func (m *memoryRepo) Catalog(context.Context) (store.Catalog, error) {
@@ -51,11 +52,27 @@ func (m *memoryRepo) Progress(_ context.Context, sub string) (store.Progress, er
 	m.lastSub = sub
 	return nil, m.progressErr
 }
-func (m *memoryRepo) Record(_ context.Context, sub, questionID string, correct bool, day int) (store.History, error) {
+func (m *memoryRepo) Replay(_ context.Context, sub, questionID, id string) (store.Receipt, error) {
+	if m.progressErr != nil {
+		return store.Receipt{}, m.progressErr
+	}
+	if m.receipt != nil && m.receipt.ID == id && sub == m.lastSub {
+		receipt := *m.receipt
+		receipt.Replayed = true
+		return receipt, nil
+	}
+	return store.Receipt{}, sql.ErrNoRows
+}
+
+func (m *memoryRepo) Record(_ context.Context, sub, questionID string, attempt store.Attempt, day int) (store.Receipt, error) {
 	m.lastSub = sub
 	m.recordedDay = day
 	m.records++
-	return store.History{Last: correct, Daily: map[int]int{day: m.records}}, m.recordErr
+	if m.recordErr != nil {
+		return store.Receipt{}, m.recordErr
+	}
+	m.receipt = &store.Receipt{Attempt: attempt, History: store.History{Last: attempt.Correct, Daily: map[int]int{day: m.records}}}
+	return *m.receipt, nil
 }
 
 type recorder struct {
@@ -296,5 +313,38 @@ func TestRejectAmbiguousContentType(t *testing.T) {
 	r.Header.Add("Content-Type", "text/plain")
 	if w := serve(New(nil, nil, &recorder{}, testOrigin, learner), r); w.Code != 400 {
 		t.Fatal(w.Code)
+	}
+}
+
+func TestReplaySkipsGradingAndAccounting(t *testing.T) {
+	const body = `{"questionId":"se-1-1","answer":"Iron is hard.","attemptId":"99fa97c0-526a-492c-ab9f-beed7e377620"}`
+	repo := &memoryRepo{}
+	gradingService := &fakeGrader{method: "ai"}
+	m := &recorder{}
+	h := New(repo, gradingService, m, testOrigin, learner)
+	// Neither a failed lookup nor a pending grade consumes an attempt.
+	repo.progressErr = errors.New("read failure")
+	if w := serve(h, request("POST", "/api/check", body)); w.Code != 503 || gradingService.answer != "" {
+		t.Fatal(w.Code, w.Body)
+	}
+	repo.progressErr = nil
+	gradingService.err = grading.ErrPending
+	if w := serve(h, request("POST", "/api/check", body)); w.Code != 503 || repo.records != 0 {
+		t.Fatal(w.Code, w.Body)
+	}
+	gradingService.err = nil
+	if w := serve(h, request("POST", "/api/check", body)); w.Code != 200 || repo.records != 1 {
+		t.Fatal(w.Code, w.Body)
+	}
+	// Discard the successful response. The provider is down when we retry.
+	gradingService.err = grading.ErrPending
+	gradingService.answer = ""
+	w := serve(h, request("POST", "/api/check", body))
+	var got result
+	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil || w.Code != 200 || !got.Correct || !got.Replayed || got.Method != "ai" || repo.records != 1 || gradingService.answer != "" {
+		t.Fatal(w.Code, w.Body)
+	}
+	if strings.Count(strings.Join(m.events, ","), "grading.ai") != 1 {
+		t.Fatal(m.events)
 	}
 }

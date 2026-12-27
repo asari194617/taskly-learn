@@ -24,6 +24,10 @@ Linux amd64、systemd、Docker Compose v2.30 以降、curl 7.84 以降、git、j
 
 タイマーを停止し、実行中の配備が終わってから `deploy/install.sh` を実行する。既存 API を稼働させたままゲートウェイを起動し、両方が同じリビジョンを返すことを確認してから公開用 Nginx の設定を設置する。本番では `nginx -t`、`systemctl reload nginx`、公開の `/learn/healthz` の順に確認してタイマーを再開する。QA ではホスト内のゲートウェイに直接接続する。
 
+## 採点の再送に対応するホスト更新
+
+`202612280900_question_attempts.sql` を含む版を初めて配備する前に、タイマーを停止し、配備が完了した状態で初期設定の手順1を再実行して `apply.sh` を更新する。新しい表への権限はマイグレーション適用後に付与される。更新前の API は既存の表を引き続き使用できる。
+
 ## 定常運用
 
 セッション対応版の配備では DB 操作の前に `private/api.env` の管理者 ID を検査する。本番の `LEARN_ADMIN_SUB` は 1 以上 18446744073709551615 以下の十進整数で、符号や先頭のゼロを付けずに 1 回だけ指定する。QA は省略または空欄も可。検査で停止した場合は設定を直し、次回の配備で再試行する。ホストの更新時は `deploy/admin-sub.awk` を含めて初期設定の手順 1 を再実行する。
@@ -35,6 +39,7 @@ Linux amd64、systemd、Docker Compose v2.30 以降、curl 7.84 以降、git、j
 | テーブル | 権限 |
 | --- | --- |
 | `learn.question_progress`、`learn.question_daily` | INSERT、UPDATE |
+| `learn.question_attempts`（対応するマイグレーションがある場合） | INSERT、DELETE |
 | `learn.learn_sessions` | INSERT、UPDATE、DELETE |
 
 空いている側の API を起動し、リビジョンと、ホスト内から中継トークンと送信元 IP を付けて呼ぶ `/internal/ready` の応答 `{"status":"ok"}` を確認する。ゲートウェイを graceful reload してから、同じ検査をゲートウェイ経由で繰り返す。切り替え後は旧ワーカーの処理が終わるまで41秒待って旧 API を停止し、`current` を更新する。切り替え検査に失敗した場合は旧 API に経路を戻す。公開経路 `/learn/internal/ready` は常に 404 とする。旧版への復旧時など、セッション用マイグレーションを含まないリリースに限り旧版の教材 API で検証する。旧 API が移行中も稼働できるよう、列の削除などは対応コードの配備と分ける。秘密情報を含む `private/`、DB ダンプと Atlas ログを含む `backups/` は管理者のみ参照できる。定期的にディスク使用量と復旧に必要な世代を確認する。

@@ -102,6 +102,12 @@ GRANT INSERT, UPDATE ON learn.question_daily TO 'learn_api'@'%';
 GRANT INSERT, UPDATE, DELETE ON learn.learn_sessions TO 'learn_api'@'%';
 SQL
 fi
+# Older releases must remain deployable before the receipts table exists.
+if [[ -f "releases/$sha/migrations/202612280900_question_attempts.sql" ]]; then
+  compose exec -T db sh -ec 'MYSQL_PWD="$MARIADB_ROOT_PASSWORD" mariadb -uroot' <<'SQL'
+GRANT INSERT, DELETE ON learn.question_attempts TO 'learn_api'@'%';
+SQL
+fi
 verify() {
   local port=$1 observed
   observed=$(health_revision "$port") || return 1

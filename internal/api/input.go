@@ -10,6 +10,8 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/asari194617/taskly-learn/internal/store"
 )
 
 // Allows a 500-character answer even when every character is JSON escaped.
@@ -17,54 +19,61 @@ const maxBodyBytes = 8192
 
 var questionID = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
 
-func readAnswer(w http.ResponseWriter, r *http.Request) (string, string, bool) {
+type submission struct {
+	questionID, answer, attemptID string
+}
+
+func readAnswer(w http.ResponseWriter, r *http.Request) (submission, bool) {
 	media, params, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
 	charset := params["charset"]
 	if len(r.Header.Values("Content-Type")) != 1 || err != nil || media != "application/json" || (charset != "" && !strings.EqualFold(charset, "utf-8")) {
-		return "", "", false
+		return submission{}, false
 	}
 	data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxBodyBytes))
 	if err != nil || !utf8.Valid(data) {
-		return "", "", false
+		return submission{}, false
 	}
 
 	// Decode keys explicitly: decoding into a struct would silently accept
 	// duplicate fields and case-insensitive matches for the wire names.
 	dec := json.NewDecoder(bytes.NewReader(data))
 	if token, err := dec.Token(); err != nil || token != json.Delim('{') {
-		return "", "", false
+		return submission{}, false
 	}
-	fields := make(map[string]string, 2)
+	fields := make(map[string]string, 3)
 	for dec.More() {
 		key, err := dec.Token()
 		name, ok := key.(string)
-		if err != nil || !ok || (name != "questionId" && name != "answer") {
-			return "", "", false
+		if err != nil || !ok || (name != "questionId" && name != "answer" && name != "attemptId") {
+			return submission{}, false
 		}
 		if _, exists := fields[name]; exists {
-			return "", "", false
+			return submission{}, false
 		}
 		value, err := dec.Token()
 		s, ok := value.(string)
 		if err != nil || !ok {
-			return "", "", false
+			return submission{}, false
 		}
 		fields[name] = s
 	}
 	if token, err := dec.Token(); err != nil || token != json.Delim('}') {
-		return "", "", false
+		return submission{}, false
 	}
 	if _, err := dec.Token(); err != io.EOF {
-		return "", "", false
+		return submission{}, false
 	}
 	id, answer := fields["questionId"], fields["answer"]
 	if !questionID.MatchString(id) || strings.TrimSpace(answer) == "" || utf8.RuneCountInString(answer) > 500 {
-		return "", "", false
+		return submission{}, false
 	}
 	for _, ch := range answer {
 		if ch == utf8.RuneError || (unicode.IsControl(ch) && ch != '\n' && ch != '\r' && ch != '\t') {
-			return "", "", false
+			return submission{}, false
 		}
 	}
-	return id, strings.TrimSpace(answer), true
+	if attemptID, supplied := fields["attemptId"]; supplied && !store.ValidAttemptID(attemptID) {
+		return submission{}, false
+	}
+	return submission{id, strings.TrimSpace(answer), fields["attemptId"]}, true
 }
