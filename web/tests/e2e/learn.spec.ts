@@ -161,6 +161,7 @@ test("keyboard users can reveal hints, submit normalized English and retain prog
   await expect(answer).toHaveValue("");
   await expect(page.getByText("このポンプは故障しているようだ。")).toBeVisible();
   await button(page, "演習を閉じる").click();
+  await expect(page).toHaveURL("/");
   // A learner with account history skips automatic display even on a fresh browser.
   await page.evaluate((id) => localStorage.removeItem(`taskly.learn.guide.seen.${id}`), subject);
   await page.reload();
