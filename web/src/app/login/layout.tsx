@@ -4,7 +4,7 @@ import { siteOrigin } from "../../lib/origins";
 
 const siteName = "Taskly Learn";
 const description =
-  "科学技術英語の英作文を7単元で練習できます。ヒントと模範解答で学び、間違えた問題を復習できます。";
+  "科学技術英語の構文・文法、英作文、読解・和訳を練習できます。ヒントと模範解答で学び、間違えた問題を復習できます。";
 const image = {
   url: "/social-preview.png",
   width: 1200,
@@ -14,7 +14,7 @@ const image = {
 
 export const metadata: Metadata = {
   metadataBase: new URL(siteOrigin),
-  title: `${siteName} | 科学技術英語の英作文`,
+  title: `${siteName} | 科学技術英語の練習`,
   description,
   alternates: { canonical: "/login" },
   openGraph: {

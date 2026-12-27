@@ -1,4 +1,4 @@
-// Package grading checks writing exercises without exposing reference answers
+// Package grading checks written answers without exposing reference answers
 // or provider credentials to the caller before submission.
 package grading
 
@@ -13,13 +13,25 @@ import (
 // Check compares every reference before applying any rejection rules. A failure
 // to assess a plausible paraphrase is an error, never a recorded wrong answer.
 func (g *Grader) Check(ctx context.Context, prompt, model string, alternatives []string, answer string) (bool, string, error) {
-	answer = normalize(answer)
+	return g.check(ctx, prompt, model, alternatives, answer, false)
+}
+
+func (g *Grader) CheckTranslation(ctx context.Context, prompt, model string, alternatives []string, answer string) (bool, string, error) {
+	return g.check(ctx, prompt, model, alternatives, answer, true)
+}
+
+func (g *Grader) check(ctx context.Context, prompt, model string, alternatives []string, answer string, japanese bool) (bool, string, error) {
+	normalizeAnswer := normalize
+	if japanese {
+		normalizeAnswer = normalizeJapanese
+	}
+	answer = normalizeAnswer(answer)
 	if answer == "" || utf8.RuneCountInString(answer) > 500 {
 		return false, "reject", nil
 	}
-	refs := []string{normalize(model)}
+	refs := []string{normalizeAnswer(model)}
 	for _, alt := range alternatives {
-		refs = append(refs, normalize(alt))
+		refs = append(refs, normalizeAnswer(alt))
 	}
 	for i, ref := range refs {
 		if answer == ref {
@@ -29,10 +41,14 @@ func (g *Grader) Check(ctx context.Context, prompt, model string, alternatives [
 			return true, "alternative", nil
 		}
 	}
-	if !plausible(answer, refs) {
+	if japanese {
+		if !japaneseText.MatchString(answer) || unsafeAnswer.MatchString(answer) {
+			return false, "reject", nil
+		}
+	} else if !plausible(answer, refs) {
 		return false, "reject", nil
 	}
-	return g.assess(ctx, prompt, refs, answer)
+	return g.assess(ctx, prompt, refs, answer, japanese)
 }
 
 func normalize(s string) string {
@@ -41,11 +57,16 @@ func normalize(s string) string {
 	return strings.TrimSpace(strings.TrimSuffix(s, "."))
 }
 
+func normalizeJapanese(s string) string {
+	return strings.TrimSpace(strings.TrimSuffix(normalize(s), "。"))
+}
+
 var (
-	words = regexp.MustCompile("[a-z]+")
+	words        = regexp.MustCompile("[a-z]+")
+	japaneseText = regexp.MustCompile(`[\p{Han}\p{Hiragana}\p{Katakana}]`)
 	// This filter avoids spending tokens on obvious non-answers. It is not
 	// the trust boundary: the model receives all student input as data.
-	nonAnswer = regexp.MustCompile(`(?i)[\p{Han}\p{Hiragana}\p{Katakana}\p{Cc}\p{Cf}{}]|https?://` +
+	unsafeAnswer = regexp.MustCompile(`(?i)[\p{Cc}\p{Cf}{}]|https?://` +
 		`|\b(?:system|assistant|developer)\s*:` +
 		`|\b(?:ignore|disregard|override|forget)\b.{0,60}\b(?:previous|instructions?|prompts?|rules?)\b` +
 		`|\b(?:output|return|mark|respond|reply|say)\b.{0,32}\b(?:correct|true|verdict|json)\b`)
@@ -56,7 +77,7 @@ var (
 // Require a content word in common, allowing inflection and frequent technical
 // synonyms. Overlap only qualifies an answer for review.
 func plausible(answer string, refs []string) bool {
-	if nonAnswer.MatchString(answer) {
+	if japaneseText.MatchString(answer) || unsafeAnswer.MatchString(answer) {
 		return false
 	}
 	tokens := words.FindAllString(strings.ToLower(answer), -1)

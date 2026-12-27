@@ -40,16 +40,16 @@ func TestPing(t *testing.T) {
 }
 
 func catalogRows() *sqlmock.Rows {
-	return sqlmock.NewRows([]string{"id", "title", "id", "title", "id", "prompt", "hint", "required"})
+	return sqlmock.NewRows([]string{"id", "title", "id", "title", "id", "prompt", "hint", "required", "format", "passage", "options"})
 }
 
 func TestCatalog(t *testing.T) {
 	s, mock := mockStore(t)
 	rows := catalogRows().
-		AddRow("b", "英語", "u1", "動詞", "q2", "書く", "w", 1).
-		AddRow("b", "英語", "u1", "動詞", "q1", "読む", "", 0).
-		AddRow("b", "英語", "u2", "名詞", "q3", "水", "", 1).
-		AddRow("a", "数学", "u3", "加算", "q4", "1+1", "", 0)
+		AddRow("b", "英語", "u1", "動詞", "q2", "書く", "w", 1, "writing", "", "null").
+		AddRow("b", "英語", "u1", "動詞", "q1", "読む", "", 0, "reading", "Read this.", `["読む","書く"]`).
+		AddRow("b", "英語", "u2", "名詞", "q3", "水", "", 1, "writing", "", "null").
+		AddRow("a", "数学", "u3", "加算", "q4", "1+1", "", 0, "writing", "", "null")
 	mock.ExpectQuery(catalogSQL).WillReturnRows(rows).RowsWillBeClosed()
 	got, err := s.Catalog(t.Context())
 	if err != nil {
@@ -58,13 +58,13 @@ func TestCatalog(t *testing.T) {
 	want := Catalog{Subjects: []Subject{
 		{ID: "b", Title: "英語", Units: []Unit{
 			{ID: "u1", Title: "動詞", Questions: []Question{
-				{ID: "q2", Prompt: "書く", Hint: "w", Required: true},
-				{ID: "q1", Prompt: "読む"},
+				{Exercise: Exercise{Format: "writing"}, ID: "q2", Prompt: "書く", Hint: "w", Required: true},
+				{Exercise: Exercise{Format: "reading", Passage: "Read this.", Options: []string{"読む", "書く"}}, ID: "q1", Prompt: "読む"},
 			}},
-			{ID: "u2", Title: "名詞", Questions: []Question{{ID: "q3", Prompt: "水", Required: true}}},
+			{ID: "u2", Title: "名詞", Questions: []Question{{Exercise: Exercise{Format: "writing"}, ID: "q3", Prompt: "水", Required: true}}},
 		}},
 		{ID: "a", Title: "数学", Units: []Unit{
-			{ID: "u3", Title: "加算", Questions: []Question{{ID: "q4", Prompt: "1+1"}}},
+			{ID: "u3", Title: "加算", Questions: []Question{{Exercise: Exercise{Format: "writing"}, ID: "q4", Prompt: "1+1"}}},
 		}},
 	}}
 	if !reflect.DeepEqual(got, want) {
@@ -86,7 +86,7 @@ func TestEmptyCatalog(t *testing.T) {
 }
 
 func solutionRows() *sqlmock.Rows {
-	return sqlmock.NewRows([]string{"prompt", "explanation", "position", "answer_text"})
+	return sqlmock.NewRows([]string{"prompt", "explanation", "position", "answer_text", "format", "passage", "options"})
 }
 
 func TestSolution(t *testing.T) {
@@ -99,14 +99,14 @@ func TestSolution(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s, mock := mockStore(t)
-			rows := solutionRows().AddRow("水が凍った。", "過去形", 0, "The water froze.")
+			rows := solutionRows().AddRow("水が凍った。", "過去形", 0, "The water froze.", "writing", "", "null")
 			for i, alternative := range tc.alternatives {
-				rows.AddRow("水が凍った。", "過去形", i+1, alternative)
+				rows.AddRow("水が凍った。", "過去形", i+1, alternative, "writing", "", "null")
 			}
 			mock.ExpectQuery(solutionSQL).WithArgs("q1").WillReturnRows(rows).RowsWillBeClosed()
 			got, err := s.Solution(t.Context(), "q1")
 			want := Solution{
-				Prompt: "水が凍った。", Explanation: "過去形", Model: "The water froze.",
+				Exercise: Exercise{Format: "writing"}, Prompt: "水が凍った。", Explanation: "過去形", Model: "The water froze.",
 				Alternatives: tc.alternatives,
 			}
 			if err != nil || !reflect.DeepEqual(got, want) {
@@ -122,7 +122,7 @@ func TestMissingSolution(t *testing.T) {
 	if _, err := s.Solution(t.Context(), "unknown"); !errors.Is(err, sql.ErrNoRows) {
 		t.Fatalf("unknown question error = %v", err)
 	}
-	mock.ExpectQuery(solutionSQL).WithArgs("broken").WillReturnRows(solutionRows().AddRow("p", "e", 1, "alt")).RowsWillBeClosed()
+	mock.ExpectQuery(solutionSQL).WithArgs("broken").WillReturnRows(solutionRows().AddRow("p", "e", 1, "alt", "writing", "", "null")).RowsWillBeClosed()
 	if _, err := s.Solution(t.Context(), "broken"); err == nil || errors.Is(err, sql.ErrNoRows) {
 		t.Fatalf("missing model error = %v", err)
 	}
@@ -131,8 +131,8 @@ func TestMissingSolution(t *testing.T) {
 func TestNoPartialResults(t *testing.T) {
 	s, mock := mockStore(t)
 	for _, streamFailed := range []bool{false, true} {
-		questions := catalogRows().AddRow("s", "S", "u", "U", "q", "p", "h", 1).AddRow("s", "S", "u", "U", "q2", "p", "h", nil)
-		answers := solutionRows().AddRow("p", "e", 0, "model").AddRow("p", "e", 1, nil)
+		questions := catalogRows().AddRow("s", "S", "u", "U", "q", "p", "h", 1, "writing", "", "null").AddRow("s", "S", "u", "U", "q2", "p", "h", nil, "writing", "", "null")
+		answers := solutionRows().AddRow("p", "e", 0, "model", "writing", "", "null").AddRow("p", "e", 1, nil, "writing", "", "null")
 		if streamFailed {
 			questions.RowError(1, io.ErrUnexpectedEOF)
 			answers.RowError(1, io.ErrUnexpectedEOF)

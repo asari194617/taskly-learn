@@ -70,6 +70,43 @@ func TestResponsesRequest(t *testing.T) {
 	}
 }
 
+func TestTranslationGrading(t *testing.T) {
+	const source = "英文を日本語に訳してください。\nThe motor is running."
+	const japanese = "モーターが動いている。"
+	const alternative = "モータが動作している。"
+	const paraphrase = "電動機が運転中だ。"
+	for _, tc := range []struct {
+		answer, method string
+		err            error
+	}{
+		{"  モーターが動いている　", "exact", nil},
+		{alternative, "alternative", nil},
+		{"The engine is running.", "reject", nil},
+		{paraphrase, "", ErrPending},
+	} {
+		ok, method, err := New("").CheckTranslation(t.Context(), source, japanese, []string{alternative}, tc.answer)
+		if method != tc.method || err != tc.err || ok != (method == "exact" || method == "alternative") {
+			t.Errorf("%q: got %v, %q, %v", tc.answer, ok, method, err)
+		}
+	}
+
+	g := testGrader(t, func(w http.ResponseWriter, r *http.Request) {
+		var req struct{ Input string }
+		var input struct {
+			Prompt, Answer string
+			Language       string `json:"answer_language"`
+		}
+		if json.NewDecoder(r.Body).Decode(&req) != nil || json.Unmarshal([]byte(req.Input), &input) != nil ||
+			input.Prompt != source || input.Answer != normalizeJapanese(paraphrase) || input.Language != "Japanese" {
+			t.Error("expected a Japanese translation grading request with the source text")
+		}
+		_, _ = io.WriteString(w, success)
+	})
+	if ok, method, err := g.CheckTranslation(t.Context(), source, japanese, nil, paraphrase); !ok || method != "ai" || err != nil {
+		t.Fatalf("AI translation: got %v, %q, %v", ok, method, err)
+	}
+}
+
 func TestResponsesErrors(t *testing.T) {
 	for _, tc := range []struct {
 		name   string

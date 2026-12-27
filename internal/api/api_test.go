@@ -21,6 +21,7 @@ type memoryRepo struct {
 	dbErr                  error
 	id                     string
 	noAlternatives         bool
+	exercise               store.Exercise
 	emptyCatalog           bool
 	progressErr, recordErr error
 	records                int
@@ -42,7 +43,7 @@ func (m *memoryRepo) Solution(_ context.Context, id string) (store.Solution, err
 	if m.noAlternatives {
 		return store.Solution{Prompt: "鉄は硬い。", Model: "Iron is hard."}, nil
 	}
-	return store.Solution{Prompt: "鉄は硬い。", Model: "Iron is hard.", Alternatives: []string{"Iron is rigid."}, Explanation: "補語を使う"}, m.dbErr
+	return store.Solution{Exercise: m.exercise, Prompt: "鉄は硬い。", Model: "Iron is hard.", Alternatives: []string{"Iron is rigid."}, Explanation: "補語を使う"}, m.dbErr
 }
 func (m *memoryRepo) Ping(context.Context) error { return m.dbErr }
 
@@ -66,14 +67,53 @@ func (m *recorder) Record(name string, _ time.Duration) { m.events = append(m.ev
 func (m *recorder) Error(err error)                     { m.failures = append(m.failures, err.Error()) }
 
 type fakeGrader struct {
-	method string
-	err    error
-	answer string
+	method            string
+	err               error
+	answer            string
+	translationPrompt string
 }
 
 func (g *fakeGrader) Check(_ context.Context, _ string, _ string, _ []string, answer string) (bool, string, error) {
 	g.answer = answer
 	return true, g.method, g.err
+}
+
+func (g *fakeGrader) CheckTranslation(_ context.Context, prompt, _ string, _ []string, answer string) (bool, string, error) {
+	g.answer = answer
+	g.translationPrompt = prompt
+	return true, g.method, g.err
+}
+
+func TestChoiceAndTranslationDispatch(t *testing.T) {
+	repo := &memoryRepo{exercise: store.Exercise{
+		Format: "grammar", Options: []string{"Iron is hard.", "Iron is soft."},
+	}}
+	g := &fakeGrader{method: "ai"}
+	h := New(repo, g, &recorder{}, testOrigin, learner)
+	for _, tc := range []struct {
+		answer string
+		status int
+		method string
+	}{
+		{"Iron is hard.", 200, "exact"},
+		{"Iron is soft.", 200, "reject"},
+		{"Iron is rigid.", 400, ""},
+	} {
+		body := fmt.Sprintf(`{"questionId":"se-1-1","answer":%q}`, tc.answer)
+		w := serve(h, request("POST", "/api/check", body))
+		if w.Code != tc.status || !strings.Contains(w.Body.String(), fmt.Sprintf("%q", tc.method)) && tc.status == 200 {
+			t.Errorf("choice %q: %d %s", tc.answer, w.Code, w.Body)
+		}
+	}
+	if g.answer != "" || repo.records != 2 {
+		t.Fatalf("a choice used the grader or an invalid option recorded progress")
+	}
+	repo.exercise = store.Exercise{Format: "translation", Passage: "Iron is hard."}
+	body := `{"questionId":"se-1-1","answer":"鉄は硬い"}`
+	w := serve(h, request("POST", "/api/check", body))
+	if w.Code != 200 || g.translationPrompt != "鉄は硬い。\nIron is hard." || g.answer != "鉄は硬い" {
+		t.Fatalf("translation did not receive the source text and answer: %d", w.Code)
+	}
 }
 
 func request(method, path, body string) *http.Request {

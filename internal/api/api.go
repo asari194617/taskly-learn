@@ -1,4 +1,4 @@
-// Package api exposes the writing exercises without sending solutions until grading.
+// Package api exposes exercises without sending solutions until grading.
 package api
 
 import (
@@ -8,6 +8,7 @@ import (
 	"errors"
 	"net/http"
 	"os"
+	"slices"
 	"time"
 
 	"github.com/asari194617/taskly-learn/internal/grading"
@@ -30,6 +31,7 @@ type Authenticator interface {
 
 type Grader interface {
 	Check(ctx context.Context, prompt, model string, alternatives []string, answer string) (correct bool, method string, err error)
+	CheckTranslation(ctx context.Context, prompt, model string, alternatives []string, answer string) (correct bool, method string, err error)
 }
 
 type Metrics interface {
@@ -96,11 +98,27 @@ func (h *handler) check(w http.ResponseWriter, r *http.Request, sub string) bool
 		h.metrics.Error(errors.New("lookup_failed"))
 		return failure(w, http.StatusInternalServerError, "internal_error")
 	}
+	if len(solution.Options) > 0 && !slices.Contains(solution.Options, answer) {
+		return failure(w, http.StatusBadRequest, "invalid_option")
+	}
 
 	start := time.Now()
 	gradeCtx, stop := context.WithTimeout(r.Context(), 15*time.Second)
 	defer stop()
-	correct, method, err := h.grader.Check(gradeCtx, solution.Prompt, solution.Model, solution.Alternatives, answer)
+	var correct bool
+	var method string
+	switch {
+	case len(solution.Options) > 0:
+		correct, method = answer == solution.Model, "reject"
+		if correct {
+			method = "exact"
+		}
+	case solution.Format == "translation":
+		correct, method, err = h.grader.CheckTranslation(gradeCtx, solution.Prompt+"\n"+solution.Passage,
+			solution.Model, solution.Alternatives, answer)
+	default:
+		correct, method, err = h.grader.Check(gradeCtx, solution.Prompt, solution.Model, solution.Alternatives, answer)
+	}
 	if errors.Is(err, grading.ErrRateLimited) {
 		h.metrics.Record("grading.rate_limited", time.Since(start))
 		return rateLimited(w)
