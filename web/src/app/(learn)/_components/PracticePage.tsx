@@ -57,7 +57,7 @@ export function PracticePage() {
         passage={question.passage}
         options={question.options}
         vocabulary={question.vocabulary}
-        focusHeading={prepared && index === 0 && !attempt}
+        focusHeading={prepared || index > 0 || attempt > 0}
         busy={busy}
         result={result}
         error={error}

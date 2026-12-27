@@ -496,6 +496,7 @@ describe("learning history", () => {
     await user.click(button("答え合わせ"));
     await user.click(button("次へ"));
     expect(screen.getByText(extra.prompt)).toBeVisible();
+    expect(screen.getByRole("heading", { name: "英語で書いてみよう" })).toHaveFocus();
     expect(input()).toHaveValue("");
     expect(screen.queryByText("ヒント")).not.toBeInTheDocument();
     await user.click(input());
@@ -587,6 +588,7 @@ describe("review", () => {
     expect(screen.getByText("1問中 0問正解")).toBeVisible();
     await user.click(button("間違えた問題を解き直す"));
     expect(screen.getByText(first.prompt)).toBeVisible();
+    expect(screen.getByRole("heading", { name: "英語で書いてみよう" })).toHaveFocus();
     expect(input()).toHaveValue("");
     await user.click(input());
     await user.paste(graded.model);

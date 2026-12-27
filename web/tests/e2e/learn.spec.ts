@@ -441,6 +441,7 @@ test("keyboard users can reveal hints, submit normalized English and retain prog
   await button(page, "次へ").press("Enter");
   await expect(answer).toHaveValue("");
   await expect(page.getByText("このポンプは故障しているようだ。")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "英語で書いてみよう" })).toBeFocused();
   await button(page, "演習を閉じる").click();
   await expect(page).toHaveURL("/");
   // A learner with account history skips automatic display even on a fresh browser.
@@ -500,6 +501,7 @@ test("wrong answers are reviewable on mobile, with length enforcement and no ove
   await button(page, "結果を見る").click();
   await expect(page.getByText("1問中 0問正解")).toBeVisible();
   await button(page, "間違えた問題を解き直す").click();
+  await expect(page.getByRole("heading", { name: "英語で書いてみよう" })).toBeFocused();
   await field(page).fill(model);
   await button(page, "答え合わせ").click();
   await button(page, "結果を見る").click();
