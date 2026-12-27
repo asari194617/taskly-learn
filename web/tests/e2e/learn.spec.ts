@@ -295,10 +295,27 @@ test("the same account syncs progress between browsers despite unavailable local
     await expect(button(page, /Unit 1 基本構文 1 \/ 4問/)).toBeVisible();
     await expect(guide(page)).toHaveCount(0);
 
-    // Trigger the refresh signal explicitly because headless tabs can remain focused.
-    await other.evaluate(() => window.dispatchEvent(new Event("focus")));
-    await expect(button(other, /Unit 1 基本構文 1 \/ 4問/)).toBeVisible();
-    await button(other, "学習記録").click();
+    const refresh = Promise.withResolvers<void>();
+    await other.route(
+      "**/api/catalog",
+      async (route) => {
+        await refresh.promise;
+        await route.continue();
+      },
+      { times: 1 },
+    );
+    try {
+      // Simulate a tab return because headless pages can stay visible in both contexts.
+      await Promise.all([
+        other.waitForRequest("**/api/catalog"),
+        other.evaluate(() => document.dispatchEvent(new Event("visibilitychange"))),
+      ]);
+      await expect(other.getByText("読み込み中…", { exact: true })).toHaveCount(0);
+      await button(other, "学習記録").click();
+      await capture(other, "background-refresh", false);
+    } finally {
+      refresh.resolve();
+    }
     await expect(other.getByText("100%", { exact: true })).toBeVisible();
     const progress = await (await second.request.get("/api/catalog")).json();
     expect(progress.progress).toEqual({ "se-1-1": history });
