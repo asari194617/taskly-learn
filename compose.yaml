@@ -1,0 +1,50 @@
+name: taskly-learn-local
+services:
+  db:
+    image: mariadb:11.8
+    environment:
+      MARIADB_DATABASE: learn
+      MARIADB_USER: learn
+      MARIADB_PASSWORD: learn_dev
+      MARIADB_ROOT_PASSWORD: local_root
+    ports:
+      - "127.0.0.1:${LEARN_DB_PORT:-13306}:3306"
+    volumes:
+      - data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 2s
+      timeout: 5s
+      retries: 60
+  atlas:
+    image: arigaio/atlas:1.4.8-community@sha256:cabe8ac76d58aaba8776e505e3c951adb5238cef8c4f0d91865c5ab5df70d56f
+    depends_on:
+      db:
+        condition: service_healthy
+    volumes:
+      - ./migrations:/migrations:ro
+    command:
+      - migrate
+      - apply
+      - --dir=file:///migrations
+      - --url=maria://learn:learn_dev@db:3306/learn
+      - --tx-mode=none
+  api:
+    build: .
+    ports:
+      - "127.0.0.1:${LEARN_API_PORT:-8080}:8080"
+    environment:
+      DATABASE_DSN: learn:learn_dev@tcp(db:3306)/learn?parseTime=true&charset=utf8mb4
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_MAX_CHARS: ${GEMINI_MAX_CHARS:-80}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+    depends_on:
+      atlas:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/healthz"]
+      interval: 3s
+      timeout: 4s
+      retries: 15
+volumes:
+  data:

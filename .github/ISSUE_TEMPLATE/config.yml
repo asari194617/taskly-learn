@@ -1,0 +1,4 @@
+contact_links:
+  - name: 脆弱性の非公開報告
+    url: https://github.com/asari194617/taskly-learn/security/advisories/new
+    about: 脆弱性や認証情報の漏えいはこちらで報告してください。

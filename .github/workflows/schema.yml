@@ -1,0 +1,89 @@
+name: Atlas
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: schema-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      artifact: ${{ steps.save.outputs.artifact-url }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          path: base
+          ref: ${{ github.event.pull_request.base.sha }}
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          path: merged
+          persist-credentials: false
+      - name: Validate, plan and apply against an isolated MariaDB
+        run: bash merged/scripts/schema-plan.sh base/migrations merged/migrations atlas-plan.txt
+      - name: Save the complete dry run
+        id: save
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: atlas-plan
+          path: atlas-plan.txt
+          if-no-files-found: error
+          retention-days: 30
+          overwrite: true
+
+  result:
+    name: Schema plan
+    needs: preview
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      pull-requests: write
+    steps:
+      # No checkout or execution of PR code in the reporting job.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        if: needs.preview.result == 'success' && github.event.pull_request.head.repo.id == github.event.repository.id && github.actor != 'dependabot[bot]'
+        with:
+          name: atlas-plan
+      - name: Report the plan on this revision
+        if: needs.preview.result != 'cancelled' && github.event.pull_request.head.repo.id == github.event.repository.id && github.actor != 'dependabot[bot]'
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9
+        env:
+          OUTCOME: ${{ needs.preview.result }}
+          ARTIFACT: ${{ needs.preview.outputs.artifact }}
+        with:
+          script: |
+            const fs = require('node:fs')
+            const { head, base, number } = context.payload.pull_request
+            const run = process.env.GITHUB_SERVER_URL + '/' + process.env.GITHUB_REPOSITORY +
+              '/actions/runs/' + context.runId
+            const lines = [
+              '### Atlas • MariaDB 11.8',
+              'base ' + base.sha.slice(0, 12) + ' → PR ' + head.sha.slice(0, 12),
+              '[検証ログ](' + run + ')'
+            ]
+            if (process.env.OUTCOME === 'success') {
+              lines.push('一時 DB に適用済み。[計画全文](' + process.env.ARTIFACT + ')')
+              const plan = fs.readFileSync('atlas-plan.txt', 'utf8')
+                .replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
+              if (plan.length < 60000) {
+                lines.push('<details><summary>atlas migrate apply --dry-run</summary>\n\n<pre>' +
+                  plan + '</pre>\n</details>')
+              }
+            } else {
+              lines.push('検証に失敗しました。ログを確認してください。')
+            }
+            await github.rest.issues.createComment({
+              ...context.repo, issue_number: number, body: lines.join('\n\n')
+            })
+      - name: Enforce validation even for read-only PRs
+        if: always() && needs.preview.result != 'success'
+        run: exit 1

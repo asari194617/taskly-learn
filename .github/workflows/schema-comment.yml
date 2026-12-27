@@ -1,0 +1,47 @@
+name: Report read-only Atlas runs
+
+on:
+  workflow_run:
+    workflows: [Atlas]
+    types: [completed]
+
+permissions:
+  pull-requests: write
+  actions: read
+
+jobs:
+  report:
+    if: >-
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.conclusion != 'cancelled' &&
+      (github.event.workflow_run.head_repository.id != github.event.repository.id ||
+       github.event.workflow_run.actor.login == 'dependabot[bot]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      # A privileged workflow_run must never check out the PR, restore caches,
+      # consume job outputs, or download or evaluate fork-controlled artifacts.
+      - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9
+        with:
+          script: |
+            const run = context.payload.workflow_run
+            if (!run.head_repository || run.path !== '.github/workflows/schema.yml') return
+            const { data } = await github.rest.pulls.list({
+              ...context.repo, state: 'open', base: 'main',
+              head: run.head_repository.full_name.split('/')[0] + ':' + run.head_branch
+            })
+            const pr = data.find(p => p.head.repo?.id === run.head_repository.id &&
+              p.head.sha === run.head_sha && p.head.ref === run.head_branch)
+            if (!pr) return
+            const { data: { artifacts } } = await github.rest.actions.listWorkflowRunArtifacts({
+              ...context.repo, run_id: run.id, name: 'atlas-plan'
+            })
+            const plan = artifacts.find(a => !a.expired)
+            const lines = [
+              '### Atlas • MariaDB 11.8',
+              'PR ' + pr.head.sha.slice(0, 12) + ' • [検証結果](' + run.html_url + ') ' + run.conclusion
+            ]
+            if (plan) lines.push('[計画全文](' + run.html_url + '/artifacts/' + plan.id + ')')
+            await github.rest.issues.createComment({
+              ...context.repo, issue_number: pr.number, body: lines.join('\n\n')
+            })

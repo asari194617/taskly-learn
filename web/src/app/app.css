@@ -1,0 +1,171 @@
+.home {
+  padding-top: 30px;
+  padding-bottom: 64px;
+}
+.home select {
+  padding: 8px 18px;
+  border: 2px solid var(--line);
+  border-radius: 12px;
+  margin-bottom: 18px;
+}
+.heading,
+.heading h2,
+.modes,
+.totals,
+.week {
+  display: flex;
+  align-items: center;
+}
+.heading {
+  margin: 36px 0 21px;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.heading h2 {
+  gap: 11px;
+  font-size: 23px;
+}
+.heading svg,
+.totals svg {
+  color: var(--teal);
+  width: 28px;
+  height: 28px;
+  stroke-width: 2.8;
+}
+.modes {
+  background: #eff4f7;
+  border-radius: 15px;
+  padding: 4px;
+  gap: 2px;
+}
+.modes button {
+  padding: 7px 18px;
+  border-radius: 12px;
+  font-size: 15px;
+  color: var(--muted);
+}
+.modes span {
+  font-size: 13px;
+  margin-left: 3px;
+}
+.modes [aria-pressed="true"] {
+  background: white;
+  color: var(--teal);
+  box-shadow: 0 2px 3px #32496521;
+}
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px 22px;
+}
+.center,
+.records {
+  display: grid;
+  justify-items: center;
+  gap: 22px;
+  align-content: center;
+  text-align: center;
+  width: min(100%, 700px);
+  margin: auto;
+  padding: 52px 16px;
+  min-height: 65vh;
+}
+.center > svg {
+  width: 180px;
+}
+.center strong {
+  font-size: 21px;
+}
+.center b,
+.back {
+  color: var(--teal);
+}
+.center h1,
+.records h1 {
+  font-size: 28px;
+}
+.privacy,
+.warning {
+  text-align: center;
+  color: var(--muted);
+  padding: 24px 0;
+  font-size: 14px;
+}
+.warning {
+  color: #9b4808;
+}
+.totals,
+.week {
+  width: 100%;
+  border: 2px solid var(--line);
+  border-radius: 24px;
+  padding: 30px 10px;
+  justify-content: space-around;
+  margin: 8px 0 16px;
+}
+.totals > div,
+.week > div {
+  display: grid;
+  gap: 9px;
+  justify-items: center;
+  font-weight: 800;
+}
+.totals strong {
+  font-size: 22px;
+}
+.week {
+  align-items: flex-end;
+}
+.week div div {
+  background: #18bc9e;
+  border-radius: 10px;
+  width: 30px;
+}
+.records h2 {
+  font-size: 20px;
+}
+@media (max-width: 760px) {
+  .tiles {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 15px;
+  }
+  .home {
+    padding-top: 20px;
+  }
+  .heading {
+    margin: 26px 0 16px;
+  }
+  .heading h2 {
+    font-size: 19px;
+    gap: 6px;
+  }
+  .heading svg {
+    width: 22px;
+  }
+  .modes button {
+    font-size: 14px;
+    padding: 7px 12px;
+  }
+  .modes span {
+    font-size: 12px;
+  }
+  .records {
+    padding-inline: 0;
+  }
+  .week,
+  .totals {
+    font-size: 13px;
+  }
+  .totals strong {
+    font-size: 17px;
+  }
+  .week div div {
+    width: 20px;
+  }
+}
+@media (max-width: 380px) {
+  .modes span {
+    display: none;
+  }
+}

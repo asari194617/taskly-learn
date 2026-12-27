@@ -1,0 +1,135 @@
+// Package store provides read-only access to the lesson catalog and its solutions.
+package store
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+)
+
+// Catalog is safe to serve before the learner has answered a question.
+type Catalog struct {
+	Subjects []Subject `json:"subjects"`
+}
+
+type Subject struct {
+	ID    string `json:"id"`
+	Title string `json:"title"`
+	Units []Unit `json:"units"`
+}
+
+type Unit struct {
+	ID        string     `json:"id"`
+	Title     string     `json:"title"`
+	Questions []Question `json:"questions"`
+}
+
+type Question struct {
+	ID       string `json:"id"`
+	Prompt   string `json:"prompt"`
+	Hint     string `json:"hint"`
+	Required bool   `json:"required"`
+}
+
+type Solution struct {
+	Prompt       string
+	Model        string
+	Explanation  string
+	Alternatives []string
+}
+
+type Store struct {
+	db *sql.DB
+}
+
+func New(db *sql.DB) *Store {
+	return &Store{db: db}
+}
+
+func (s *Store) Ping(ctx context.Context) error {
+	return s.db.PingContext(ctx)
+}
+
+// The model-answer join hides unfinished questions. The query only selects
+// public fields and returns each question once, regardless of alternative count.
+const catalogSQL = `
+SELECT s.id, s.title, u.id, u.title, q.id, q.prompt, q.hint, q.required
+FROM subjects AS s
+JOIN units AS u ON u.subject_id = s.id
+JOIN questions AS q ON q.unit_id = u.id
+JOIN answers AS m ON m.question_id = q.id AND m.position = 0
+ORDER BY s.position, u.position, q.position`
+
+func (s *Store) Catalog(ctx context.Context) (Catalog, error) {
+	rows, err := s.db.QueryContext(ctx, catalogSQL)
+	if err != nil {
+		return Catalog{}, err
+	}
+	defer rows.Close()
+
+	catalog := Catalog{Subjects: []Subject{}}
+	for rows.Next() {
+		var subject Subject
+		var unit Unit
+		var question Question
+		if err := rows.Scan(&subject.ID, &subject.Title, &unit.ID, &unit.Title,
+			&question.ID, &question.Prompt, &question.Hint, &question.Required); err != nil {
+			return Catalog{}, err
+		}
+
+		if n := len(catalog.Subjects); n == 0 || catalog.Subjects[n-1].ID != subject.ID {
+			catalog.Subjects = append(catalog.Subjects, subject)
+		}
+		lastSubject := &catalog.Subjects[len(catalog.Subjects)-1]
+		if n := len(lastSubject.Units); n == 0 || lastSubject.Units[n-1].ID != unit.ID {
+			lastSubject.Units = append(lastSubject.Units, unit)
+		}
+		lastUnit := &lastSubject.Units[len(lastSubject.Units)-1]
+		lastUnit.Questions = append(lastUnit.Questions, question)
+	}
+	if err := rows.Err(); err != nil {
+		return Catalog{}, err
+	}
+	return catalog, nil
+}
+
+const solutionSQL = `
+SELECT q.prompt, q.explanation, a.position, a.answer_text
+FROM questions AS q
+JOIN answers AS a ON a.question_id = q.id
+WHERE q.id = ?
+ORDER BY a.position`
+
+// Solution returns sql.ErrNoRows for a missing question. A malformed answer
+// set must never cause the first alternative to become the model answer.
+func (s *Store) Solution(ctx context.Context, id string) (Solution, error) {
+	rows, err := s.db.QueryContext(ctx, solutionSQL, id)
+	if err != nil {
+		return Solution{}, err
+	}
+	defer rows.Close()
+
+	result := Solution{Alternatives: []string{}}
+	for rows.Next() {
+		var position int
+		var answer string
+		if err := rows.Scan(&result.Prompt, &result.Explanation, &position, &answer); err != nil {
+			return Solution{}, err
+		}
+		if position == 0 {
+			result.Model = answer
+		} else {
+			result.Alternatives = append(result.Alternatives, answer)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return Solution{}, err
+	}
+	if result.Model == "" {
+		if len(result.Alternatives) > 0 {
+			return Solution{}, errors.New("question missing a model answer")
+		}
+		return Solution{}, sql.ErrNoRows
+	}
+	return result, nil
+}

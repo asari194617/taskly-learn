@@ -1,0 +1,111 @@
+name: Coverage report
+
+on:
+  workflow_call:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+
+permissions:
+  actions: read
+  pull-requests: write
+
+jobs:
+  report:
+    # Same-repository PRs invoke this directly, including the bootstrapping PR.
+    # Forks and Dependabot run here from the default branch after read-only CI.
+    if: >-
+      github.event_name == 'pull_request' ||
+      (github.event.workflow_run.event == 'pull_request' &&
+       github.event.workflow_run.conclusion != 'cancelled' &&
+       (github.event.workflow_run.head_repository.full_name != github.repository ||
+        github.event.workflow_run.actor.login == 'dependabot[bot]'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      # No PR checkout, scripts or comments sourced from the artifact. Only
+      # bounded numeric counts are copied into the trusted Markdown template.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        continue-on-error: true
+        with:
+          name: coverage-counters
+          path: coverage
+          github-token: ${{ github.token }}
+          run-id: ${{ github.event.workflow_run.id || github.run_id }}
+      - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9
+        with:
+          script: |
+            const { readFileSync, lstatSync } = require('node:fs');
+            const { owner, repo } = context.repo;
+            const run = context.payload.workflow_run;
+            const direct = context.payload.pull_request;
+            const head = run?.head_repository ?? direct?.head.repo;
+            if (!head) return;
+            const branch = run?.head_branch ?? direct.head.ref;
+            const sha = run?.head_sha ?? direct.head.sha;
+            const { data: open } = await github.rest.pulls.list({
+              owner, repo, head: head.owner.login + ':' + branch, state: 'open',
+            });
+            const candidates = open.filter(pr => pr.head.sha === sha &&
+              pr.head.repo?.full_name === head.full_name && pr.head.ref === branch &&
+              (!direct || pr.number === direct.number) &&
+              (!run?.pull_requests?.length || run.pull_requests.some(p => p.number === pr.number)));
+            if (candidates.length !== 1) {
+              core.notice('Head changed or no unique matching open PR');
+              return;
+            }
+
+            let counters = {};
+            try {
+              const path = 'coverage/counters.json';
+              const stat = lstatSync(path);
+              if (!stat.isFile() || stat.size > 8192) throw Error('Invalid coverage file');
+              counters = JSON.parse(readFileSync(path, 'utf8'));
+            } catch {
+              core.warning('Coverage counts unavailable');
+            }
+            function display(suite, key, target = 80) {
+              const { total, covered } = counters?.[suite]?.[key] ?? {};
+              if (!Number.isSafeInteger(covered) || !Number.isSafeInteger(total) ||
+                  total < 1 || total > 1e9 || covered < 0 || covered > total) return '未計測';
+              const mark = covered * 100 >= target * total ? '✅' : '❌';
+              const pct = Math.floor(10000 * covered / total) / 100;
+              return mark + ' ' + pct + '% (' + covered + '/' + total + ')';
+            }
+            const marker = '<!-- taskly-learn-coverage -->';
+            const rows = [
+              ['Go 単体', 'go-unit', ['statements']],
+              ['Go 結合（API・MariaDB）', 'go-integration', ['statements']],
+              ['Web・Worker 単体', 'unit'],
+              ['Web 結合', 'integration'],
+              ['Storybook コンポーネント', 'storybook'],
+              ['Chromium E2E', 'e2e', ['lines']],
+            ].map(([label, key, scope]) => {
+              const metrics = ['lines','statements','functions','branches'].map(name =>
+                scope && !scope.includes(name) ? '—' : display(key, name));
+              return '| ' + [label, ...metrics].join(' | ') + ' |';
+            });
+            const runId = run?.id ?? context.runId;
+            const url = context.serverUrl + '/' + owner + '/' + repo + '/actions/runs/' + runId;
+            const body = [
+              marker, '### テストカバレッジ', '',
+              '各項目の合格基準は **80% 以上** です。未計測の項目がある場合は CI が失敗します。', '',
+              '| テスト | 行 | 文 | 関数 | 分岐 |',
+              '| --- | ---: | ---: | ---: | ---: |',
+              ...rows, '',
+              'Storybook は全ストーリーの実行と axe の違反ゼロが必須です。',
+              '- ストーリー成功率 ' + display('catalog','stories',100),
+              '- アクセシビリティ検査合格率 ' + display('catalog','a11y',100),
+              '', '[' + sha.slice(0,7) + ' の CI 詳細](' + url + ')',
+            ].join('\n');
+            const issue_number = candidates[0].number;
+            const comments = await github.paginate(github.rest.issues.listComments,
+              { owner, repo, issue_number, per_page: 100 });
+            const previous = comments.find(c =>
+              c.user?.login === 'github-actions[bot]' && c.body?.startsWith(marker));
+            if (previous) {
+              await github.rest.issues.updateComment({owner, repo, comment_id: previous.id, body});
+            } else {
+              await github.rest.issues.createComment({owner, repo, issue_number, body});
+            }
+            await core.summary.addRaw(body).write();

@@ -1,0 +1,23 @@
+[Unit]
+Description=Taskly Learn release verification and deployment
+Wants=network-online.target
+After=network-online.target docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+DynamicUser=yes
+RuntimeDirectory=taskly-learn
+RuntimeDirectoryMode=0700
+Environment=GIT_TERMINAL_PROMPT=0
+TimeoutStartSec=6min
+ExecStart=/srv/taskly-learn/deploy/fetch.sh
+# Only this local, administrator-installed command can invoke Docker.
+ExecStartPost=+/srv/taskly-learn/deploy/apply.sh
+ProtectSystem=strict
+ReadWritePaths=/srv/taskly-learn
+ProtectHome=yes
+PrivateTmp=yes
+NoNewPrivileges=yes
+MemoryMax=192M
+UMask=0077

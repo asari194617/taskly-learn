@@ -1,0 +1,87 @@
+name: taskly-learn
+x-logging: &rotation
+  driver: json-file
+  options:
+    max-size: 5m
+    max-file: "3"
+services:
+  db:
+    image: mariadb:11.8
+    command:
+      - --innodb-buffer-pool-size=64M
+      - --max-connections=30
+      - --performance-schema=OFF
+      - --skip-name-resolve
+    env_file:
+      - path: ./private/db.env
+        format: raw
+    volumes:
+      - data:/var/lib/mysql
+    networks: [database]
+    restart: unless-stopped
+    mem_limit: 320m
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 4s
+      timeout: 4s
+      retries: 30
+    logging: *rotation
+  atlas:
+    image: arigaio/atlas:1.4.8-community@sha256:cabe8ac76d58aaba8776e505e3c951adb5238cef8c4f0d91865c5ab5df70d56f
+    profiles: [migration]
+    # Image sets /atlas mode 0001. Execute as an unprivileged non-owner.
+    user: "65532:65532"
+    env_file:
+      - path: ./private/atlas.env
+        format: raw
+    volumes:
+      - ./deploy/atlas.hcl:/atlas.hcl:ro
+      - ./releases/${LEARN_REVISION:?revision}/migrations:/migrations:ro
+    networks: [database]
+    command:
+      - migrate
+      - apply
+      - --config=file:///atlas.hcl
+      - --env=release
+      - --dir=file:///migrations
+      - --tx-mode=none
+    mem_limit: 128m
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    logging: *rotation
+  api:
+    # The binary is built once in Actions. The host never executes a release script.
+    image: alpine:3.25.1
+    user: "65532:65532"
+    stop_grace_period: 30s
+    entrypoint: ["/usr/local/bin/learn"]
+    volumes:
+      - ./releases/${LEARN_REVISION:?revision}/learn:/usr/local/bin/learn:ro
+      - /var/run/datadog:/var/run/datadog:ro
+    env_file:
+      - path: ./private/api.env
+        format: raw
+    environment:
+      LEARN_REVISION: ${LEARN_REVISION:?revision}
+      LISTEN_ADDR: ":8080"
+      GOMEMLIMIT: 90MiB
+    ports:
+      - "127.0.0.1:3072:8080"
+    networks: [database, outbound]
+    restart: unless-stopped
+    mem_limit: 128m
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/healthz"]
+      interval: 5s
+      timeout: 4s
+      retries: 15
+    logging: *rotation
+volumes:
+  data:
+networks:
+  database:
+    internal: true
+  outbound: {}

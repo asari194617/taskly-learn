@@ -1,0 +1,169 @@
+package api
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/asari194617/taskly-learn/internal/grading"
+	"github.com/asari194617/taskly-learn/internal/store"
+)
+
+type memoryRepo struct {
+	dbErr          error
+	id             string
+	noAlternatives bool
+}
+
+func (m *memoryRepo) Catalog(context.Context) (store.Catalog, error) {
+	return store.Catalog{Subjects: []store.Subject{{
+		ID: "science-english", Title: "科学技術英語",
+		Units: []store.Unit{{ID: "se-1", Title: "基本構文", Questions: []store.Question{{ID: "se-1-1", Prompt: "鉄は硬い。", Required: true}}}},
+	}}}, m.dbErr
+}
+func (m *memoryRepo) Solution(_ context.Context, id string) (store.Solution, error) {
+	m.id = id
+	if m.noAlternatives {
+		return store.Solution{Prompt: "鉄は硬い。", Model: "Iron is hard."}, nil
+	}
+	return store.Solution{Prompt: "鉄は硬い。", Model: "Iron is hard.", Alternatives: []string{"Iron is rigid."}, Explanation: "補語を使う"}, m.dbErr
+}
+func (m *memoryRepo) Ping(context.Context) error { return m.dbErr }
+
+type recorder struct {
+	events   []string
+	failures []string
+}
+
+func (m *recorder) Record(name string, _ time.Duration) { m.events = append(m.events, name) }
+func (m *recorder) Error(err error)                     { m.failures = append(m.failures, err.Error()) }
+
+type fakeGrader struct {
+	method string
+	err    error
+	answer string
+}
+
+func (g *fakeGrader) Check(_ context.Context, _ string, _ string, _ []string, answer string) (bool, string, error) {
+	g.answer = answer
+	return true, g.method, g.err
+}
+
+func request(method, path, body string) *http.Request {
+	r := httptest.NewRequest(method, path, strings.NewReader(body))
+	r.Header.Set("Content-Type", "application/json; charset=UTF-8")
+	return r
+}
+func serve(h http.Handler, r *http.Request) *httptest.ResponseRecorder {
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+	return w
+}
+
+const sample = `{"questionId":"se-1-1","answer":"Iron is hard."}`
+
+func TestWritingFlow(t *testing.T) {
+	repo := &memoryRepo{}
+	m := &recorder{}
+	h := New(repo, grading.New(""), m, "")
+	w := serve(h, request("GET", "/api/catalog", ""))
+	if w.Code != 200 || !strings.Contains(w.Body.String(), "鉄は硬い。") || strings.Contains(w.Body.String(), "Iron") {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	for header, want := range map[string]string{"Cache-Control": "no-store", "X-Robots-Tag": "noindex, nofollow", "X-Content-Type-Options": "nosniff", "Content-Type": "application/json; charset=utf-8"} {
+		if val := w.Header().Get(header); val != want {
+			t.Errorf("%s=%q", header, val)
+		}
+	}
+	for _, tc := range []struct {
+		answer, method string
+		correct        bool
+	}{
+		{" Iron   is hard ", "exact", true}, {"Iron is rigid.", "alternative", true}, {"???", "reject", false},
+	} {
+		body := fmt.Sprintf(`{"questionId":"se-1-1","answer":%q}`, tc.answer)
+		w = serve(h, request("POST", "/api/check", body))
+		var got result
+		if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
+			t.Fatal(err)
+		}
+		if w.Code != 200 || got.Correct != tc.correct || got.Method != tc.method || got.Model != "Iron is hard." ||
+			!slices.Equal(got.Alternatives, []string{"Iron is rigid."}) || got.Explanation != "補語を使う" || repo.id != "se-1-1" {
+			t.Errorf("wrong result: %d %+v", w.Code, got)
+		}
+	}
+	want := []string{"http.catalog.ok", "grading.exact", "http.check.ok", "grading.alternative", "http.check.ok", "grading.reject", "http.check.ok"}
+	if !slices.Equal(m.events, want) || len(m.failures) > 0 {
+		t.Errorf("unexpected telemetry: %+v", m)
+	}
+}
+
+func TestFailuresAreRedacted(t *testing.T) {
+	private := errors.New("sensitive data")
+	for _, tc := range []struct {
+		path, method      string
+		dbErr, gradingErr error
+		status            int
+		code, event       string
+	}{
+		{"/api/check", "POST", private, nil, 500, "internal_error", "lookup_failed"},
+		{"/api/catalog", "GET", private, nil, 500, "internal_error", "catalog_failed"},
+		{"/healthz", "GET", private, nil, 503, "internal_error", "health_failed"},
+		{"/api/check", "POST", fmt.Errorf("no question: %w", sql.ErrNoRows), nil, 404, "not_found", ""},
+		{"/api/check", "POST", nil, grading.ErrPending, 503, "grading_unavailable", "grading_unavailable"},
+		{"/api/check", "POST", nil, grading.ErrRateLimited, 429, "rate_limited", ""},
+		{"/api/check", "POST", nil, nil, 503, "grading_unavailable", "grading_unavailable"},
+		{"/api/check", "GET", nil, nil, 405, "method_not_allowed", ""},
+		{"/api/catalog", "POST", nil, nil, 405, "method_not_allowed", ""},
+		{"/unknown", "GET", nil, nil, 404, "not_found", ""},
+	} {
+		t.Run(tc.path+"/"+tc.code, func(t *testing.T) {
+			m := &recorder{}
+			g := &fakeGrader{err: tc.gradingErr, method: "sensitive data"}
+			h := New(&memoryRepo{dbErr: tc.dbErr}, g, m, "")
+			w := serve(h, request(tc.method, tc.path, sample))
+			if w.Code != tc.status || strings.TrimSpace(w.Body.String()) != `{"error":"`+tc.code+`"}` {
+				t.Fatalf("unexpected response %d %s", w.Code, w.Body.String())
+			}
+			if strings.Join(m.failures, ",") != tc.event || strings.Contains(fmt.Sprint(m.events), "sensitive data") {
+				t.Fatal(m)
+			}
+			if tc.dbErr != nil && g.answer != "" {
+				t.Fatal("graded despite DB failure")
+			}
+			if tc.status == 405 && w.Header().Get("Allow") == "" {
+				t.Fatal("missing Allow")
+			}
+			if tc.status == 429 && w.Header().Get("Retry-After") == "" {
+				t.Fatal("missing Retry-After")
+			}
+			if w.Header().Get("X-Learn-Revision") != "" {
+				t.Fatal("revision leaked on failure")
+			}
+		})
+	}
+}
+
+func TestNoAlternativesIsEmptyArray(t *testing.T) {
+	h := New(&memoryRepo{noAlternatives: true}, grading.New(""), &recorder{}, "")
+	w := serve(h, request("POST", "/api/check", sample))
+	if w.Code != 200 || !strings.Contains(w.Body.String(), `"alternatives":[]`) {
+		t.Error(w.Code, w.Body.String())
+	}
+}
+
+func TestRejectAmbiguousContentType(t *testing.T) {
+	r := request("POST", "/api/check", sample)
+	r.Header.Add("Content-Type", "text/plain")
+	if w := serve(New(nil, nil, &recorder{}, ""), r); w.Code != 400 {
+		t.Fatal(w.Code)
+	}
+}

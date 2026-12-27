@@ -1,0 +1,200 @@
+name: CI
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: learn-pr-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+env:
+  NEXT_TELEMETRY_DISABLED: "1"
+  STORYBOOK_DISABLE_TELEMETRY: "1"
+
+jobs:
+  api:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services: &database
+      mariadb:
+        image: mariadb:11.8
+        env:
+          MARIADB_DATABASE: learn
+          MARIADB_USER: learn
+          MARIADB_PASSWORD: learn_dev
+          MARIADB_RANDOM_ROOT_PASSWORD: "1"
+        ports: ["3306:3306"]
+        options: >-
+          --health-cmd="healthcheck.sh --connect --innodb_initialized"
+          --health-interval=3s --health-timeout=5s --health-retries=30
+    steps:
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - &go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version-file: go.mod
+      - name: Check Go formatting
+        run: |
+          files=$(gofmt -l cmd internal integration)
+          if [[ -n "$files" ]]; then printf '%s\n' "$files"; exit 1; fi
+      - run: go vet ./...
+      - run: go build ./...
+      - name: Go unit tests
+        if: ${{ !cancelled() }}
+        run: go test -race -skip Integration -coverprofile=go-unit.out ./...
+      - &migrate
+        name: Apply the versioned schema to MariaDB
+        if: ${{ !cancelled() }}
+        id: migrate
+        working-directory: .
+        run: |
+          docker run --rm --network host -v "$GITHUB_WORKSPACE/migrations:/migrations:ro" \
+            arigaio/atlas:1.4.8-community@sha256:cabe8ac76d58aaba8776e505e3c951adb5238cef8c4f0d91865c5ab5df70d56f \
+            migrate apply --url 'maria://learn:learn_dev@127.0.0.1:3306/learn' \
+            --dir file:///migrations --tx-mode none
+      - name: Go integration tests
+        if: ${{ !cancelled() && steps.migrate.outcome == 'success' }}
+        env:
+          TEST_DATABASE_DSN: &dsn learn:learn_dev@tcp(127.0.0.1:3306)/learn?parseTime=true&charset=utf8mb4
+        run: |
+          : "${TEST_DATABASE_DSN:?}"
+          go test -count=1 -race -run Integration -coverpkg=./internal/api,./internal/store \
+            -coverprofile=go-integration.out ./...
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: profile-go
+          path: go-*.out
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: true
+
+  web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults: &web
+      run:
+        working-directory: web
+    steps:
+      - *checkout
+      - &node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+      - name: Lint and format check CI scripts
+        working-directory: .
+        run: |
+          web/node_modules/.bin/biome lint .github/scripts/coverage*.mjs
+          web/node_modules/.bin/biome format --indent-style=space --line-width=100 .github/scripts/coverage*.mjs
+      - run: npm run lint
+      - run: npm run format:check
+      - run: npm run typecheck
+      - run: npm run build
+      - name: Validate deployment bundle without credentials
+        run: |
+          ./node_modules/.bin/vite build --config worker/vite.config.ts
+          ./node_modules/.bin/cf deploy --prebuilt --dry-run
+      - if: ${{ !cancelled() }}
+        run: npm run test:unit
+      - if: ${{ !cancelled() }}
+        run: npm run test:integration
+      - if: ${{ !cancelled() }}
+        run: |
+          npm run build:storybook
+          mkdir -p coverage
+          cp storybook-static/index.json coverage/stories-index.json
+      - &browser
+        if: ${{ !cancelled() }}
+        run: npx --no-install playwright install --with-deps chromium
+      - name: Storybook components and accessibility
+        if: ${{ !cancelled() }}
+        run: npm run test:storybook -- --reporter=default --reporter=json --outputFile.json=coverage/stories.json
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: profile-web
+          path: |
+            web/coverage/*/coverage-summary.json
+            web/coverage/stories*.json
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: true
+
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services: *database
+    defaults: *web
+    steps:
+      - *checkout
+      - *go
+      - *node
+      - *migrate
+      - run: npm ci
+      - run: npm run build
+        env:
+          COVERAGE: "1"
+      - *browser
+      - run: npm run test:e2e
+        env:
+          DATABASE_DSN: *dsn
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: profile-e2e
+          path: web/coverage/
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: true
+
+  gate:
+    name: Quality gate
+    needs: [api, web, e2e]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - *checkout
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          pattern: profile-*
+          path: profiles
+          merge-multiple: true
+      - run: node --test .github/scripts/coverage.test.mjs
+      - name: Require 80% in every suite and check every catalog entry
+        if: ${{ !cancelled() }}
+        run: node .github/scripts/coverage.mjs profiles counters.json
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: coverage-counters
+          path: counters.json
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: true
+      - name: Require all builds, checks and tests
+        if: ${{ always() && (needs.api.result != 'success' || needs.web.result != 'success' || needs.e2e.result != 'success') }}
+        run: exit 1
+
+  comment:
+    needs: gate
+    if: >-
+      !cancelled() && github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.user.login != 'dependabot[bot]'
+    permissions:
+      actions: read
+      pull-requests: write
+    uses: ./.github/workflows/coverage-comment.yml
