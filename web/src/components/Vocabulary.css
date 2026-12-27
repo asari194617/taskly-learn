@@ -1,0 +1,61 @@
+.writing .vocabulary-instruction {
+  color: var(--muted);
+  margin-block: 8px 20px;
+}
+
+.writing .vocabulary-list {
+  display: grid;
+  gap: 8px;
+}
+
+.vocabulary-list > div {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  gap: 8px 16px;
+  padding: 11px 14px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+
+.vocabulary-list dt {
+  color: var(--teal);
+  font-weight: 800;
+}
+
+.vocabulary-list dd {
+  font-weight: 600;
+}
+
+.writing button.vocabulary-term {
+  display: inline;
+  min-height: 0;
+  border-radius: 3px;
+  padding: 0;
+  color: var(--teal);
+  text-decoration: underline dotted;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 0.22em;
+  cursor: help;
+}
+
+.writing button.vocabulary-term:focus-visible {
+  outline-offset: 2px;
+}
+
+.vocabulary-tooltip {
+  position: fixed;
+  z-index: 20;
+  visibility: hidden;
+  width: max-content;
+  max-width: min(270px, calc(100vw - 16px));
+  padding: 7px 12px;
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--teal);
+  border-radius: 10px;
+  box-shadow: 0 4px 16px rgb(20 46 62 / 18%);
+  font-size: 15px;
+  font-weight: 800;
+  overflow-wrap: anywhere;
+}

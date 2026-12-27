@@ -18,7 +18,13 @@ export type Question = {
   passage?: string;
   options?: string[];
 };
-export type Unit = { id: string; title: string; questions: Question[] };
+export type VocabularyTerm = { term: string; meaning: string; forms?: string[] };
+export type Unit = {
+  id: string;
+  title: string;
+  questions: Question[];
+  vocabulary?: VocabularyTerm[];
+};
 export type Subject = { id: string; title: string; units: Unit[] };
 
 export type Account = { id: string; name: string; admin: boolean };

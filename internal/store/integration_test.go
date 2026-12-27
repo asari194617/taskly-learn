@@ -50,7 +50,17 @@ func TestIntegrationStore(t *testing.T) {
 	if english.Title != "科学技術英語" || len(english.Units) != len(sizes) {
 		t.Fatalf("subject %q, units = %d", english.Title, len(english.Units))
 	}
+	terms := 0
 	for i, unit := range english.Units {
+		if len(unit.Vocabulary) == 0 {
+			t.Errorf("%s is missing a vocabulary preview", unit.ID)
+		}
+		for _, item := range unit.Vocabulary {
+			if item.Term == "" || item.Meaning == "" {
+				t.Errorf("%s has an incomplete vocabulary entry", unit.ID)
+			}
+		}
+		terms += len(unit.Vocabulary)
 		if unit.ID != fmt.Sprintf("se-%d", i+1) || len(unit.Questions) != sizes[i] {
 			t.Fatalf("unit %d = %q, questions = %d", i+1, unit.ID, len(unit.Questions))
 		}
@@ -107,6 +117,9 @@ func TestIntegrationStore(t *testing.T) {
 				seen[normalized] = true
 			}
 		}
+	}
+	if terms != 100 {
+		t.Errorf("vocabulary total = %d, want 100", terms)
 	}
 	for _, id := range []string{"", "missing", "' OR 1=1 -- "} {
 		if _, err := s.Solution(ctx, id); !errors.Is(err, sql.ErrNoRows) {

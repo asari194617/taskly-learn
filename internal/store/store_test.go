@@ -40,16 +40,17 @@ func TestPing(t *testing.T) {
 }
 
 func catalogRows() *sqlmock.Rows {
-	return sqlmock.NewRows([]string{"id", "title", "id", "title", "id", "prompt", "hint", "required", "format", "passage", "options"})
+	return sqlmock.NewRows([]string{"id", "title", "id", "title", "id", "prompt", "hint", "required", "format", "passage", "options", "vocabulary"})
 }
 
 func TestCatalog(t *testing.T) {
 	s, mock := mockStore(t)
+	const vocabulary = `[{"term":"read","meaning":"読む","forms":["reading"]}]`
 	rows := catalogRows().
-		AddRow("b", "英語", "u1", "動詞", "q2", "書く", "w", 1, "writing", "", "null").
-		AddRow("b", "英語", "u1", "動詞", "q1", "読む", "", 0, "reading", "Read this.", `["読む","書く"]`).
-		AddRow("b", "英語", "u2", "名詞", "q3", "水", "", 1, "writing", "", "null").
-		AddRow("a", "数学", "u3", "加算", "q4", "1+1", "", 0, "writing", "", "null")
+		AddRow("b", "英語", "u1", "動詞", "q2", "書く", "w", 1, "writing", "", "null", vocabulary).
+		AddRow("b", "英語", "u1", "動詞", "q1", "読む", "", 0, "reading", "Read this.", `["読む","書く"]`, vocabulary).
+		AddRow("b", "英語", "u2", "名詞", "q3", "水", "", 1, "writing", "", "null", "null").
+		AddRow("a", "数学", "u3", "加算", "q4", "1+1", "", 0, "writing", "", "null", "null")
 	mock.ExpectQuery(catalogSQL).WillReturnRows(rows).RowsWillBeClosed()
 	got, err := s.Catalog(t.Context())
 	if err != nil {
@@ -57,7 +58,7 @@ func TestCatalog(t *testing.T) {
 	}
 	want := Catalog{Subjects: []Subject{
 		{ID: "b", Title: "英語", Units: []Unit{
-			{ID: "u1", Title: "動詞", Questions: []Question{
+			{ID: "u1", Title: "動詞", Vocabulary: []VocabularyTerm{{Term: "read", Meaning: "読む", Forms: []string{"reading"}}}, Questions: []Question{
 				{Exercise: Exercise{Format: "writing"}, ID: "q2", Prompt: "書く", Hint: "w", Required: true},
 				{Exercise: Exercise{Format: "reading", Passage: "Read this.", Options: []string{"読む", "書く"}}, ID: "q1", Prompt: "読む"},
 			}},
@@ -131,7 +132,7 @@ func TestMissingSolution(t *testing.T) {
 func TestNoPartialResults(t *testing.T) {
 	s, mock := mockStore(t)
 	for _, streamFailed := range []bool{false, true} {
-		questions := catalogRows().AddRow("s", "S", "u", "U", "q", "p", "h", 1, "writing", "", "null").AddRow("s", "S", "u", "U", "q2", "p", "h", nil, "writing", "", "null")
+		questions := catalogRows().AddRow("s", "S", "u", "U", "q", "p", "h", 1, "writing", "", "null", "null").AddRow("s", "S", "u", "U", "q2", "p", "h", nil, "writing", "", "null", "null")
 		answers := solutionRows().AddRow("p", "e", 0, "model", "writing", "", "null").AddRow("p", "e", 1, nil, "writing", "", "null")
 		if streamFailed {
 			questions.RowError(1, io.ErrUnexpectedEOF)

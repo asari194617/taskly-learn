@@ -168,3 +168,29 @@ export const Translation: Story = {
     await expect(args.onCheck).toHaveBeenCalledWith(answer);
   },
 };
+
+export const GlossedPassage: Story = {
+  args: {
+    format: "reading",
+    prompt: "英文の内容に合うものを選んでください。",
+    passage: "The fan switches off when the chamber cools.",
+    options: ["ファンが停止する。", "ファンが始動する。"],
+    vocabulary: [
+      { term: "switch", meaning: "切り替える" },
+      { term: "switch off", meaning: "停止する", forms: ["switches off"] },
+      { term: "chamber", meaning: "槽、装置内の空間" },
+    ],
+  },
+  play: async ({ canvas, userEvent, canvasElement }) => {
+    const word = canvas.getByRole("button", { name: "switches off" });
+    const tooltip = canvasElement.ownerDocument.querySelector.bind(canvasElement.ownerDocument);
+    await userEvent.click(word);
+    await expect(word).toHaveAccessibleDescription("停止する");
+    await expect(tooltip(".vocabulary-tooltip")).toHaveTextContent("停止する");
+    await userEvent.tab();
+    await expect(canvas.getByRole("button", { name: "chamber" })).toHaveFocus();
+    await expect(tooltip(".vocabulary-tooltip")).toHaveTextContent("槽、装置内の空間");
+    await userEvent.keyboard("{Escape}");
+    await expect(tooltip(".vocabulary-tooltip")).not.toBeInTheDocument();
+  },
+};
