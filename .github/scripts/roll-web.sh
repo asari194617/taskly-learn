@@ -79,10 +79,32 @@ verify() {
     LEARN_WEB_COMPAT_ASSETS="${4:-}" bash "$scripts/check-web.sh"
 }
 
+deploy_triggers() {
+  local status=0
+  mkdir -p .cloudflare
+  cp -a "$1/output" .cloudflare/output
+  "$cf" workers triggers deploy --prebuilt || status=$?
+  rm -r .cloudflare/output
+  return "$status"
+}
+
 current_main
+# A single /login response can come from either version after an interrupted rollout.
+# Keep the zero-percent compatibility version, but require a single traffic owner.
+if ! live=$("$cf" workers deployments list --worker "$worker" |
+  jq -er '(.result // .) | .deployments[0].versions |
+    select(type == "array" and all(.[]; .percentage == 100 or .percentage == 0)) |
+    map(select(.percentage == 100)) | select(length == 1) |
+    .[0].version_id | select(test("^[0-9a-f-]{36}$"))'); then
+  echo 'Cannot confirm one Worker at 100%. Check Cloudflare Deployments and restore the previous compatible version to 100% if traffic is split.' >&2
+  exit 1
+fi
 if [[ "$active" == "$GITHUB_SHA" ]]; then
   download_build "$active" "$baseline"
   verify "$baseline" "$active"
+  # The previous run may have stopped after reaching 100% but before this step.
+  current_main
+  deploy_triggers "$baseline"
   exit
 fi
 if [[ ! -f "$baseline/$assets/login.html" ]]; then
@@ -102,9 +124,6 @@ else
   gh release upload "learn-$GITHUB_SHA" "$root/$asset" -R "$GITHUB_REPOSITORY"
 fi
 
-live=$("$cf" workers deployments list --worker "$worker" |
-  jq -er '(.result // .) | .deployments[0].versions | map(select(.percentage == 100)) |
-    select(length == 1) | .[0].version_id | select(test("^[0-9a-f-]{36}$"))')
 bridge=$(upload_version "$baseline" "$active" bridge)
 next=$(upload_version "$candidate" "$GITHUB_SHA" candidate)
 current_main
@@ -126,7 +145,5 @@ for share in 10 50 100; do
   verify "$baseline" "$active" "$bridge" "$candidate/$assets"
 done
 verify "$candidate" "$GITHUB_SHA"
-cp -a "$candidate/output" .cloudflare/output
-"$cf" workers triggers deploy --prebuilt
-rm -r .cloudflare/output
+deploy_triggers "$candidate"
 rollback=''
