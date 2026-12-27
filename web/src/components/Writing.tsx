@@ -11,6 +11,7 @@ import {
   RotateCcw,
   X,
 } from "lucide-react";
+import Image, { type ImageProps } from "next/image";
 import { useEffect, useId, useRef, useState } from "react";
 import type { ExerciseFormat, VocabularyTerm } from "../lib/learn";
 import { Mascot } from "./Mascot";
@@ -21,7 +22,10 @@ export type WritingResult = {
   correct: boolean;
   method: string;
   model: string;
+  explanation?: string;
 };
+
+export type ExerciseFigure = { src: ImageProps["src"]; alt: string };
 
 type WritingProps = {
   unit: string;
@@ -29,8 +33,9 @@ type WritingProps = {
   total: number;
   prompt: string;
   hint: string;
-  format?: ExerciseFormat;
+  format?: ExerciseFormat | "choice";
   passage?: string;
+  figure?: ExerciseFigure;
   options?: string[];
   vocabulary?: VocabularyTerm[];
   focusHeading?: boolean;
@@ -44,23 +49,26 @@ type WritingProps = {
 
 const limit = 500;
 
-const headings: Record<ExerciseFormat, string> = {
+const headings: Record<NonNullable<WritingProps["format"]>, string> = {
   writing: "英語で書いてみよう",
   grammar: "構文・文法",
   rewrite: "日本語を英語に書き換え",
   composition: "短い技術英文を作成",
   reading: "技術英文の読解",
   translation: "技術英文の和訳",
+  choice: "選択問題",
 };
 
 function Feedback({
   result,
   language,
   vocabulary,
+  showExplanation,
 }: {
   result: WritingResult;
   language: string;
   vocabulary: VocabularyTerm[];
+  showExplanation: boolean;
 }) {
   const title = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
@@ -83,6 +91,12 @@ function Feedback({
             result.model
           )}
         </dd>
+        {showExplanation && result.explanation && (
+          <>
+            <dt>解説</dt>
+            <dd>{result.explanation}</dd>
+          </>
+        )}
       </dl>
     </section>
   );
@@ -96,6 +110,7 @@ export function Writing({
   hint,
   format = "writing",
   passage,
+  figure,
   options,
   vocabulary = [],
   focusHeading = false,
@@ -113,7 +128,8 @@ export function Writing({
   const id = useId();
   const choice = options !== undefined;
   const editable = !choice && !result;
-  const language = format === "translation" || format === "reading" ? "ja" : "en";
+  const language =
+    format === "translation" || format === "reading" || format === "choice" ? "ja" : "en";
   const description = passage ? `${id}-question ${id}-passage` : `${id}-question`;
   const canSubmit =
     !busy &&
@@ -175,9 +191,16 @@ export function Writing({
         </p>
       </div>
       {passage && (
-        <p className="writing-passage" id={`${id}-passage`} lang="en">
+        <p
+          className="writing-passage"
+          id={`${id}-passage`}
+          lang={format === "choice" ? "ja" : "en"}
+        >
           <VocabularyText text={passage} terms={vocabulary} />
         </p>
+      )}
+      {figure && (
+        <Image className="writing-figure" unoptimized width={1080} height={510} {...figure} />
       )}
     </>
   );
@@ -207,7 +230,12 @@ export function Writing({
               <p lang={language}>{answer}</p>
             </div>
           )}
-          <Feedback result={result} language={language} vocabulary={vocabulary} />
+          <Feedback
+            result={result}
+            language={language}
+            vocabulary={vocabulary}
+            showExplanation={format === "choice"}
+          />
           <button type="button" className="writing-submit" onClick={onNext}>
             {index + 1 === total ? "結果を見る" : "次へ"}
             <ArrowRight aria-hidden />
