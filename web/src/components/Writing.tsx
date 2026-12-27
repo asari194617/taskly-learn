@@ -90,14 +90,72 @@ export function Writing({
   onNext,
 }: WritingProps) {
   const [answer, setAnswer] = useState("");
+  const exercise = useRef<HTMLDivElement>(null);
+  const input = useRef<HTMLTextAreaElement>(null);
   const id = useId();
   const choice = options !== undefined;
+  const editable = !choice && !result;
   const language = format === "translation" || format === "reading" ? "ja" : "en";
   const description = passage ? `${id}-question ${id}-passage` : `${id}-question`;
   const canSubmit =
     !busy &&
     (choice ? options.includes(answer) : answer.trim().length > 0 && answer.length <= limit);
   const mood = result ? (result.correct ? "happy" : "think") : "study";
+
+  useEffect(() => {
+    if (!editable) return;
+    const viewport = window.visualViewport;
+    const container = exercise.current;
+    const field = input.current;
+    if (!viewport || !container || !field) return;
+
+    const reset = () => {
+      if (container.dataset.keyboard === undefined) return;
+      delete container.dataset.keyboard;
+      container.style.removeProperty("--writing-flow-height");
+      container.style.removeProperty("--writing-viewport-top");
+      container.style.removeProperty("--writing-viewport-height");
+    };
+
+    const fit = () => {
+      // A software keyboard shrinks the visual viewport without shrinking the page.
+      if (viewport.scale !== 1 || window.innerHeight - viewport.height < 100) {
+        reset();
+        return;
+      }
+      if (container.dataset.keyboard === undefined) {
+        if (document.activeElement !== field) return;
+        container.style.setProperty("--writing-flow-height", `${container.offsetHeight}px`);
+        container.dataset.keyboard = "";
+      }
+      container.style.setProperty("--writing-viewport-top", `${viewport.offsetTop}px`);
+      container.style.setProperty("--writing-viewport-height", `${viewport.height}px`);
+    };
+
+    viewport.addEventListener("resize", fit);
+    viewport.addEventListener("scroll", fit);
+    field.addEventListener("focus", fit);
+    return () => {
+      viewport.removeEventListener("resize", fit);
+      viewport.removeEventListener("scroll", fit);
+      field.removeEventListener("focus", fit);
+      reset();
+    };
+  }, [editable]);
+
+  const question = (
+    <>
+      <div className="writing-question">
+        <Mascot mood={mood} className="writing-mascot" />
+        <p id={`${id}-question`}>{prompt}</p>
+      </div>
+      {passage && (
+        <p className="writing-passage" id={`${id}-passage`} lang="en">
+          {passage}
+        </p>
+      )}
+    </>
+  );
 
   return (
     <div className="writing">
@@ -112,18 +170,10 @@ export function Writing({
       </div>
       <p className="writing-unit">{unit}</p>
       <h1>{headings[format]}</h1>
-      <div className="writing-question">
-        <Mascot mood={mood} className="writing-mascot" />
-        <p id={`${id}-question`}>{prompt}</p>
-      </div>
-      {passage && (
-        <p className="writing-passage" id={`${id}-passage`} lang="en">
-          {passage}
-        </p>
-      )}
 
       {result ? (
         <>
+          {question}
           {answer && (
             <div className="writing-attempt">
               あなたの解答
@@ -137,83 +187,94 @@ export function Writing({
           </button>
         </>
       ) : (
-        <form
-          onSubmit={(event) => {
-            event.preventDefault();
-            if (canSubmit) onCheck(answer.trim());
-          }}
-        >
-          {hint && (
-            <details>
-              <summary>
-                <Lightbulb size={19} aria-hidden />
-                ヒント
-                <ChevronDown size={18} aria-hidden />
-              </summary>
-              <p>{hint}</p>
-            </details>
-          )}
-          {choice ? (
-            <fieldset className="writing-choices" aria-describedby={description} disabled={busy}>
-              <legend>あなたの解答</legend>
-              {options.map((option) => (
-                <label key={option}>
-                  <input
-                    type="radio"
-                    name={id}
-                    checked={answer === option}
-                    onChange={() => setAnswer(option)}
-                    value={option}
-                  />
-                  <span lang={language}>{option}</span>
-                </label>
-              ))}
-            </fieldset>
-          ) : (
-            <>
-              <div className="writing-field">
-                <label htmlFor={id}>あなたの解答</label>
-                <span id={`${id}-count`}>
-                  {answer.length} / {limit} 文字
-                </span>
-              </div>
-              <textarea
-                id={id}
-                aria-describedby={`${description} ${id}-count`}
-                placeholder={language === "ja" ? "ここに和訳を入力" : "ここに英文を入力"}
-                autoComplete="off"
-                autoCorrect="off"
-                spellCheck={false}
-                value={answer}
-                onChange={(event) => setAnswer(event.target.value)}
-                maxLength={limit}
-                rows={4}
-                readOnly={busy}
-              />
-            </>
-          )}
-          {error && !busy && (
-            <p role="alert">
-              <CircleAlert size={20} aria-hidden />
-              {error}
-            </p>
-          )}
-          <button className="writing-submit" type="submit" disabled={!canSubmit} aria-live="polite">
-            {busy ? (
-              <>
-                <LoaderCircle className="writing-loader" aria-hidden />
-                採点中…
-              </>
-            ) : error ? (
-              <>
-                <RotateCcw size={20} aria-hidden />
-                もう一度送信
-              </>
+        <div ref={exercise} className="writing-exercise">
+          <form
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (canSubmit) onCheck(answer.trim());
+            }}
+          >
+            <div className="writing-context">
+              {question}
+              {hint && (
+                <details>
+                  <summary>
+                    <Lightbulb size={19} aria-hidden />
+                    ヒント
+                    <ChevronDown size={18} aria-hidden />
+                  </summary>
+                  <p>{hint}</p>
+                </details>
+              )}
+            </div>
+            {choice ? (
+              <fieldset className="writing-choices" aria-describedby={description} disabled={busy}>
+                <legend>あなたの解答</legend>
+                {options.map((option) => (
+                  <label key={option}>
+                    <input
+                      type="radio"
+                      name={id}
+                      checked={answer === option}
+                      onChange={() => setAnswer(option)}
+                      value={option}
+                    />
+                    <span lang={language}>{option}</span>
+                  </label>
+                ))}
+              </fieldset>
             ) : (
-              "答え合わせ"
+              <>
+                <div className="writing-field">
+                  <label htmlFor={id}>あなたの解答</label>
+                  <span id={`${id}-count`}>
+                    {answer.length} / {limit} 文字
+                  </span>
+                </div>
+                <textarea
+                  ref={input}
+                  id={id}
+                  aria-describedby={`${description} ${id}-count`}
+                  placeholder={language === "ja" ? "ここに和訳を入力" : "ここに英文を入力"}
+                  autoComplete="off"
+                  autoCorrect="off"
+                  spellCheck={false}
+                  value={answer}
+                  onChange={(event) => setAnswer(event.target.value)}
+                  maxLength={limit}
+                  rows={4}
+                  readOnly={busy}
+                />
+              </>
             )}
-          </button>
-        </form>
+            {error && !busy && (
+              <p role="alert">
+                <CircleAlert size={20} aria-hidden />
+                {error}
+              </p>
+            )}
+            <button
+              className="writing-submit"
+              type="submit"
+              disabled={!canSubmit}
+              aria-live="polite"
+            >
+              {busy ? (
+                <>
+                  <LoaderCircle className="writing-loader" aria-hidden />
+                  採点中…
+                </>
+              ) : error ? (
+                <>
+                  <RotateCcw size={20} aria-hidden />
+                  もう一度送信
+                </>
+              ) : (
+                "答え合わせ"
+              )}
+            </button>
+          </form>
+        </div>
       )}
     </div>
   );
