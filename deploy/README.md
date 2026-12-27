@@ -4,26 +4,37 @@ GitHub Actions が公開した Linux amd64 バイナリと Atlas のマイグレ
 
 ## 初期設定
 
-Linux amd64、systemd、Docker Compose v2.30 以降、curl、git、jq、openssl、flock、GNU tar を使用する。API は `127.0.0.1:3072` だけで待ち受け、MariaDB 11.8 は専用ネットワークのみに接続する。既存サービスの DB や Docker ボリュームを共用しない。
+Linux amd64、systemd、Docker Compose v2.30 以降、curl 7.84 以降、git、jq、openssl、flock、GNU tar を使用する。API は `127.0.0.1:3072` だけで待ち受け、MariaDB 11.8 は専用ネットワークのみに接続する。既存サービスの DB や Docker ボリュームを共用しない。
 
-1. レビュー済みの `compose.production.yaml` と `deploy/` をホストへ送り、親ディレクトリで `sudo bash deploy/install.sh production` を実行する。QA は引数を `qa` にする。設定は `/srv/taskly-learn` に配置される。再実行時は既存の秘密情報を保持する。ホスト用スクリプト、Compose、systemd の更新はこの手順で反映する。
-2. `private/api.env` に Cohere、DeepInfra、OpenAI、Sentry、Discord の値を設定する。本番ホストで生成した `LEARN_ORIGIN_TOKEN` と `LEARN_ADMIN_TOKEN` を GitHub の production Environment に別々の Secret として登録する。標準出力、ログ、コマンド引数に秘密値を残さない。API は SELECT のみ、Atlas は専用 DB に対する DDL と DML に必要な権限を持つ。Datadog の送信先はホストの `/var/run/datadog/dsd.socket`。
-3. 本番では `api.taskly.iy0306.com` の TLS 用 server ブロックだけに `include /srv/taskly-learn/deploy/nginx.conf;` を追加する。元設定を退避し、`sudo nginx -t` が成功したら `sudo systemctl reload nginx` を実行する。`/learn/api/` のリクエストは Worker のトークンと有効な送信元 IP が必要。`/learn/healthz` はリビジョン確認用に公開する。
-4. 本番に限り `sudo systemctl enable --now taskly-learn.timer` を実行する。`sudo journalctl -u taskly-learn.service` と `curl -fsSi https://api.taskly.iy0306.com/learn/healthz` で、main の SHA と `X-Learn-Revision` が一致することを確認する。
+1. レビュー済みの `compose.production.yaml` と `deploy/` をホストへ送り、親ディレクトリで `sudo bash deploy/install.sh production` を実行する。QA は引数を `qa` にする。設定は `/srv/taskly-learn` に配置される。再実行時もセッション鍵と DB の接続情報を保持する。ホスト用スクリプト、Compose、systemd の更新はこの手順で反映する。
+2. 管理者権限で `/srv/taskly-learn/private/api.env` を編集する。**本番ではタイマーを有効にする前に `LEARN_ADMIN_EMAIL` と `LEARN_ADMIN_SUB` の値を設定する。** Taskly Auth で確認済みの管理者アドレスを使い、`LEARN_ADMIN_SUB` にその利用者の数値 ID も設定する。Cohere、DeepInfra、OpenAI、Sentry、Discord の値もここに設定する。Datadog の送信先はホストの `/var/run/datadog/dsd.socket`。
+3. ホストで生成された `LEARN_ORIGIN_TOKEN` を GitHub の production 環境の同名の Secret に登録する。`LEARN_SESSION_KEY` はセッションの暗号化用にホストで生成する 64 桁の 16 進数であり、Worker や GitHub に渡さない。紛失や変更により既存セッションが使えなくなるため、ホストの秘密情報と一緒に安全に保管する。標準出力、ログ、コマンド引数に値を残さない。
+4. 本番では `api.taskly.iy0306.com` の TLS 用 server ブロックだけに `include /srv/taskly-learn/deploy/nginx.conf;` を追加する。元設定を退避し、`sudo nginx -t` が成功したら `sudo systemctl reload nginx` を実行する。
+5. 本番に限り `sudo systemctl enable --now taskly-learn.timer` を実行する。`sudo journalctl -u taskly-learn.service` と `curl -fsSi https://api.taskly.iy0306.com/learn/healthz` で、main の SHA と `X-Learn-Revision` が一致することを確認する。
 
-## 管理画面のアクセス制御
+## Taskly Auth への切り替え
 
-Cloudflare Access の同一アプリで `learn.taskly.iy0306.com/admin*`、`learn.taskly.iy0306.com/api/admin*`、`api.learn.taskly.iy0306.com/api/admin*` を保護する。既存の One-time PIN を選択し、管理者のメールアドレス 1 件だけを許可する。チームドメイン、Audience、許可メールは [CD の設定](../docs/deploy.md) に従って登録する。Nginx は `/learn/api/admin` に限り管理用の Authorization ヘッダーを API に転送する。認証前に管理対象の全経路がログインへ転送され、通常の教材経路ではログインを要求されないことを確認する。
+- Auth 側でクライアント `taskly-learn`、スコープ `taskly:login`、コールバック `https://learn.taskly.iy0306.com/auth/callback` が使用できることを確認する。API コンテナから `https://taskly-auth-api.iy0306.com` への HTTPS 通信が必要。
+- 既存ホストでは新リリースの公開前にタイマーを停止し、実行中の配備が完了してから、既存の設定を管理者専用の場所に退避する。上の初期設定を再実行する。インストーラーは従来の管理用トークンを削除し、セッション鍵がまだなければ生成する。鍵の重複や形式不正を検出した場合は元のファイルを保持して停止する。
+- Worker からの `/learn/auth/start`、`/learn/auth/callback`、`/learn/auth/logout`、`/learn/auth/session` と `/learn/api/*` は、Go が中継トークンと送信元 IP を検証する。Nginx は Cookie、Origin、X-Learn-Account を渡し、Authorization を破棄する。コールバックのクエリをアクセスログや upstream エラーログに残さない。API と認証応答はキャッシュしない。
+- 新しい API と Worker を配備したら、旧 Cloudflare Access の保護ルールと不要な管理用 Secret を整理し、未認証の教材取得と非管理者の管理 API アクセスが拒否されることを確認する。旧 API の復旧時も管理用 Bearer は中継しない。
 
 ## 定常運用
 
 45 秒間隔で非特権ユーザーが公開リポジトリの main を照合する。GitHub Actions が作成した `learn-<SHA>` タグ、リリースの対象 SHA、アセットの発行者と SHA-256 を検証し、取得後に main を再確認する。サーバー用の SSH 鍵や GitHub トークンを Actions に預ける必要はない。
 
-ホストに設置した `apply.sh` だけが Docker を操作する。処理中はファイルロックを保持し、適用前に DB をダンプする。Atlas で未適用分を反映し、API のリビジョンと教材取得を確認してから `current` を更新する。旧 API が移行中も稼働できるよう、列の削除などは対応コードの配備と分ける。秘密情報を含む `private/`、DB ダンプと Atlas ログを含む `backups/` は管理者のみ参照できる。定期的にディスク使用量と復旧に必要な世代を確認する。
+ホストに設置した `apply.sh` だけが Docker を操作する。処理中はファイルロックを保持し、適用前に DB をダンプする。Atlas で未適用分を反映した後で、`learn_api` の既存の SELECT 権限に以下の書き込み権限だけを追加する。
+
+| テーブル | 権限 |
+| --- | --- |
+| `learn.question_progress`、`learn.question_daily` | INSERT、UPDATE |
+| `learn.learn_sessions` | INSERT、UPDATE、DELETE |
+
+API のリビジョンと、ホスト内から中継トークンと送信元 IP を付けて呼ぶ `/internal/ready` の応答 `{"status":"ok"}` を確認してから `current` を更新する。公開経路 `/learn/internal/ready` は常に 404 とする。旧版への復旧時など、セッション用マイグレーションを含まないリリースに限り旧版の教材 API で検証する。旧 API が移行中も稼働できるよう、列の削除などは対応コードの配備と分ける。秘密情報を含む `private/`、DB ダンプと Atlas ログを含む `backups/` は管理者のみ参照できる。定期的にディスク使用量と復旧に必要な世代を確認する。
 
 ## QA の検証
 
-QA の仮想 CPU は AVX に対応しないため、`compose.qa.yaml` で Atlas Community 1.4.4 を指定する。本番、開発、CI は 1.4.8 を使う。QA は Nginx や公開用タイマーを設定しない。Linux amd64 の `learn` と `migrations/` を管理者所有のステージングディレクトリに置き、`sudo /srv/taskly-learn/deploy/apply.sh <40桁のリビジョン> <ステージングの絶対パス>` を実行する。接続確認にはホスト内で `curl -fsSi http://127.0.0.1:3072/healthz` を使う。
+QA の仮想 CPU は AVX に対応しないため、`compose.qa.yaml` で Atlas Community 1.4.4 を指定する。本番、開発、CI は 1.4.8 を使う。QA は Nginx や公開用タイマーを設定しない。管理者メールの初期値は無作為に生成した `.invalid` ドメインのアドレスとなる。Linux amd64 の `learn` と `migrations/` を管理者所有のステージングディレクトリに置き、`sudo /srv/taskly-learn/deploy/apply.sh <40桁のリビジョン> <ステージングの絶対パス>` を実行する。接続確認にはホスト内で `curl -fsSi http://127.0.0.1:3072/healthz` を使う。
 
 ## 障害時
 

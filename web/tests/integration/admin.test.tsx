@@ -26,7 +26,7 @@ afterEach(() => {
 });
 
 describe("administration", () => {
-  it("loads aggregates using the existing Access session and offers an Access logout", async () => {
+  it("loads aggregates using the existing session and offers POST logout", async () => {
     api.mockResolvedValueOnce(Response.json(report));
     render(<AdminPage />);
     const table = await screen.findByRole("table", { name: subject.title });
@@ -50,10 +50,10 @@ describe("administration", () => {
     ]) {
       expect(screen.getByText(label).nextElementSibling).toHaveTextContent(value);
     }
-    expect(screen.getByRole("link", { name: "ログアウト" })).toHaveAttribute(
-      "href",
-      "/cdn-cgi/access/logout",
-    );
+    expect(screen.getByRole("link", { name: "Taskly Learn" })).toHaveAttribute("href", "/");
+    const logout = screen.getByRole("button", { name: "ログアウト" }).closest("form");
+    expect(logout).toHaveAttribute("action", "/auth/logout");
+    expect(logout).toHaveAttribute("method", "post");
     expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
     expect(api).toHaveBeenCalledTimes(1);
     const [url, options] = api.mock.calls[0];
@@ -67,7 +67,7 @@ describe("administration", () => {
     expect(window.sessionStorage.length).toBe(0);
   });
 
-  it("discards stale content after Access expires and can refresh after access returns", async () => {
+  it("discards stale content after the session expires and can refresh after access returns", async () => {
     const user = userEvent.setup();
     api
       .mockResolvedValueOnce(Response.json(report))
@@ -79,6 +79,10 @@ describe("administration", () => {
     expect(await screen.findByRole("table", { name: subject.title })).toBeVisible();
     await user.click(refresh());
     expect(await screen.findByRole("alert")).toHaveTextContent("権限がありません");
+    expect(screen.getByRole("link", { name: "ログイン画面に戻る" })).toHaveAttribute(
+      "href",
+      "/login?returnTo=admin",
+    );
     expect(screen.queryByRole("table")).not.toBeInTheDocument();
     await user.click(refresh());
     expect(await screen.findByRole("table", { name: "技術英語演習" })).toBeVisible();
@@ -186,4 +190,39 @@ describe("administration", () => {
     });
     expect(screen.queryByRole("table")).not.toBeInTheDocument();
   });
+});
+
+it("never restores a cached report after sign-out", async () => {
+  api
+    .mockResolvedValueOnce(Response.json(report))
+    .mockResolvedValueOnce(new Response(null, { status: 403 }));
+  render(<AdminPage />);
+  expect(await screen.findByRole("table")).toBeVisible();
+  act(() => {
+    window.dispatchEvent(new Event("pagehide"));
+  });
+  expect(screen.queryByRole("table")).not.toBeInTheDocument();
+  await act(async () => {
+    window.dispatchEvent(Object.assign(new Event("pageshow"), { persisted: true }));
+  });
+  expect(screen.getByRole("alert")).toHaveTextContent("権限がありません");
+});
+
+it("loads fresh counts after returning from a hidden tab", async () => {
+  api
+    .mockResolvedValueOnce(Response.json(report))
+    .mockResolvedValueOnce(Response.json({ ...report, subjects: [] }));
+  render(<AdminPage />);
+  expect(await screen.findByRole("table")).toBeVisible();
+  const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(true);
+  act(() => {
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  expect(screen.queryByRole("table")).not.toBeInTheDocument();
+  hidden.mockReturnValue(false);
+  await act(async () => {
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  hidden.mockRestore();
+  expect(screen.getByText("登録された科目はありません。")).toBeVisible();
 });

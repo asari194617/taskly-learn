@@ -148,18 +148,20 @@ export function AdminDashboard({
     <div className="learn-admin">
       <header>
         <div className="admin-frame">
-          <strong>
+          <a href="/" className="admin-home">
             <BookOpenCheck aria-hidden="true" size={27} />
             Taskly Learn
-          </strong>
-          <LinkButton
-            size="medium"
-            variant="neutral"
-            href="/cdn-cgi/access/logout"
-            icon={<LogOut aria-hidden="true" size={18} />}
-          >
-            ログアウト
-          </LinkButton>
+          </a>
+          <form action="/auth/logout" method="post">
+            <Button
+              type="submit"
+              size="medium"
+              variant="neutral"
+              icon={<LogOut aria-hidden="true" size={18} />}
+            >
+              ログアウト
+            </Button>
+          </form>
         </div>
       </header>
       <main className="admin-frame">
@@ -177,7 +179,18 @@ export function AdminDashboard({
           </Button>
         </div>
         {state.status === "loading" && <p role="status">データを取得しています…</p>}
-        {state.status === "failed" && <p role="alert">{failure(state.code)}</p>}
+        {state.status === "failed" && (
+          <>
+            <p role="alert">{failure(state.code)}</p>
+            {(state.code === 401 || state.code === 403) && (
+              <div className="admin-login">
+                <LinkButton href="/login?returnTo=admin" size="medium">
+                  ログイン画面に戻る
+                </LinkButton>
+              </div>
+            )}
+          </>
+        )}
         {state.status === "ready" && (
           <>
             <div className="admin-grid">

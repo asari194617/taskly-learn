@@ -14,10 +14,14 @@ func setup(t *testing.T) {
 	t.Helper()
 	for _, key := range []string{
 		"COHERE_API_KEY", "DEEPINFRA_API_KEY", "OPENAI_API_KEY", "SENTRY_DSN", "DD_DOGSTATSD_URL", "DISCORD_WEBHOOK_URL",
-		"APP_ENV", "LEARN_ORIGIN_TOKEN", "LEARN_REVISION",
+		"APP_ENV", "LEARN_REVISION",
 	} {
 		t.Setenv(key, "")
 	}
+	t.Setenv("LEARN_ORIGIN_TOKEN", "test-only-origin")
+	t.Setenv("LEARN_SESSION_KEY", strings.Repeat("ba", 32))
+	t.Setenv("LEARN_ADMIN_EMAIL", "test-admin@example.test")
+	t.Setenv("LEARN_ADMIN_SUB", "42")
 	t.Setenv("DATABASE_DSN", "user:private@tcp(127.0.0.1:3306)/learn")
 	t.Setenv("LISTEN_ADDR", "127.0.0.1:0")
 }
@@ -28,6 +32,10 @@ func TestInvalidConfiguration(t *testing.T) {
 	}{
 		{"APP_ENV", "private", "APP_ENV"},
 		{"LEARN_ORIGIN_TOKEN", "", "LEARN_ORIGIN_TOKEN"},
+		{"LEARN_ADMIN_EMAIL", "not a private mailbox", "LEARN_ADMIN_EMAIL"},
+		{"LEARN_ADMIN_SUB", "private", "LEARN_ADMIN_SUB"},
+		{"LEARN_SESSION_KEY", strings.Repeat("a", 63), "LEARN_SESSION_KEY"},
+		{"LEARN_SESSION_KEY", "private", "LEARN_SESSION_KEY"},
 		{"LEARN_ORIGIN_TOKEN", "   ", "LEARN_ORIGIN_TOKEN"},
 		{"LEARN_ORIGIN_TOKEN", "private\ninvalid", "LEARN_ORIGIN_TOKEN"},
 		{"DATABASE_DSN", "", "DATABASE_DSN"},

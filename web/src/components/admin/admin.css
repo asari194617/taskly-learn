@@ -49,14 +49,18 @@
   min-height: 4rem;
   padding-block: var(--spacing-relative-spacing-lv4);
 }
-.learn-admin header strong,
+.learn-admin .admin-home,
 .admin-panel dd {
   display: flex;
   align-items: center;
   gap: var(--spacing-relative-spacing-lv3);
   font-weight: 700;
 }
-.learn-admin header strong {
+.admin-login {
+  margin-top: var(--admin-space);
+}
+.learn-admin .admin-home {
+  text-decoration: none;
   color: var(--color-text-accent-primary);
   font-size: 1.125rem;
 }
@@ -147,7 +151,9 @@
     --color-surface-accent-primary: var(--primary-green-30);
     --color-hover-contained-button: var(--primary-green-20);
     --color-active-contained-button: var(--primary-green-10);
-    --LinkButton--neutral-onHover-backgroundColor: var(--white-20-alpha);
-    --LinkButton--neutral-onActive-backgroundColor: var(--white-20-alpha);
+    --color-hover-neutral-button: var(--white-20-alpha);
+    --LinkButton--contained-onHover-backgroundColor: var(--primary-green-20);
+    --color-active-neutral-button: var(--white-20-alpha);
+    --LinkButton--contained-onActive-backgroundColor: var(--primary-green-10);
   }
 }

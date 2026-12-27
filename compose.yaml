@@ -35,6 +35,10 @@ services:
       - "127.0.0.1:${LEARN_API_PORT:-8080}:8080"
     environment:
       DATABASE_DSN: learn:learn_dev@tcp(db:3306)/learn?parseTime=true&charset=utf8mb4
+      LEARN_ORIGIN_TOKEN: ${LEARN_ORIGIN_TOKEN:-}
+      LEARN_ADMIN_EMAIL: ${LEARN_ADMIN_EMAIL:-}
+      LEARN_ADMIN_SUB: ${LEARN_ADMIN_SUB:-}
+      LEARN_SESSION_KEY: ${LEARN_SESSION_KEY:-}
       COHERE_API_KEY: ${COHERE_API_KEY:-}
       DEEPINFRA_API_KEY: ${DEEPINFRA_API_KEY:-}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}

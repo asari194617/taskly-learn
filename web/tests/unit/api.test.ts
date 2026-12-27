@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { catalog, check } from "../../src/lib/api";
+import { catalog, check, SessionExpired } from "../../src/lib/api";
 import { learnerEndpoint } from "../../src/lib/origins";
 
 const question = {
@@ -10,7 +10,11 @@ const question = {
 };
 const unit = { id: "se-1", title: "基本構文", questions: [question] };
 const subject = { id: "science-english", title: "科学技術英語", units: [unit] };
+const account = { id: "18446744073709551615", name: "受講者", admin: false };
+const auth = { account, progress: {} };
+const history = { last: true, correct: 1, daily: { 20001: 1 } };
 const solution = {
+  history,
   correct: true,
   method: "exact",
   model: "This graph shows the relationship between time and temperature.",
@@ -19,7 +23,7 @@ const solution = {
 };
 const fetchMock = vi.fn<typeof fetch>();
 const signal = new AbortController().signal;
-const submit = () => check(question.id, solution.model, signal);
+const submit = () => check(account.id, question.id, solution.model, signal);
 const invalid = /データを読み取れません/;
 
 beforeEach(() => {
@@ -32,22 +36,22 @@ afterEach(() => {
 });
 
 describe("production API", () => {
-  it("uses the dedicated endpoint without browser credentials for reading and grading", async () => {
+  it("uses the dedicated endpoint with browser credentials for reading and grading", async () => {
     vi.stubGlobal("location", { origin: "https://learn.taskly.iy0306.com" });
     fetchMock
-      .mockResolvedValueOnce(Response.json({ subjects: [subject] }))
+      .mockResolvedValueOnce(Response.json({ ...auth, subjects: [subject] }))
       .mockResolvedValueOnce(Response.json(solution));
     await catalog(signal);
     await submit();
     expect(fetchMock).toHaveBeenNthCalledWith(
       1,
       "https://api.learn.taskly.iy0306.com/api/catalog",
-      expect.objectContaining({ credentials: "omit", redirect: "error" }),
+      expect.objectContaining({ credentials: "include", redirect: "error" }),
     );
     expect(fetchMock).toHaveBeenNthCalledWith(
       2,
       "https://api.learn.taskly.iy0306.com/api/check",
-      expect.objectContaining({ credentials: "omit", method: "POST", redirect: "error" }),
+      expect.objectContaining({ credentials: "include", method: "POST", redirect: "error" }),
     );
   });
 
@@ -69,8 +73,8 @@ describe("catalog", () => {
       units: [{ ...unit, id: "p1", questions: [{ ...question, id: "p1_1", required: false }] }],
     };
     const source = { ...subject, units: [{ ...unit, questions: [{ ...question, ...solution }] }] };
-    fetchMock.mockResolvedValue(Response.json({ subjects: [source, second] }));
-    await expect(catalog(signal)).resolves.toEqual([subject, second]);
+    fetchMock.mockResolvedValue(Response.json({ ...auth, subjects: [source, second] }));
+    await expect(catalog(signal)).resolves.toEqual({ ...auth, subjects: [subject, second] });
     expect(fetchMock).toHaveBeenCalledWith(
       "/api/catalog",
       expect.objectContaining({ cache: "no-store" }),
@@ -89,7 +93,9 @@ describe("catalog", () => {
     { subjects: [{ ...subject, units: [{ ...unit, title: " " }] }] },
     { subjects: [{ ...subject, units: [unit, { ...unit, id: "u2" }] }] },
   ])("rejects invalid or ambiguous catalogs %j", async (payload) => {
-    fetchMock.mockResolvedValue(Response.json(payload));
+    fetchMock.mockResolvedValue(
+      Response.json(payload && !Array.isArray(payload) ? { ...auth, ...payload } : payload),
+    );
     await expect(catalog(signal)).rejects.toThrow(invalid);
   });
 
@@ -97,14 +103,14 @@ describe("catalog", () => {
     "rejects invalid question %j",
     async (change) => {
       const units = [{ ...unit, questions: [{ ...question, ...change }] }];
-      fetchMock.mockResolvedValue(Response.json({ subjects: [{ ...subject, units }] }));
+      fetchMock.mockResolvedValue(Response.json({ ...auth, subjects: [{ ...subject, units }] }));
       await expect(catalog(signal)).rejects.toThrow(invalid);
     },
   );
 
   it("distinguishes empty courses from temporary outages", async () => {
     fetchMock
-      .mockResolvedValueOnce(Response.json({ subjects: [] }))
+      .mockResolvedValueOnce(Response.json({ ...auth, subjects: [] }))
       .mockResolvedValueOnce(new Response("", { status: 503 }));
     await expect(catalog(signal)).rejects.toThrow(/教材がありません/);
     await expect(catalog(signal)).rejects.toThrow(/教材を読み込めません/);
@@ -119,14 +125,19 @@ describe("check", () => {
     ["ai", false],
     ["ai", true],
   ])("accepts %s with correct=%s", async (method, correct) => {
-    const result = { ...solution, method, correct };
+    const result = {
+      ...solution,
+      method,
+      correct,
+      history: { ...history, last: correct, correct: Number(correct) },
+    };
     fetchMock.mockResolvedValue(Response.json(result));
     await expect(submit()).resolves.toEqual(result);
     expect(fetchMock).toHaveBeenCalledWith(
       "/api/check",
       expect.objectContaining({
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", "X-Learn-Account": account.id },
         body: JSON.stringify({ questionId: question.id, answer: solution.model }),
         redirect: "error",
       }),
@@ -136,7 +147,9 @@ describe("check", () => {
   it("allows a 64-character ID, 500 Unicode characters and no alternatives", async () => {
     const result = { ...solution, alternatives: [] };
     fetchMock.mockResolvedValue(Response.json(result));
-    await expect(check("A".repeat(64), "𠮷".repeat(500), signal)).resolves.toEqual(result);
+    await expect(check(account.id, "A".repeat(64), "𠮷".repeat(500), signal)).resolves.toEqual(
+      result,
+    );
   });
 
   it.each([
@@ -145,13 +158,17 @@ describe("check", () => {
     [question.id, " \n　"],
     [question.id, "a".repeat(501)],
   ])("rejects invalid input before sending", async (id, answer) => {
-    await expect(check(id, answer, signal)).rejects.toThrow(/問題が見つかりません|1〜500文字/);
+    await expect(check(account.id, id, answer, signal)).rejects.toThrow(
+      /問題が見つかりません|1〜500文字/,
+    );
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it.each([
     { correct: "true" },
     { method: "pending" },
+    { history: undefined },
+    { history: { ...history, last: false, correct: 0 } },
     { method: "reject" },
     { correct: false },
     { model: " " },
@@ -199,7 +216,7 @@ describe("transport", () => {
   it("cancels a pending request when leaving the lesson", async () => {
     const stop = new AbortController();
     fetchMock.mockResolvedValue(Response.json(solution));
-    const pending = check(question.id, solution.model, stop.signal);
+    const pending = check(account.id, question.id, solution.model, stop.signal);
     stop.abort();
     await expect(pending).rejects.toThrow(/通信を中止/);
     expect(fetchMock.mock.calls[0][1]?.signal?.aborted).toBe(true);
@@ -221,5 +238,52 @@ describe("transport", () => {
     await vi.advanceTimersByTimeAsync(1);
     await rejected;
     expect(vi.getTimerCount()).toBe(0);
+  });
+});
+
+describe("authenticated study", () => {
+  it.each([401, 403])("requires a new session on status %i", async (status) => {
+    fetchMock.mockImplementation(async () => new Response(null, { status }));
+    await expect(catalog(signal)).rejects.toBeInstanceOf(SessionExpired);
+    await expect(submit()).rejects.toBeInstanceOf(SessionExpired);
+  });
+  it.each(["", "　 "])("falls back to a display name when none is provided", async (name) => {
+    fetchMock.mockResolvedValue(
+      Response.json({ subjects: [subject], account: { ...account, name }, progress: {} }),
+    );
+    expect((await catalog(signal)).account.name).toBe("Taskly ユーザー");
+  });
+  it.each(["0", "-1", "01", "18446744073709551616", "1e2", " 1"])(
+    "rejects non-canonical account %s",
+    async (id) => {
+      await expect(check(id, question.id, solution.model, signal)).rejects.toThrow(invalid);
+      expect(fetchMock).not.toHaveBeenCalled();
+    },
+  );
+  it.each([
+    { account: null },
+    { account: { ...account, admin: 0 } },
+    { account: { ...account, id: 1 } },
+    { account: { ...account, name: null } },
+    { progress: [] },
+    { progress: { "bad id": history } },
+    { progress: { [question.id]: null } },
+  ])("rejects malformed user data %#", async (changes) => {
+    fetchMock.mockResolvedValue(Response.json({ subjects: [subject], ...auth, ...changes }));
+    await expect(catalog(signal)).rejects.toThrow(invalid);
+  });
+  it("keeps only the display profile and history counters", async () => {
+    fetchMock.mockResolvedValue(
+      Response.json({
+        subjects: [subject],
+        account: { ...account, other: "unused" },
+        progress: { [question.id]: { ...history, answer: "ignored" } },
+      }),
+    );
+    await expect(catalog(signal)).resolves.toEqual({
+      subjects: [subject],
+      account,
+      progress: { [question.id]: history },
+    });
   });
 });

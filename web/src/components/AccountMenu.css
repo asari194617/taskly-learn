@@ -1,0 +1,84 @@
+.learn-account {
+  position: relative;
+  z-index: 2;
+  font-size: 15px;
+}
+.learn-account-trigger {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 44px;
+  padding-inline: 12px;
+  color: var(--teal);
+  background: var(--mint);
+  border-radius: 99px;
+}
+.learn-account-label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
+  overflow: hidden;
+}
+.learn-account-trigger bdi {
+  max-width: 7.5em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.learn-account-trigger[aria-expanded="true"] svg:last-child {
+  transform: rotate(180deg);
+}
+.learn-account-panel {
+  white-space: normal;
+  position: absolute;
+  inset-inline-end: 0;
+  top: calc(100% + 10px);
+  width: min(15rem, calc(100vw - 32px));
+  padding: 8px;
+  background: var(--surface);
+  border: 2px solid var(--line);
+  border-radius: 18px;
+  box-shadow:
+    0 4px 0 var(--line),
+    0 12px 28px #1020301c;
+}
+.learn-account-panel strong {
+  display: block;
+  overflow-wrap: anywhere;
+  margin: 0 6px 8px;
+  padding: 6px 6px 12px;
+  border-bottom: 2px solid var(--line);
+}
+.learn-account-panel :is(a, button) {
+  color: var(--ink);
+  font-weight: 800;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 44px;
+  padding: 6px 12px;
+  text-decoration: none;
+  border-radius: 10px;
+}
+.learn-account-panel :is(a, button):hover {
+  color: var(--teal);
+  background: var(--mint);
+}
+@container (max-width: 960px) {
+  .learn-account-trigger {
+    width: 44px;
+    padding: 0;
+  }
+  .learn-account-trigger bdi {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+  }
+  .learn-account-trigger svg:last-child {
+    display: none;
+  }
+}

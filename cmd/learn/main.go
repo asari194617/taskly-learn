@@ -16,6 +16,7 @@ import (
 
 	"github.com/asari194617/taskly-learn/internal/api"
 	"github.com/asari194617/taskly-learn/internal/grading"
+	"github.com/asari194617/taskly-learn/internal/identity"
 	"github.com/asari194617/taskly-learn/internal/observe"
 	"github.com/asari194617/taskly-learn/internal/store"
 	"github.com/go-sql-driver/mysql"
@@ -35,8 +36,7 @@ func main() {
 func run(ctx context.Context) error {
 	token := os.Getenv("LEARN_ORIGIN_TOKEN")
 	switch os.Getenv("APP_ENV") {
-	case "", "development", "test":
-	case "production", "qa", "staging":
+	case "", "development", "test", "production", "qa", "staging":
 		if strings.TrimSpace(token) == "" {
 			return errors.New("LEARN_ORIGIN_TOKEN is required")
 		}
@@ -65,13 +65,17 @@ func run(ctx context.Context) error {
 	db.SetConnMaxLifetime(4 * time.Minute)
 	db.SetConnMaxIdleTime(time.Minute)
 
+	sessions, err := identity.New(db)
+	if err != nil {
+		return err
+	}
 	metrics, err := observe.New()
 	if err != nil {
 		return err
 	}
 	defer metrics.Close()
 	grader := grading.NewRouter(os.Getenv("OPENAI_API_KEY"), os.Getenv("COHERE_API_KEY"), os.Getenv("DEEPINFRA_API_KEY"))
-	handler := api.New(store.New(db), grader, metrics, token)
+	handler := api.New(store.New(db), grader, metrics, token, sessions)
 	addr := os.Getenv("LISTEN_ADDR")
 	if addr == "" {
 		addr = ":8080"

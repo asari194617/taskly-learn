@@ -1,6 +1,9 @@
 import type { WritingResult } from "../components/Writing";
-import type { Subject } from "./learn";
+import { type Account, type History, type Subject, type Progress, readHistory } from "./learn";
 import { learnerEndpoint } from "./origins";
+
+export type Catalog = { subjects: Subject[]; account: Account; progress: Progress };
+export class SessionExpired extends Error {}
 
 const invalidData = "受信したデータを読み取れません。もう一度お試しください。";
 const invalidAnswer = "解答は1〜500文字で入力してください。";
@@ -14,7 +17,10 @@ function failure(status: number, grading: boolean) {
   return "採点できませんでした。もう一度送信してください。";
 }
 
-async function request(signal: AbortSignal, submission?: { questionId: string; answer: string }) {
+async function request(
+  signal: AbortSignal,
+  submission?: { accountId: string; questionId: string; answer: string },
+) {
   const controller = new AbortController();
   const cancel = () => controller.abort();
   if (signal.aborted) cancel();
@@ -26,14 +32,14 @@ async function request(signal: AbortSignal, submission?: { questionId: string; a
   try {
     controller.signal.throwIfAborted();
     response = await fetch(learnerEndpoint(submission ? "/api/check" : "/api/catalog"), {
-      credentials: "omit",
+      credentials: "include",
       signal: controller.signal,
       cache: "no-store",
       redirect: "error",
       ...(submission && {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(submission),
+        headers: { "Content-Type": "application/json", "X-Learn-Account": submission.accountId },
+        body: JSON.stringify({ questionId: submission.questionId, answer: submission.answer }),
       }),
     });
     if (response.ok) data = await response.json();
@@ -48,6 +54,7 @@ async function request(signal: AbortSignal, submission?: { questionId: string; a
     clearTimeout(timer);
     signal.removeEventListener("abort", cancel);
   }
+  if (response.status === 401 || response.status === 403) throw new SessionExpired();
   if (!response.ok) throw new Error(failure(response.status, Boolean(submission)));
   if (!object(data)) throw new Error(invalidData);
   return data;
@@ -75,13 +82,35 @@ function entries(value: unknown, ids: Set<string>) {
   });
 }
 
-export async function catalog(signal: AbortSignal): Promise<Subject[]> {
-  const { subjects } = await request(signal);
+function validAccountId(value: unknown): value is string {
+  return (
+    typeof value === "string" &&
+    /^[1-9]\d{0,19}$/.test(value) &&
+    BigInt(value) <= 18446744073709551615n
+  );
+}
+
+export async function catalog(signal: AbortSignal): Promise<Catalog> {
+  const { subjects, account, progress } = await request(signal);
+  if (
+    !object(account) ||
+    !validAccountId(account.id) ||
+    typeof account.name !== "string" ||
+    typeof account.admin !== "boolean" ||
+    !object(progress)
+  )
+    throw new Error(invalidData);
+  const histories: Progress = Object.create(null);
+  for (const [id, entry] of Object.entries(progress)) {
+    const history = readHistory(entry);
+    if (!validId(id) || !history) throw new Error(invalidData);
+    histories[id] = history;
+  }
   const unitIds = new Set<string>();
   const questionIds = new Set<string>();
   if (Array.isArray(subjects) && subjects.length === 0)
     throw new Error("現在、学習できる教材がありません。");
-  return entries(subjects, new Set()).map(({ id, data }) => {
+  const courses = entries(subjects, new Set()).map(({ id, data }) => {
     if (!text(data.title)) throw new Error(invalidData);
     const units = entries(data.units, unitIds).map(({ id, data }) => {
       if (!text(data.title)) throw new Error(invalidData);
@@ -95,6 +124,15 @@ export async function catalog(signal: AbortSignal): Promise<Subject[]> {
     });
     return { id, title: data.title, units };
   });
+  return {
+    subjects: courses,
+    account: {
+      id: account.id,
+      name: account.name.trim() || "Taskly ユーザー",
+      admin: account.admin,
+    },
+    progress: histories,
+  };
 }
 
 function validMethod(method: unknown, correct: boolean): method is string {
@@ -103,13 +141,23 @@ function validMethod(method: unknown, correct: boolean): method is string {
 }
 
 export async function check(
+  accountId: string,
   questionId: string,
   answer: string,
   signal: AbortSignal,
-): Promise<WritingResult> {
+): Promise<WritingResult & { history: History }> {
+  if (!validAccountId(accountId)) throw new Error(invalidData);
   if (!validId(questionId)) throw new Error(failure(404, true));
   if (!text(answer) || Array.from(answer).length > 500) throw new Error(invalidAnswer);
-  const { correct, method, model, alternatives, explanation } = await request(signal, {
+  const {
+    correct,
+    method,
+    model,
+    alternatives,
+    explanation,
+    history: entry,
+  } = await request(signal, {
+    accountId,
     questionId,
     answer,
   });
@@ -123,5 +171,7 @@ export async function check(
     new Set(alternatives).size !== alternatives.length
   )
     throw new Error(invalidData);
-  return { correct, method, model, alternatives, explanation };
+  const history = readHistory(entry);
+  if (!history || history.last !== correct) throw new Error(invalidData);
+  return { correct, method, model, alternatives, explanation, history };
 }
