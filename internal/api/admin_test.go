@@ -14,8 +14,7 @@ import (
 
 func TestAdminAggregatesGrading(t *testing.T) {
 
-	t.Setenv("COHERE_API_KEY", "cohere-fake")
-	t.Setenv("DEEPINFRA_API_KEY", " ")
+	t.Setenv("SAKURA_AI_ENGINE_API_KEY", "sakura-fake")
 	t.Setenv("OPENAI_API_KEY", "openai-fake")
 	t.Setenv("LEARN_REVISION", "test-revision")
 	g := &fakeGrader{}
@@ -40,10 +39,10 @@ func TestAdminAggregatesGrading(t *testing.T) {
 	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil || w.Code != 200 {
 		t.Fatal(err, w.Code)
 	}
-	if got.Revision != "test-revision" || !maps.Equal(got.Providers, map[string]bool{"cohere": true, "deepinfra": false, "openai": true}) || !maps.Equal(got.Grading, map[string]uint64{"ai": 1, "exact": 1, "alternative": 1, "reject": 1, "pending": 1}) {
+	if got.Revision != "test-revision" || !maps.Equal(got.Providers, map[string]bool{"sakura": true, "openai": true}) || !maps.Equal(got.Grading, map[string]uint64{"ai": 1, "exact": 1, "alternative": 1, "reject": 1, "pending": 1}) {
 		t.Fatalf("unexpected aggregates: %+v", got)
 	}
-	for _, s := range []string{administrator.user.Name, "cohere-fake", "openai-fake", "Iron", "鉄", "se-1-1"} {
+	for _, s := range []string{administrator.user.Name, "sakura-fake", "openai-fake", "Iron", "鉄", "se-1-1"} {
 		if strings.Contains(w.Body.String(), s) {
 			t.Fatal("non-aggregate field in report")
 		}

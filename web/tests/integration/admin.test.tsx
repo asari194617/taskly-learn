@@ -8,7 +8,7 @@ const unit = { id: "writing-1", title: "基本構文", total: 12, required: 4 };
 const subject = { id: "writing", title: "科学技術英語", units: [unit] };
 const report = {
   revision: "0123456789abcdef0123456789abcdef01234567",
-  providers: { cohere: true, deepinfra: false, openai: true },
+  providers: { sakura: true, openai: false },
   grading: { exact: 97, alternative: 29, reject: 8, ai: 13, pending: 0 },
   subjects: [subject],
 };
@@ -44,9 +44,8 @@ describe("administration", () => {
       ["AIを使わず不正解", "8件"],
       ["AIで判定", "13件"],
       ["判定保留", "0件"],
-      ["Cohere", "設定済み"],
-      ["OpenAI", "設定済み"],
-      ["DeepInfra", "未設定"],
+      ["さくらのAI Engine", "設定済み"],
+      ["OpenAI（フォールバック）", "未設定"],
     ]) {
       expect(screen.getByText(label).nextElementSibling).toHaveTextContent(value);
     }
@@ -122,7 +121,7 @@ describe("administration", () => {
     { ...report, revision: null },
     { ...report, grading: { ...report.grading, exact: -1 } },
     { ...report, grading: { ...report.grading, ai: 1.5 } },
-    { ...report, providers: { ...report.providers, cohere: "false" } },
+    { ...report, providers: { ...report.providers, sakura: "false" } },
     { ...report, subjects: {} },
     { ...report, subjects: [{ ...subject, units: null }] },
     { ...report, subjects: [{ ...subject, units: [{ ...unit, required: unit.total + 1 }] }] },

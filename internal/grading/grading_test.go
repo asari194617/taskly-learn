@@ -10,7 +10,7 @@ import (
 func TestCheckLocal(t *testing.T) {
 	// Without a key an attempted API call returns ErrPending, so successful
 	// local decisions also prove that no paid call is necessary.
-	g := New(" ")
+	g := New(" ", "")
 	const model = "The temperature rises by 5.2 degrees."
 	alts := []string{"The temperature increases by 5.2 degrees.", "There is a temperature rise of 5.2 degrees."}
 	for _, tc := range []struct{ answer, method string }{
@@ -46,7 +46,7 @@ func TestCheckLocal(t *testing.T) {
 func TestAnswerSize(t *testing.T) {
 	for _, n := range []int{500, 501} {
 		s := strings.Repeat("x", n)
-		ok, _, err := New("").Check(t.Context(), "", s, nil, s)
+		ok, _, err := New("", "").Check(t.Context(), "", s, nil, s)
 		if err != nil || ok != (n == 500) {
 			t.Errorf("length %d got %v, %v", n, ok, err)
 		}
@@ -87,7 +87,7 @@ func TestCandidateRouting(t *testing.T) {
 		{"The power is 1 MW.", "The power is 0 MW.", false},
 	} {
 		t.Run(tc.answer, func(t *testing.T) {
-			ok, method, err := New("").Check(t.Context(), "", tc.model, nil, tc.answer)
+			ok, method, err := New("", "").Check(t.Context(), "", tc.model, nil, tc.answer)
 			if ok || tc.candidate && err != ErrPending || !tc.candidate && (method != "reject" || err != nil) {
 				t.Fatalf("got (%v, %q, %v), candidate = %v", ok, method, err, tc.candidate)
 			}
@@ -96,7 +96,7 @@ func TestCandidateRouting(t *testing.T) {
 }
 
 func TestRollingWindow(t *testing.T) {
-	g := New("test")
+	g := New("test", "")
 	now := time.Now()
 	for i := range 30 {
 		if !g.acquire(now.Add(time.Duration(i) * time.Second)) {

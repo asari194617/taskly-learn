@@ -13,7 +13,7 @@ import (
 func setup(t *testing.T) {
 	t.Helper()
 	for _, key := range []string{
-		"COHERE_API_KEY", "DEEPINFRA_API_KEY", "OPENAI_API_KEY", "SENTRY_DSN", "DD_DOGSTATSD_URL", "DISCORD_WEBHOOK_URL",
+		"SAKURA_AI_ENGINE_API_KEY", "OPENAI_API_KEY", "SENTRY_DSN", "DD_DOGSTATSD_URL", "DISCORD_WEBHOOK_URL",
 		"APP_ENV", "LEARN_REVISION",
 	} {
 		t.Setenv(key, "")

@@ -19,9 +19,8 @@ type adminState struct {
 func newAdminState() *adminState {
 	return &adminState{
 		providers: map[string]bool{
-			"cohere":    strings.TrimSpace(os.Getenv("COHERE_API_KEY")) != "",
-			"deepinfra": strings.TrimSpace(os.Getenv("DEEPINFRA_API_KEY")) != "",
-			"openai":    strings.TrimSpace(os.Getenv("OPENAI_API_KEY")) != "",
+			"sakura": strings.TrimSpace(os.Getenv("SAKURA_AI_ENGINE_API_KEY")) != "",
+			"openai": strings.TrimSpace(os.Getenv("OPENAI_API_KEY")) != "",
 		},
 		counts: map[string]uint64{"exact": 0, "alternative": 0, "reject": 0, "ai": 0, "pending": 0},
 	}

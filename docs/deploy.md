@@ -21,11 +21,12 @@
 | production の Secret | `LEARN_ORIGIN_TOKEN` | API ホストと共有するランダムな値。Workers の Secret として配信 |
 | ホストの `private/api.env` | `LEARN_SESSION_KEY` | セッション暗号化用の鍵。インストール時に生成 |
 | ホストの `private/api.env` | `LEARN_ADMIN_EMAIL`、`LEARN_ADMIN_SUB` | 管理者の確認済みメールアドレスと Taskly ユーザー ID |
+| ホストの `private/api.env` | `SAKURA_AI_ENGINE_API_KEY`、`OPENAI_API_KEY` | 採点の優先プロバイダーと切り替え先のAPIキー |
 | production の Variable | `NEXT_PUBLIC_SENTRY_DSN` | ブラウザ用の公開 DSN |
 | production の Variable | `NEXT_PUBLIC_DD_APPLICATION_ID`、`NEXT_PUBLIC_DD_CLIENT_TOKEN`、`NEXT_PUBLIC_DD_SITE` | ブラウザ用の Datadog RUM 設定 |
 | リポジトリの Secret | `DISCORD_WEBHOOK_URL` | 本番障害通知用の Webhook |
 
-`NEXT_PUBLIC_` が付く値はビルドしたファイルから読み取れます。監視用の秘密鍵、Cohere、DeepInfra、OpenAI の API キー、DB パスワードは配備先ホストで管理します。[監視の設定](observability.md)も参照してください。
+`NEXT_PUBLIC_` が付く値はビルドしたファイルから読み取れます。監視用の秘密鍵、採点の API キー、DB パスワードは配備先ホストで管理します。[監視の設定](observability.md)も参照してください。
 
 ## 配備の流れ
 

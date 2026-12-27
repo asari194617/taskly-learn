@@ -6,7 +6,7 @@ import "./admin.css";
 
 export type Report = {
   revision: string;
-  providers: { cohere: boolean; deepinfra: boolean; openai: boolean };
+  providers: { sakura: boolean; openai: boolean };
   grading: { exact: number; alternative: number; reject: number; ai: number; pending: number };
   subjects: {
     id: string;
@@ -110,9 +110,8 @@ function Grading({ grading }: Pick<Report, "grading">) {
 
 function Providers({ providers }: Pick<Report, "providers">) {
   const entries = [
-    ["Cohere", providers.cohere],
-    ["DeepInfra", providers.deepinfra],
-    ["OpenAI", providers.openai],
+    ["さくらのAI Engine", providers.sakura],
+    ["OpenAI（フォールバック）", providers.openai],
   ] as const;
   return (
     <section className="admin-panel">

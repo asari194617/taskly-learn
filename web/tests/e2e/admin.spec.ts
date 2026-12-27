@@ -20,7 +20,7 @@ test("the admin menu opens aggregate data without exposing the origin token", as
   expect(response.headers()["cache-control"]).toContain("no-store");
   expect((await response.request().allHeaders())["x-learn-token"]).toBeUndefined();
   const report = await response.json();
-  expect(report.providers).toEqual({ cohere: false, deepinfra: false, openai: false });
+  expect(report.providers).toEqual({ sakura: false, openai: false });
   expect(report.subjects[0].units[0]).toEqual({
     id: "se-1",
     title: "基本構文",

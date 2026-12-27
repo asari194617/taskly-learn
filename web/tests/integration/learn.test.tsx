@@ -233,8 +233,9 @@ describe("writing", () => {
       }),
     );
     expect(await screen.findByRole("heading", { name: "正解！" })).toHaveFocus();
-    expect(screen.getByText(graded.alternatives[0])).toBeVisible();
-    expect(screen.getByText(graded.explanation)).toBeVisible();
+    expect(screen.getByText("模範解答")).toBeVisible();
+    expect(screen.queryByText(graded.alternatives[0])).not.toBeInTheDocument();
+    expect(screen.queryByText(graded.explanation)).not.toBeInTheDocument();
     expect(write).not.toHaveBeenCalled();
     expect(JSON.stringify(window.localStorage)).not.toContain(graded.model);
     await user.click(button("結果を見る"));

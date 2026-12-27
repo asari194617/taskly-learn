@@ -7,7 +7,7 @@ GitHub Actions が公開した Linux amd64 バイナリと Atlas のマイグレ
 Linux amd64、systemd、Docker Compose v2.30 以降、curl 7.84 以降、git、jq、openssl、flock、GNU tar を使用する。API は `127.0.0.1:3072` だけで待ち受け、MariaDB 11.8 は専用ネットワークのみに接続する。既存サービスの DB や Docker ボリュームを共用しない。
 
 1. レビュー済みの `compose.production.yaml` と `deploy/` をホストへ送り、親ディレクトリで `sudo bash deploy/install.sh production` を実行する。QA は引数を `qa` にする。設定は `/srv/taskly-learn` に配置される。再実行時もセッション鍵と DB の接続情報を保持する。ホスト用スクリプト、Compose、systemd の更新はこの手順で反映する。
-2. 管理者権限で `/srv/taskly-learn/private/api.env` を編集する。**本番ではタイマーを有効にする前に `LEARN_ADMIN_EMAIL` と `LEARN_ADMIN_SUB` の値を設定する。** Taskly Auth で確認済みの管理者アドレスを使い、`LEARN_ADMIN_SUB` にその利用者の数値 ID も設定する。Cohere、DeepInfra、OpenAI、Sentry、Discord の値もここに設定する。Datadog の送信先はホストの `/var/run/datadog/dsd.socket`。
+2. 管理者権限で `/srv/taskly-learn/private/api.env` を編集する。**本番ではタイマーを有効にする前に `LEARN_ADMIN_EMAIL` と `LEARN_ADMIN_SUB` の値を設定する。** Taskly Auth で確認済みの管理者アドレスを使い、`LEARN_ADMIN_SUB` にその利用者の数値 ID も設定する。採点用の `SAKURA_AI_ENGINE_API_KEY` と、切り替え先の `OPENAI_API_KEY` もここに設定する。Sentry と Discord の値も同じファイルで管理する。Datadog の送信先はホストの `/var/run/datadog/dsd.socket`。
 3. ホストで生成された `LEARN_ORIGIN_TOKEN` を GitHub の production 環境の同名の Secret に登録する。`LEARN_SESSION_KEY` はセッションの暗号化用にホストで生成する 64 桁の 16 進数であり、Worker や GitHub に渡さない。紛失や変更により既存セッションが使えなくなるため、ホストの秘密情報と一緒に安全に保管する。標準出力、ログ、コマンド引数に値を残さない。
 4. 本番では `api.taskly.iy0306.com` の TLS 用 server ブロックだけに `include /srv/taskly-learn/deploy/nginx.conf;` を追加する。元設定を退避し、`sudo nginx -t` が成功したら `sudo systemctl reload nginx` を実行する。
 5. 本番に限り `sudo systemctl enable --now taskly-learn.timer` を実行する。`sudo journalctl -u taskly-learn.service` と `curl -fsSi https://api.taskly.iy0306.com/learn/healthz` で、main の SHA と `X-Learn-Revision` が一致することを確認する。

@@ -17,8 +17,7 @@ function validReport(data: unknown): data is Report {
   const { revision, grading, providers, subjects } = data as Partial<Report>;
   return (
     typeof revision === "string" &&
-    typeof providers?.cohere === "boolean" &&
-    typeof providers.deepinfra === "boolean" &&
+    typeof providers?.sakura === "boolean" &&
     typeof providers.openai === "boolean" &&
     [grading?.exact, grading?.alternative, grading?.reject, grading?.ai, grading?.pending].every(
       count,

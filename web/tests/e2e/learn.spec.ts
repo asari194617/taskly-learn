@@ -155,7 +155,8 @@ test("keyboard users can reveal hints, submit normalized English and retain prog
   await page.keyboard.press("Enter");
   await expect(page.getByRole("heading", { name: "正解！" })).toBeFocused();
   await expect(page.getByText(model, { exact: true })).toBeVisible();
-  await expect(page.getByText(alternative, { exact: true })).toBeVisible();
+  await expect(page.getByText(alternative, { exact: true })).toHaveCount(0);
+  await expect(page.getByText("解説", { exact: true })).toHaveCount(0);
   await capture(page, "answer");
   await button(page, "次へ").press("Enter");
   await expect(answer).toHaveValue("");

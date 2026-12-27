@@ -4,7 +4,7 @@ import { AdminDashboard, type Report } from "./AdminDashboard";
 
 const report: Report = {
   revision: "sample",
-  providers: { cohere: true, deepinfra: true, openai: false },
+  providers: { sakura: true, openai: false },
   grading: { exact: 1240, alternative: 128, reject: 54, ai: 84, pending: 1 },
   subjects: [
     {
