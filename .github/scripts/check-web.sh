@@ -31,7 +31,15 @@ verify_site() {
     cmp -s "$assets/login.html" "$probe/login" &&
     grep -Eiq '<meta name="robots" content="([^"]*,[[:space:]]*)?noindex([,[:space:]"]|$)' "$probe/login" || return 1
   check="anonymous login redirect"
-  request /dev/null "$site/" |
+  redirects_to_login || return 1
+  check="protected page session round trip"
+  # A deliberately invalid cookie exercises the Worker-to-origin session check
+  # without a user credential. The Go API must reject it and the Worker must redirect.
+  redirects_to_login -H 'Cookie: __Secure-learn_session=learn-rollout-probe'
+}
+
+redirects_to_login() {
+  request /dev/null "$@" "$site/" |
     jq -e --arg site "$site" '.status == "303" and
         (.headers.location == ["/login"] or .headers.location == [$site + "/login"])' >/dev/null 2>&1
 }
