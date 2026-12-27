@@ -118,13 +118,39 @@ verify() {
     curl -fsS --max-time 8 -H @- -H 'CF-Connecting-IP: 127.0.0.1' \
       "http://127.0.0.1:$port/$path" | jq -e "$predicate" >/dev/null
 }
+start_candidate() {
+  # Share the wait budget across attempts. Never retry Atlas or readiness probes.
+  local deadline=$((SECONDS + 95)) delay remaining output
+  local transient='Error response from daemon: failed to set up container networking: '
+  transient+='failed to add interface (veth[[:xdigit:]]+) to sandbox: '
+  transient+='failed to get link by name "(veth[[:xdigit:]]+)": resource temporarily unavailable[[:space:]]*$'
+  for delay in 0 2 4; do
+    if (( delay )); then
+      (( SECONDS + delay < deadline )) || break
+      echo "Temporary Docker veth failure. Retrying candidate startup in ${delay}s." >&2
+      sleep "$delay" || return 1
+    fi
+    remaining=$((deadline - SECONDS))
+    (( remaining > 0 )) || break
+    if output=$(compose up -d --no-deps --wait --wait-timeout "$remaining" "$candidate" 2>&1); then
+      return 0
+    fi
+    # Only classify the final error. Never print raw Compose output to the journal.
+    if ! [[ ${output##*$'\n'} =~ $transient ]] || [[ ${BASH_REMATCH[1]} != "${BASH_REMATCH[2]}" ]]; then
+      echo 'Candidate startup failed outside the retry policy.' >&2
+      return 1
+    fi
+  done
+  echo 'Candidate startup retry budget exhausted.' >&2
+  return 1
+}
 drain_and_stop() {
   # Reloaded workers may still have requests using the previous route.
   # Keep their upstream running through the gateway's worker shutdown timeout.
   sleep 41
   compose stop "$1"
 }
-if ! compose up -d --no-deps --wait --wait-timeout 95 "$candidate" || ! verify "$port"; then
+if ! start_candidate || ! verify "$port"; then
   echo 'Candidate failed readiness. Inspect the schema before resuming.' >&2
   compose stop "$candidate"
   exit 1
