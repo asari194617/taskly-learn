@@ -1,5 +1,6 @@
 "use client";
 import Link from "next/link";
+import { controlEngineeringId, controlFigures } from "../../../lib/control-figures";
 import { learnPaths } from "../../../lib/learn-routes";
 import { VocabularyQuiz } from "../../../components/VocabularyQuiz";
 import { Writing } from "../../../components/Writing";
@@ -8,6 +9,7 @@ import { usePractice } from "./PracticeSession";
 export function PracticePage() {
   const {
     title,
+    subjectId,
     questions,
     index,
     attempt,
@@ -53,8 +55,13 @@ export function PracticePage() {
         total={questions.length}
         prompt={question.prompt}
         hint={question.hint}
-        format={question.format}
+        format={
+          subjectId === controlEngineeringId && question.format === "reading"
+            ? "choice"
+            : question.format
+        }
         passage={question.passage}
+        figure={controlFigures.get(question.id)}
         options={question.options}
         vocabulary={question.vocabulary}
         focusHeading={prepared || index > 0 || attempt > 0}

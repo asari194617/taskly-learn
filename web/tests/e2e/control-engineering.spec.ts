@@ -1,0 +1,41 @@
+import { capture, dismissGuide, expect, test } from "./fixtures";
+
+test("control engineering supports illustrated practice, grading and review", async ({ page }) => {
+  await page.goto("/");
+  await dismissGuide(page);
+  const subject = page.getByRole("combobox", { name: "科目" });
+  await subject.selectOption("ctrl-eng-1b");
+  await expect(page.getByRole("heading", { name: "制御工学IB" })).toBeVisible();
+  await expect(page.getByRole("button", { name: /必修\s*36問/ })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await expect(page.getByRole("button", { name: /全問\s*48問/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: /磁気浮上系とPD制御/ })).toBeVisible();
+  await capture(page, "control-engineering-course", false);
+
+  await page.getByRole("button", { name: /伝達関数と1次系の応答/ }).click();
+  const figure = page.getByRole("img", { name: /応答曲線 A、B、C/ });
+  await expect(page.getByRole("heading", { name: "選択問題" })).toBeVisible();
+  await expect(figure).toBeVisible();
+  await expect
+    .poll(() => figure.evaluate((image) => (image as HTMLImageElement).naturalWidth))
+    .toBeGreaterThan(0);
+  await expect(page.getByRole("progressbar")).toHaveAttribute("max", "3");
+  await capture(page, "control-engineering-practice");
+
+  await page.getByRole("radio", { name: "曲線 B", exact: true }).check();
+  await page.getByRole("button", { name: "答え合わせ" }).click();
+  await expect(page.getByRole("heading", { name: "不正解" })).toBeVisible();
+  await expect(page.getByText("解説", { exact: true })).toBeVisible();
+  await expect(page.getByText(/t = 1 s で約0.63/)).toBeVisible();
+  await page.getByRole("button", { name: "演習を閉じる" }).click();
+  await page.getByRole("link", { name: "復習", exact: true }).click();
+  await page.getByRole("button", { name: "復習をはじめる" }).click();
+  await expect(figure).toBeVisible();
+  await page.getByRole("radio", { name: "曲線 A", exact: true }).check();
+  await page.getByRole("button", { name: "答え合わせ" }).click();
+  await expect(page.getByRole("heading", { name: "正解！" })).toBeVisible();
+  await page.getByRole("button", { name: "演習を閉じる" }).click();
+  await expect(page.getByText("復習する問題はありません。")).toBeVisible();
+});
