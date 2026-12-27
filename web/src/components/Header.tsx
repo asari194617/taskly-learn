@@ -63,7 +63,7 @@ export function Header({ tab, onSelect, days, account }: HeaderProps) {
             <Flame />
             <span className="learn-streak-label">連続学習日数</span>
             <span>
-              {Math.max(0, days)}
+              <span className="learn-streak-count">{Math.max(0, days)}</span>
               <span className="learn-streak-unit">日</span>
             </span>
           </span>
