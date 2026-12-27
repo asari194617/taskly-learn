@@ -222,6 +222,60 @@ test("learning routes support history and unit links without replacing the docum
   await expect(page).toHaveURL("/records");
 });
 
+test("the mobile navigation stays at the bottom with three equal tap targets", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 740 });
+  await page.emulateMedia({ colorScheme: "dark" });
+  await page.goto("/");
+  await dismissGuide(page);
+  const navigation = page.getByRole("navigation", { name: "メインメニュー" });
+  const links = navigation.getByRole("link");
+  await expect(links).toHaveCount(3);
+  await expect(link(page, "学習")).toHaveAttribute("aria-current", "page");
+
+  for (const width of [320, 402, 830]) {
+    await page.setViewportSize({ width, height: 740 });
+    await expect(navigation).toHaveCSS("position", "fixed");
+    const bounds = await links.evaluateAll((items) =>
+      items.map((item) => {
+        const { left, width, height } = item.getBoundingClientRect();
+        return { center: left + width / 2, width, height };
+      }),
+    );
+    bounds.forEach((item, index) => {
+      expect(item.width).toBeCloseTo(width / 3, 1);
+      expect(item.center).toBeCloseTo(((index + 0.5) * width) / 3, 1);
+      expect(item.height).toBeGreaterThanOrEqual(44);
+    });
+  }
+
+  await page.setViewportSize({ width: 831, height: 740 });
+  await expect(navigation).toHaveCSS("position", "static");
+  await page.setViewportSize({ width: 402, height: 874 });
+  await page.mouse.move(0, 0);
+  await capture(page, "mobile-bottom-nav", false);
+
+  const lastUnit = button(page, /Unit 11 期末対策/);
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  await expect(lastUnit).toBeInViewport({ ratio: 1 });
+  const { top, bottom } = await navigation.evaluate((nav) => {
+    const rect = nav.getBoundingClientRect();
+    return { top: rect.top, bottom: rect.bottom };
+  });
+  expect(bottom).toBe(874);
+  expect(await lastUnit.evaluate((unit) => unit.getBoundingClientRect().bottom)).toBeLessThan(top);
+
+  await link(page, "復習").click();
+  await expect(page).toHaveURL("/review");
+  await expect(link(page, "復習")).toHaveAttribute("aria-current", "page");
+  await link(page, "学習記録").click();
+  await expect(page).toHaveURL("/records");
+  await expect(link(page, "学習記録")).toHaveAttribute("aria-current", "page");
+  await link(page, "学習").click();
+  await button(page, /Unit 1 基本構文/).click();
+  await expect(page).toHaveURL("/practice?unit=se-1");
+  await expect(navigation).toHaveCount(0);
+});
+
 test("the first visit guide can be reopened and dismissal is remembered for each account", async ({
   context,
   page,

@@ -3,7 +3,6 @@
   z-index: 2;
   background: var(--surface);
   border-bottom: 2px solid var(--line);
-  container-type: inline-size;
 }
 
 .learn-header .frame {
@@ -45,7 +44,7 @@
   gap: 8px;
   border-radius: 28px;
   min-height: 46px;
-  padding-inline: clamp(12px, 2.1cqi, 22px);
+  padding-inline: clamp(12px, 2.1vw, 22px);
   color: var(--muted);
   font-weight: 800;
   text-decoration: none;
@@ -88,16 +87,22 @@
   font-size: 16px;
 }
 
-@container (max-width: 830px) {
+@media (max-width: 830px) {
+  :root:has(.learn-header) {
+    --learn-bottom-nav-height: calc(4rem + env(safe-area-inset-bottom, 0px));
+    scroll-padding-block-end: var(--learn-bottom-nav-height);
+  }
+
   .learn-header .frame {
+    min-height: 60px;
     padding-inline: 16px;
     flex-wrap: wrap;
-    padding-block: 8px 12px;
+    padding-block: 8px;
     row-gap: 6px;
   }
 
   .learn-brand {
-    font-size: clamp(20px, 6.1cqi, 26px);
+    font-size: clamp(20px, 6.1vw, 26px);
     gap: 6px;
   }
 
@@ -107,22 +112,41 @@
   }
 
   .learn-header nav {
-    order: 1;
-    width: 100%;
-    justify-content: space-between;
-    gap: 3px;
+    position: fixed;
+    inset: auto 0 0;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    align-items: stretch;
+    gap: 0;
+    min-height: var(--learn-bottom-nav-height);
+    padding-block: 4px calc(4px + env(safe-area-inset-bottom, 0px));
+    padding-inline: max(env(safe-area-inset-left, 0px), env(safe-area-inset-right, 0px));
+    background: var(--surface);
+    border-top: 2px solid var(--line);
   }
 
   .learn-header nav a {
-    flex: 1 auto;
-    font-size: clamp(14px, 4cqi, 16px);
-    padding-inline: 4px;
+    flex-direction: column;
+    font-size: 0.8125rem;
+    padding-inline: 0;
     min-height: 44px;
-    gap: 5px;
+    gap: 2px;
+    border-radius: 12px;
+  }
+
+  .learn-header nav a:focus-visible {
+    outline-offset: -3px;
+  }
+
+  .learn-header nav a[aria-current] {
+    background: transparent;
   }
 
   .learn-header nav svg {
-    width: 18px;
+    width: 48px;
+    height: 28px;
+    padding: 3px 13px;
+    border-radius: 999px;
   }
 
   .learn-streak {
@@ -137,6 +161,10 @@
   .learn-streak-unit {
     font-size: 14px;
   }
+
+  .learn-header nav a[aria-current] svg {
+    background: var(--mint);
+  }
 }
 
 @media (prefers-color-scheme: dark) {
@@ -149,7 +177,7 @@
   }
 }
 
-@container (max-width: 360px) {
+@media (max-width: 360px) {
   .learn-header .frame {
     column-gap: 4px;
     padding-inline: 10px;
