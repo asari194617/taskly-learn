@@ -7,6 +7,8 @@ import {
   type Question,
   type Subject,
   type VocabularyTerm,
+  answerLength,
+  answerLimit,
   exerciseFormats,
   readHistory,
 } from "./learn";
@@ -16,7 +18,7 @@ export type Catalog = { subjects: Subject[]; account: Account; progress: Progres
 export class SessionExpired extends Error {}
 
 const invalidData = "受信したデータを読み取れません。もう一度お試しください。";
-const invalidAnswer = "解答は1〜500文字で入力してください。";
+const invalidAnswer = `解答は1〜${answerLimit}文字で入力してください。`;
 
 function failure(status: number, grading: boolean) {
   if (status === 429) return "送信回数の上限です。少し待ってから再試行してください。";
@@ -127,7 +129,7 @@ function readQuestion({ id, data }: { id: string; data: Record<string, unknown> 
     options.length < 2 ||
     options.length > 6 ||
     !options.every(
-      (option) => text(option) && option.trim() === option && Array.from(option).length <= 500,
+      (option) => text(option) && option.trim() === option && answerLength(option) <= answerLimit,
     ) ||
     new Set(options).size !== options.length
   )
@@ -207,7 +209,7 @@ export async function check(
 ): Promise<WritingResult & { history: History }> {
   if (!validAccountId(accountId)) throw new Error(invalidData);
   if (!validId(questionId)) throw new Error(failure(404, true));
-  if (!text(answer) || Array.from(answer).length > 500) throw new Error(invalidAnswer);
+  if (!text(answer) || answerLength(answer) > answerLimit) throw new Error(invalidAnswer);
   const {
     correct,
     method,
