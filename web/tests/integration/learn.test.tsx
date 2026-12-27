@@ -398,7 +398,7 @@ describe("account sessions", () => {
     expect(screen.getByRole("link", { name: "管理画面" })).toHaveAttribute("href", "/admin");
     api.mockResolvedValueOnce(new Response(null, { status: 401 }));
     await act(async () => {
-      window.dispatchEvent(new Event("focus"));
+      document.dispatchEvent(new Event("visibilitychange"));
     });
     expect(replace).toHaveBeenCalledWith("/login");
     expect(screen.queryByText(/アカウントメニュー/)).not.toBeInTheDocument();
@@ -438,7 +438,7 @@ describe("account sessions", () => {
     expect(screen.getByText(/学習記録はアカウントに保存/)).toBeVisible();
     api.mockResolvedValueOnce(Response.json({ ...catalog, progress: { [first.id]: corrected } }));
     await act(async () => {
-      window.dispatchEvent(new Event("focus"));
+      document.dispatchEvent(new Event("visibilitychange"));
     });
     expect(screen.getByText("50%")).toBeVisible();
     expect(screen.getByText("今日")).toHaveTextContent("2問");
@@ -446,6 +446,27 @@ describe("account sessions", () => {
 });
 
 describe("tab restoration", () => {
+  it("keeps the draft editable when focus returns and reuses the pending refresh", async () => {
+    const { user } = await start();
+    await user.type(input(), "My answer");
+    const refresh = Promise.withResolvers<Response>();
+    api.mockReturnValueOnce(refresh.promise);
+    act(() => {
+      window.dispatchEvent(new Event("blur"));
+      window.dispatchEvent(new Event("focus"));
+    });
+    act(() => {
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    expect(api).toHaveBeenCalledTimes(2);
+    expect(screen.queryByText("読み込み中…")).not.toBeInTheDocument();
+    await user.type(input(), " in progress");
+    await act(async () => {
+      refresh.resolve(Response.json(catalog));
+    });
+    expect(input()).toHaveValue("My answer in progress");
+  });
+
   it("retains a draft for the same account but discards it if the account changed while cached", async () => {
     const { user } = await start();
     await user.click(input());
@@ -454,13 +475,20 @@ describe("tab restoration", () => {
     act(() => {
       document.dispatchEvent(new Event("visibilitychange"));
     });
-    expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
-    api.mockResolvedValueOnce(Response.json(catalog));
+    expect(api).toHaveBeenCalledTimes(1);
+    const refresh = Promise.withResolvers<Response>();
+    api.mockReturnValueOnce(refresh.promise);
     hidden.mockReturnValue(false);
-    await act(async () => {
+    act(() => {
       document.dispatchEvent(new Event("visibilitychange"));
     });
-    expect(input()).toHaveValue("Draft for this user");
+    expect(api).toHaveBeenCalledTimes(2);
+    expect(screen.queryByText("読み込み中…")).not.toBeInTheDocument();
+    await user.type(input(), " in progress");
+    await act(async () => {
+      refresh.resolve(Response.json(catalog));
+    });
+    expect(input()).toHaveValue("Draft for this user in progress");
     act(() => {
       window.dispatchEvent(new Event("pagehide"));
     });
@@ -477,34 +505,56 @@ describe("tab restoration", () => {
     expect(input()).toHaveValue("");
   });
 
-  it("serializes a refocus refresh behind a pending grade and resets the results on account change", async () => {
+  it("keeps the learner's screen usable if a background refresh fails", async () => {
     const { user } = await start();
+    api.mockResolvedValueOnce(new Response(null, { status: 503 }));
+    await act(async () => {
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    await user.type(input(), "Still editing");
+    expect(input()).toHaveValue("Still editing");
+  });
+
+  it("restarts the refresh after grading and resets the results on account change", async () => {
+    const { user } = await start();
+    const refresh = Promise.withResolvers<Response>();
     const grade = Promise.withResolvers<Response>();
     api
+      .mockReturnValueOnce(refresh.promise)
       .mockReturnValueOnce(grade.promise)
       .mockResolvedValueOnce(Response.json({ ...catalog, account: { ...account, id: "12" } }));
+    act(() => {
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
     await user.click(input());
     await user.paste(graded.model);
     await user.click(button("答え合わせ"));
+    expect(api.mock.calls[1][1]?.signal?.aborted).toBe(true);
     act(() => {
-      window.dispatchEvent(new Event("focus"));
+      document.dispatchEvent(new Event("visibilitychange"));
     });
-    expect(api).toHaveBeenCalledTimes(2);
-    expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+    expect(api).toHaveBeenCalledTimes(3);
+    expect(input()).toBeVisible();
     await act(async () => {
       grade.resolve(Response.json(graded));
     });
-    expect(api).toHaveBeenCalledTimes(3);
+    expect(api).toHaveBeenCalledTimes(4);
     expect(button(/Unit 1\s*基本構文\s*0 \/ 1問/)).toBeEnabled();
     expect(screen.queryByText(graded.explanation)).not.toBeInTheDocument();
   });
 
-  it("ignores a slow response from a previous session while refocusing", async () => {
+  it("ignores a slow response superseded by a tab return", async () => {
     const stale = Promise.withResolvers<Response>();
     api.mockReturnValueOnce(stale.promise).mockResolvedValueOnce(Response.json(catalog));
     render(<Page />);
+    const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(true);
+    act(() => {
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    hidden.mockReturnValue(false);
     await act(async () => {
-      window.dispatchEvent(new Event("focus"));
+      document.dispatchEvent(new Event("visibilitychange"));
     });
     expect(api.mock.calls[0][1]?.signal?.aborted).toBe(true);
     await act(async () => {
