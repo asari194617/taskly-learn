@@ -316,13 +316,21 @@ describe("vocabulary in practice", () => {
     ],
   };
 
-  it("previews the terms, then shows inflected words inline without submitting an answer", async () => {
+  it("reviews missed translations before showing the first exercise", async () => {
     const { user } = await open({ subjects: [readingSubject] });
     await user.click(button("学習をはじめる"));
-    expect(screen.getByRole("heading", { name: "単語を確認" })).toHaveFocus();
-    expect(screen.getByText("switch off")).toBeVisible();
+    expect(screen.getByRole("heading", { name: "chamber" })).toHaveFocus();
+    expect(screen.queryByRole("button", { name: /問題へ進む/ })).not.toBeInTheDocument();
     expect(screen.queryByRole("radio")).not.toBeInTheDocument();
-    await user.click(button("問題へ進む"));
+    await user.click(button("電源が切れる"));
+    expect(screen.getByRole("heading", { name: "switch off" })).toHaveFocus();
+    await user.click(button("電源が切れる"));
+    expect(screen.getByRole("heading", { name: "間違えた単語の訳" })).toHaveFocus();
+    expect(screen.getByText("2問中 1問正解")).toBeVisible();
+    expect(screen.getByText("槽", { exact: true })).toBeVisible();
+    expect(screen.queryByText("switch off")).not.toBeInTheDocument();
+    expect(screen.queryByRole("radio")).not.toBeInTheDocument();
+    await user.click(button("訳を確認して問題へ進む"));
     expect(screen.getByRole("heading", { name: "技術英文の読解" })).toHaveFocus();
 
     const chamber = button("chamber");
@@ -345,6 +353,18 @@ describe("vocabulary in practice", () => {
     expect(api).toHaveBeenCalledTimes(1);
     await user.click(button("演習を閉じる"));
     expect(screen.getByRole("heading", { name: subject.title })).toBeVisible();
+  });
+
+  it("allows an all-correct quiz to finish without a missed-word list", async () => {
+    const { user } = await open({ subjects: [readingSubject] });
+    await user.click(button("学習をはじめる"));
+    await user.click(button("槽"));
+    await user.click(button("電源が切れる"));
+    expect(screen.getByRole("heading", { name: "全2問正解" })).toHaveFocus();
+    expect(screen.queryByRole("definition")).not.toBeInTheDocument();
+    expect(api).toHaveBeenCalledTimes(1);
+    await user.click(button("問題へ進む"));
+    expect(screen.getByRole("heading", { name: "技術英文の読解" })).toHaveFocus();
   });
 
   it("keeps the glossary in review and places the tooltip within the visible viewport", async () => {

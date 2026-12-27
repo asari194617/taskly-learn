@@ -8,7 +8,17 @@ const button = (page: Page, name: string | RegExp) =>
   page.getByRole("button", { name, exact: true });
 const link = (page: Page, name: string) => page.getByRole("link", { name, exact: true });
 const field = (page: Page) => page.getByRole("textbox", { name: "あなたの解答" });
-const begin = (page: Page) => button(page, "問題へ進む").click();
+const vocabularyChoices = (page: Page) =>
+  page.getByRole("group", { name: "日本語の意味を選んでください" });
+const proceed = (page: Page) => button(page, /問題へ進む$/);
+async function begin(page: Page) {
+  const quiz = page.getByRole("progressbar", { name: "現在の単語" });
+  const total = Number(await quiz.getAttribute("max"));
+  for (let index = 0; index < total; index++) {
+    await vocabularyChoices(page).getByRole("button").first().click();
+  }
+  await proceed(page).click();
+}
 const guide = (page: Page) => page.getByRole("dialog", { name: "Taskly Learn の使い方" });
 
 async function start(page: Page) {
@@ -108,15 +118,33 @@ test("the catalog withholds solutions and the API validates blank, unknown and o
   }
 });
 
-test("vocabulary precedes the questions and a focused word shows its translation", async ({
-  page,
-}) => {
+test("the vocabulary quiz reviews missed words before the first question", async ({ page }) => {
   await page.goto("/practice?unit=se-11");
-  await expect(page.getByRole("heading", { name: "単語を確認" })).toBeFocused();
-  await expect(page.getByText("槽、装置内の空間", { exact: true })).toBeVisible();
+  const catalog = await (await page.request.get("/api/catalog")).json();
+  const unit = catalog.subjects[0].units.find((value: { id: string }) => value.id === "se-11");
+  const words: { term: string; meaning: string }[] = unit.vocabulary;
+  expect(words).toHaveLength(13);
+  await expect(page.getByRole("heading", { name: words[0].term })).toBeFocused();
+  await expect(proceed(page)).toHaveCount(0);
+  const choices = vocabularyChoices(page);
+  await expect(choices.getByRole("button")).toHaveCount(3);
+  await capture(page, "vocabulary-quiz", false);
+  await choices.getByRole("button").filter({ hasNotText: words[0].meaning }).first().click();
+  for (const { term, meaning } of words.slice(1)) {
+    await expect(page.getByRole("heading", { name: term, exact: true })).toBeFocused();
+    await choices.getByRole("button", { name: meaning, exact: true }).click();
+  }
+  await expect(page.getByRole("heading", { name: "間違えた単語の訳" })).toBeFocused();
   await expect(page.getByRole("radio")).toHaveCount(0);
-  await capture(page, "vocabulary-review");
-  await begin(page);
+  await expect(page.getByText("13問中 12問正解")).toBeVisible();
+  const missed = page.locator(".vocabulary-list");
+  await expect(missed.getByText(words[0].term, { exact: true })).toBeVisible();
+  await expect(missed.getByText(words[0].meaning, { exact: true })).toBeVisible();
+  await expect(missed.getByText(words[1].term, { exact: true })).toHaveCount(0);
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  await capture(page, "vocabulary-missed", false);
+  await button(page, "訳を確認して問題へ進む").click();
   await expect(page.getByRole("heading", { name: "技術英文の読解" })).toBeFocused();
   const word = button(page, "switches off");
   await page.keyboard.press("Tab");
@@ -140,7 +168,7 @@ test.describe("touch vocabulary", () => {
     page,
   }) => {
     await page.goto("/practice?unit=se-11");
-    await button(page, "問題へ進む").tap();
+    await begin(page);
     await button(page, "chamber").tap();
     const tooltip = page.locator(".vocabulary-tooltip");
     await expect(tooltip).toBeVisible();
