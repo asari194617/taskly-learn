@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -101,6 +103,44 @@ func (g *fakeGrader) CheckTranslation(_ context.Context, prompt, _ string, _ []s
 	g.answer = answer
 	g.translationPrompt = prompt
 	return true, g.method, g.err
+}
+
+func TestHealthReportsOnlyCompletedRevision(t *testing.T) {
+	const revision = "0123456789abcdef0123456789abcdef01234567"
+	path := filepath.Join(t.TempDir(), "complete")
+	t.Setenv("LEARN_REVISION", revision)
+	t.Setenv("LEARN_DEPLOYED_FILE", path)
+	repo := &memoryRepo{}
+	h := New(repo, nil, &recorder{}, testOrigin, learner)
+	check := func(status int, live, deployed string) {
+		t.Helper()
+		w := serve(h, request("GET", "/healthz", ""))
+		if w.Code != status || w.Header().Get("X-Learn-Revision") != live ||
+			w.Header().Get("X-Learn-Deployed-Revision") != deployed {
+			t.Fatalf("health status %d, headers %v", w.Code, w.Header())
+		}
+		if status == 200 && w.Body.String() != "{\"status\":\"ok\"}\n" {
+			t.Fatalf("unexpected health body %q", w.Body.String())
+		}
+	}
+	check(200, revision, "")
+	for _, value := range []string{"old\n", revision + "\nextra\n", revision + "\n"} {
+		if err := os.WriteFile(path, []byte(value), 0644); err != nil {
+			t.Fatal(err)
+		}
+		if value == revision+"\n" {
+			check(200, revision, revision)
+		} else {
+			check(200, revision, "")
+		}
+	}
+	repo.dbErr = errors.New("offline")
+	check(503, "", "")
+	repo.dbErr = nil
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	check(200, revision, "")
 }
 
 func TestWritingPromptIncludesOptionalPassage(t *testing.T) {

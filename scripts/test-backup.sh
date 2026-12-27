@@ -16,7 +16,7 @@ echo APP_ENV=production > private/api.env
 cat > bin/flock <<'STUB'
 #!/usr/bin/env bash
 read -r marker <&9
-[[ "$*" == '-w 360 9' && $marker == marker ]] || exit 2
+[[ "$*" == '-w 600 9' && $marker == marker ]] || exit 2
 [[ ${FAIL:-} != lock ]]
 STUB
 cat > bin/date <<'STUB'

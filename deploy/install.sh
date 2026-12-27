@@ -8,7 +8,7 @@ environment=${1:?production or qa}
 for tool in openssl docker jq git curl flock; do command -v "$tool" >/dev/null; done
 cd "$(dirname "$0")/.."
 base=/srv/taskly-learn
-install -d -m 0755 "$base" "$base/deploy"
+install -d -m 0755 "$base" "$base/deploy" "$base/deployment"
 # Keep environment and scripts consistent with respect to an in-flight apply.
 exec 9>"$base/deploy.lock"
 flock -n 9 || { echo 'Deployment in progress.' >&2; exit 1; }

@@ -85,6 +85,9 @@ if uses_sessions; then
     exit 1
   fi
 fi
+# A failed or interrupted redeployment must not reuse a previous confirmation.
+install -d -m 0755 deployment
+rm -f deployment/complete
 compose up -d --no-recreate --wait --wait-timeout 130 db
 compose exec -T db sh -ec 'MYSQL_PWD="$MARIADB_ROOT_PASSWORD" mariadb -uroot' < private/runtime.sql
 backup="backups/$(date -u +%Y%m%d%H%M%S)-$sha.sql.gz"
@@ -181,6 +184,9 @@ else
 fi
 printf '%s\n' "$sha" > current.new
 chmod 0644 current.new
+install -m 0644 current.new deployment/complete.new
 mv current.new current
 rm needs-recovery
+# Only this last rename authorizes the Web rollout. Keep recovery data private.
+mv -T deployment/complete.new deployment/complete
 echo "Taskly Learn ready at $sha"

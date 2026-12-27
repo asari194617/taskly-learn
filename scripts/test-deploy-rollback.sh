@@ -15,7 +15,9 @@ run_case() (
   mkdir "$tmp/$scenario"
   cd "$tmp/$scenario"
   cp -R "$root/deploy" .
-  mkdir -p releases backups private routing staged/migrations
+  mkdir -p releases backups private routing staged/migrations deployment
+  # Even a stale marker for this same SHA must disappear before a retry.
+  printf '%s\n' "$new" > deployment/complete
   printf '%s\n' "$old" > current
   printf "set \$learn_api %s;\n" "$initial" > routing/active.conf
   printf 'APP_ENV=qa\nLEARN_ADMIN_EMAIL=test@example.invalid\nLEARN_SESSION_KEY=%064d\n' 1 > private/api.env
@@ -27,7 +29,13 @@ run_case() (
   # Start in the fixture and do not let the applier change to the real host.
   cd() { [[ "$1" == /srv/taskly-learn ]]; }
   flock() { :; }
-  mv() { if [[ $1 == -T ]]; then shift; fi; command mv "$@"; }
+  mv() {
+    if [[ $1 == -T ]]; then shift; fi
+    if [[ $2 == deployment/complete ]]; then
+      [[ ! -e needs-recovery && $(<current) == "$new" ]] || return 1
+    fi
+    command mv "$@"
+  }
   sleep() {
     case "$1" in
       41) echo drain >> events ;;
@@ -39,6 +47,7 @@ run_case() (
   }
   gateway_revision=$old
   docker() {
+    [[ ! -e deployment/complete ]] || return 1
     case "$*" in
       *' --no-deps atlas') echo atlas >> startup ;;
       *' up -d --no-deps --wait --wait-timeout '*)
@@ -69,7 +78,9 @@ run_case() (
         else
           gateway_revision=$new
         fi ;;
-      *' stop '*) echo "stop ${!#}" >> events ;;
+      *' stop '*)
+        echo "stop ${!#}" >> events
+        [[ $scenario != stop-failed ]] ;;
       *mariadb-dump*) echo 'fixture dump' ;;
     esac
   }
@@ -90,7 +101,7 @@ run_case() (
         cat >/dev/null
         if [[ ${!#} == *:3073/* ]]; then
           case "$scenario" in
-            success|candidate-health|gateway-health|network-recovered) ;;
+            success|candidate-health|gateway-health|network-recovered|stop-failed) ;;
             *) return 1 ;;
           esac
         fi
@@ -122,12 +133,16 @@ run_case() (
   awk '$1 < 1 || $1 > (NR == 1 ? 95 : NR == 2 ? 93 : 89) {exit 1}' waits
   if [[ $scenario == success || $scenario == network-recovered ]]; then
     [[ $status == 0 && $(<current) == "$new" && ! -e needs-recovery ]] || return 1
+    cmp current deployment/complete
+    [[ -n $(find deployment/complete -perm 0644) ]] || return 1
     [[ $(<events) == $'drain\nstop '"$initial" ]]
   else
-    [[ $status == 1 && $(<current) == "$old" ]] || return 1
+    [[ $status == 1 && $(<current) == "$old" && ! -e deployment/complete ]] || return 1
     grep -qx "previous=$old" needs-recovery
     grep -qx "release=$new" needs-recovery
-    if [[ $scenario == candidate-health || $scenario == network-* || $scenario == unhealthy ]]; then
+    if [[ $scenario == stop-failed ]]; then
+      [[ $(<events) == $'drain\nstop '"$initial" ]]
+    elif [[ $scenario == candidate-health || $scenario == network-* || $scenario == unhealthy ]]; then
       [[ $(<routing/active.conf) == "set \$learn_api $initial;" ]] || return 1
       [[ $(<events) == "stop $replacement" ]]
     elif [[ $scenario == restored || $scenario == gateway-health ]]; then
@@ -139,6 +154,7 @@ run_case() (
 )
 
 run_case success api api-next
+run_case stop-failed api-next api
 run_case restored api-next api
 run_case reload-failed api api-next
 run_case wrong-revision api api-next

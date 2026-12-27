@@ -5,7 +5,7 @@ umask 077
 export LC_ALL=C
 cd /srv/taskly-learn
 exec 9<deploy.lock
-flock -w 360 9 || { echo 'Timed out waiting for deployment.' >&2; exit 1; }
+flock -w 600 9 || { echo 'Timed out waiting for deployment.' >&2; exit 1; }
 [[ ! -e needs-recovery ]] || { echo 'A deployment needs operator review.' >&2; exit 1; }
 export LEARN_REVISION
 LEARN_REVISION=$(<current)

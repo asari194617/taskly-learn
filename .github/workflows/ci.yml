@@ -47,6 +47,7 @@ jobs:
         run: |
           bash scripts/test-deploy-rollback.sh
           bash scripts/test-backup.sh
+          bash .github/scripts/check-api.test.sh
           bash .github/scripts/roll-web.test.sh
           bash .github/scripts/test-alert.sh
       - run: go vet ./...

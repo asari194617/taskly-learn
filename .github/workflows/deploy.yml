@@ -35,7 +35,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: bash .github/scripts/publish-api.sh
-      - name: Verify Atlas application and API revision
+      - name: Verify host deployment completion and API revision
         id: ready
         run: bash .github/scripts/check-api.sh
 
@@ -133,7 +133,7 @@ jobs:
         run: |
           set -euo pipefail
           if [[ "$READY" == success ]]; then
-            result="適用確認済み（差分なしを含む）。対象の API と DB の疎通を確認しました。"
+            result="適用確認済み（差分なしを含む）。ホストの配備完了と対象 API から DB への疎通を確認しました。"
           elif [[ "$PUBLISHED" == success ]]; then
             result="適用結果を確認できませんでした。本番の Atlas と配備ログを確認してください。"
           else

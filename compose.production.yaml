@@ -57,6 +57,8 @@ services:
     entrypoint: ["/usr/local/bin/learn"]
     volumes:
       - ./releases/${LEARN_REVISION:?revision}/learn:/usr/local/bin/learn:ro
+      # Mount the directory so a host-side rename is visible to both API slots.
+      - ./deployment:/run/taskly-learn:ro
       - /var/run/datadog:/var/run/datadog:ro
     # Keep the session key and admin identity local to the API container.
     env_file:
@@ -64,6 +66,7 @@ services:
         format: raw
     environment:
       LEARN_REVISION: ${LEARN_REVISION:?revision}
+      LEARN_DEPLOYED_FILE: /run/taskly-learn/complete
       LISTEN_ADDR: ":8080"
       GOMEMLIMIT: 90MiB
     ports:

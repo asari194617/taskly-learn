@@ -41,14 +41,15 @@ type Metrics interface {
 }
 
 type handler struct {
-	repo     Repository
-	grader   Grader
-	metrics  Metrics
-	token    string
-	revision string
-	requests limiter
-	admin    *adminState
-	auth     Authenticator
+	repo         Repository
+	grader       Grader
+	metrics      Metrics
+	token        string
+	revision     string
+	deployedFile string
+	requests     limiter
+	admin        *adminState
+	auth         Authenticator
 }
 
 type result struct {
@@ -78,7 +79,8 @@ const appOrigin = "https://learn.taskly.iy0306.com"
 func New(repo Repository, grader Grader, metrics Metrics, token string, auth Authenticator) http.Handler {
 	return &handler{
 		repo: repo, grader: grader, metrics: metrics, token: token, auth: auth,
-		revision: os.Getenv("LEARN_REVISION"), admin: newAdminState(),
+		revision: os.Getenv("LEARN_REVISION"), deployedFile: os.Getenv("LEARN_DEPLOYED_FILE"),
+		admin: newAdminState(),
 	}
 }
 

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"os"
 	"strings"
 	"time"
 
@@ -122,6 +123,13 @@ func (h *handler) probe(w http.ResponseWriter, r *http.Request, ready bool) bool
 		}
 		if h.revision != "" {
 			w.Header().Set("X-Learn-Revision", h.revision)
+			// Candidate health must succeed before the host can finish the rollout.
+			// Read at request time and only echo the configured revision.
+			if h.deployedFile != "" {
+				if data, err := os.ReadFile(h.deployedFile); err == nil && string(data) == h.revision+"\n" {
+					w.Header().Set("X-Learn-Deployed-Revision", h.revision)
+				}
+			}
 		}
 	}
 	return respond(w, http.StatusOK, map[string]string{"status": "ok"})

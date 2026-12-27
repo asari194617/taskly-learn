@@ -1,0 +1,59 @@
+#!/usr/bin/env bash
+# Simulate the public health endpoint without touching a host or waiting for a timer.
+set -euo pipefail
+scripts=$(cd "$(dirname "$0")" && pwd)
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+export GITHUB_SHA=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+
+# Functions are called by the sourced deployment check.
+# shellcheck disable=SC2329
+probe_case() (
+  local scenario=$1 expected=$2 expected_calls=$3
+  local calls="$tmp/$scenario"
+  touch "$calls"
+  sleep() {
+    [[ "$1" == 10 ]] || return 1
+    # Simulate a slow host and advance the deadline without wall-clock sleeps.
+    SECONDS=$((SECONDS + 100))
+  }
+  curl() {
+    [[ "$*" == *'%{header_json}'* ]] || return 1
+    echo request >> "$calls"
+    local live=$GITHUB_SHA deployed=$GITHUB_SHA status=200 error=0
+    case "$scenario" in
+      draining) deployed='' ;;
+      rolled-back) live=previous ;;
+      stale) deployed=previous ;;
+      failed) error=22 ;;
+      redirect) status=302 ;;
+      slow)
+        if (( $(wc -l < "$calls") <= 6 )); then deployed=''; fi ;;
+      interrupted)
+        if (( $(wc -l < "$calls") == 2 )); then error=28; fi ;;
+    esac
+    printf '{"status":"%s","headers":{"x-learn-revision":["%s"]' "$status" "$live"
+    if [[ -n "$deployed" ]]; then printf ',"x-learn-deployed-revision":["%s"]' "$deployed"; fi
+    printf '}}\n'
+    return "$error"
+  }
+  set +e
+  # shellcheck disable=SC1091
+  (source "$scripts/check-api.sh") > "$tmp/log" 2>&1
+  result=$?
+  set -e
+  if (( result != expected || $(wc -l < "$calls") != expected_calls )); then
+    echo "Unexpected result for $scenario ($result)" >&2
+    cat "$tmp/log" >&2
+    return 1
+  fi
+)
+probe_case draining 1 8
+probe_case rolled-back 1 8
+probe_case stale 1 8
+probe_case failed 1 8
+probe_case redirect 1 8
+probe_case slow 0 8
+probe_case interrupted 0 4
+probe_case success 0 2
+echo 'Deployment completion checks passed.'
