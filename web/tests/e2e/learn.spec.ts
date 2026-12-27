@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { capture, expect, test, identify, uniqueSubject } from "./fixtures";
+import { capture, dismissGuide, expect, test, identify, uniqueSubject } from "./fixtures";
 
 const first = "このグラフは時間と温度の関係を示している。";
 const model = "This graph shows the relationship between time and temperature.";
@@ -7,9 +7,11 @@ const alternative = "This graph shows how temperature changes over time.";
 const button = (page: Page, name: string | RegExp) =>
   page.getByRole("button", { name, exact: true });
 const field = (page: Page) => page.getByRole("textbox", { name: "あなたの解答" });
+const guide = (page: Page) => page.getByRole("dialog", { name: "Taskly Learn の使い方" });
 
 async function start(page: Page) {
   await page.goto("/");
+  await dismissGuide(page);
   await button(page, "学習をはじめる").click();
   await expect(page.getByText(first)).toBeVisible();
 }
@@ -44,11 +46,50 @@ test("the catalog withholds solutions and the API validates blank, unknown and o
   }
 });
 
+test("the first visit guide can be reopened and dismissal is remembered for each account", async ({
+  context,
+  page,
+  subject,
+}) => {
+  await page.goto("/");
+  await expect(guide(page)).toBeVisible();
+  const heading = guide(page).getByRole("heading", { level: 2 });
+  await expect(heading).toBeFocused();
+  await button(page, "学習をはじめる").focus();
+  await expect(heading).toBeFocused();
+  await capture(page, "guide", false);
+  await dismissGuide(page);
+  await expect(button(page, "使い方ガイド")).toBeFocused();
+
+  await page.reload();
+  await expect(button(page, "学習をはじめる")).toBeVisible();
+  await expect(guide(page)).toHaveCount(0);
+  await button(page, "使い方ガイド").click();
+  await expect(guide(page)).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(guide(page)).toHaveCount(0);
+  await expect(button(page, "使い方ガイド")).toBeFocused();
+
+  await identify(context, uniqueSubject());
+  await page.reload();
+  await expect(guide(page)).toBeVisible();
+  await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent("pagehide")));
+  await expect(guide(page)).toHaveCount(0);
+  await identify(context, subject);
+  await page.evaluate(() =>
+    window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true })),
+  );
+  await expect(button(page, "学習をはじめる")).toBeVisible();
+  await expect(guide(page)).toHaveCount(0);
+});
+
 test("keyboard users can reveal hints, submit normalized English and retain progress across reloads", async ({
   page,
+  subject,
 }) => {
   await page.goto("/");
   await expect(page.locator('meta[name="robots"]').first()).toHaveAttribute("content", /noindex/);
+  await dismissGuide(page);
   await expect(button(page, "学習をはじめる")).toBeVisible();
   await capture(page, "course");
   await button(page, "学習をはじめる").press("Enter");
@@ -71,8 +112,11 @@ test("keyboard users can reveal hints, submit normalized English and retain prog
   await expect(answer).toHaveValue("");
   await expect(page.getByText("このポンプは故障しているようだ。")).toBeVisible();
   await button(page, "演習を閉じる").click();
+  // A learner with account history skips automatic display even on a fresh browser.
+  await page.evaluate((id) => localStorage.removeItem(`taskly.learn.guide.seen.${id}`), subject);
   await page.reload();
   await expect(button(page, /Unit 1 基本構文 1 \/ 4問/)).toBeVisible();
+  await expect(guide(page)).toHaveCount(0);
   await button(page, "つづきから").click();
   await expect(page.getByText("このポンプは故障しているようだ。")).toBeVisible();
 });
@@ -99,6 +143,10 @@ test("wrong answers are reviewable on mobile, with length enforcement and no ove
 }) => {
   await page.setViewportSize({ width: 360, height: 740 });
   await page.goto("/");
+  await expect(guide(page)).toBeVisible();
+  expect(await guide(page).evaluate((dialog) => dialog.scrollWidth)).toBeLessThanOrEqual(328);
+  await capture(page, "guide-mobile", false);
+  await dismissGuide(page);
   await expect(button(page, /Unit 7 関係代名詞/)).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
   await capture(page, "mobile");
@@ -163,7 +211,9 @@ test("a transient catalog outage can be retried without refreshing", async ({ pa
   await page.route("**/api/catalog", (route) => route.abort(), { times: 1 });
   await page.goto("/");
   await expect(page.getByRole("main").getByRole("alert")).toHaveText(/通信できませんでした/);
+  await expect(guide(page)).toHaveCount(0);
   await button(page, "再読み込み").click();
+  await dismissGuide(page);
   await expect(button(page, /必修 28問/)).toHaveAttribute("aria-pressed", "true");
   await expect(button(page, /Unit 1 基本構文/)).toBeVisible();
 });
@@ -192,6 +242,8 @@ test("rate limiting preserves the answer and an invalid response cannot award cr
 test("the course and exercise follow the system color scheme", async ({ page }) => {
   await page.emulateMedia({ colorScheme: "dark" });
   await page.goto("/");
+  await expect(guide(page)).toHaveCSS("background-color", "rgb(27, 46, 64)");
+  await dismissGuide(page);
   await expect(button(page, "学習をはじめる")).toBeVisible();
   const body = page.locator("body");
   await expect(body).toHaveCSS("background-color", "rgb(16, 30, 43)");
@@ -220,6 +272,7 @@ test("the same account syncs progress between browsers despite unavailable local
     await identify(second, subject);
     const other = await second.newPage();
     await other.goto("/");
+    await dismissGuide(other);
     await expect(button(other, /Unit 1 基本構文 0 \/ 4問/)).toBeVisible();
     await page.addInitScript(() => {
       Object.defineProperty(window, "localStorage", {
@@ -240,6 +293,7 @@ test("the same account syncs progress between browsers despite unavailable local
     await expect(page.getByRole("heading", { name: "正解！" })).toBeVisible();
     await page.reload();
     await expect(button(page, /Unit 1 基本構文 1 \/ 4問/)).toBeVisible();
+    await expect(guide(page)).toHaveCount(0);
 
     // Trigger the refresh signal explicitly because headless tabs can remain focused.
     await other.evaluate(() => window.dispatchEvent(new Event("focus")));
@@ -271,6 +325,7 @@ test("switching accounts isolates progress and rejects a stale tab submission", 
   expect((await pending).status()).toBe(401);
   await expect(page).toHaveURL(/\/login$/);
   await page.goto("/");
+  await dismissGuide(page);
   await expect(button(page, /Unit 1 基本構文 0 \/ 4問/)).toBeVisible();
   const other = await (await page.request.get("/api/catalog")).json();
   expect(other.account.id).toBe(otherID);

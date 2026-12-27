@@ -1,4 +1,4 @@
-import { capture, expect, test } from "./fixtures";
+import { capture, dismissGuide, expect, test } from "./fixtures";
 
 test.describe("guest", () => {
   test.use({ role: "guest" });
@@ -13,6 +13,7 @@ test.describe("guest", () => {
     await expect(login).toHaveAttribute("href", /\/auth\/start/);
     await capture(page, "login");
     await login.click();
+    await dismissGuide(page);
     const menu = page.getByRole("button", { name: /アカウントメニュー/ });
     await expect(menu).toBeVisible();
     const me = await (await page.request.get("/api/catalog")).json();

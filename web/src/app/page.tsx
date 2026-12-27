@@ -1,9 +1,10 @@
 "use client";
 import { useState, useEffect, useRef, useCallback } from "react";
 import { flushSync } from "react-dom";
-import { ListChecks, RotateCcw, Target, Trophy } from "lucide-react";
+import { CircleHelp, ListChecks, RotateCcw, Target, Trophy } from "lucide-react";
 import { Course } from "../components/Course";
 import { Header, type Tab } from "../components/Header";
+import { LearnGuide } from "../components/LearnGuide";
 import { Mascot } from "../components/Mascot";
 import { UnitTile } from "../components/UnitTile";
 import { Writing, type WritingResult } from "../components/Writing";
@@ -127,6 +128,7 @@ export default function Home() {
           <Study
             key={data.account.id}
             data={data}
+            active={status === "ready"}
             busy={busy}
             setBusy={setBusy}
             updateHistory={updateHistory}
@@ -140,6 +142,7 @@ export default function Home() {
 
 type StudyProps = {
   data: Catalog;
+  active: boolean;
   busy: boolean;
   setBusy: (value: boolean) => void;
   updateHistory: (id: string, history: History) => void;
@@ -148,11 +151,22 @@ type StudyProps = {
 
 function Study({
   data: { subjects, account, progress },
+  active,
   busy,
   setBusy,
   updateHistory,
   expire,
 }: StudyProps) {
+  const guideSeenKey = `taskly.learn.guide.seen.${account.id}`;
+  const [guideOpen, setGuideOpen] = useState(() => {
+    if (Object.keys(progress).length > 0) return false;
+    try {
+      return localStorage.getItem(guideSeenKey) !== "1";
+    } catch {
+      return true;
+    }
+  });
+  const guideButton = useRef<HTMLButtonElement>(null);
   const [tab, select] = useState<Tab>("study");
   const [subjectId, switchSubject] = useState(subjects[0].id);
   const subject = subjects.find((s) => s.id === subjectId) ?? subjects[0];
@@ -167,6 +181,15 @@ function Study({
     setResult(undefined);
     setError("");
     topOfPage();
+  }
+  function dismissGuide() {
+    setGuideOpen(false);
+    guideButton.current?.focus({ preventScroll: true });
+    try {
+      localStorage.setItem(guideSeenKey, "1");
+    } catch {
+      // The learner can continue even when this browser cannot remember the dismissal.
+    }
   }
   async function submit(q: Question, answer: string) {
     if (request.current) return;
@@ -272,6 +295,7 @@ function Study({
   return (
     <>
       <Header account={account} tab={tab} days={score.days} onSelect={select} />
+      {active && guideOpen && <LearnGuide onDismiss={dismissGuide} />}
       <main className="frame home">
         {subjects.length > 1 && (
           <select
@@ -296,6 +320,16 @@ function Study({
                 onStart={() => begin(unitName(current), practice)}
               />
             )}
+            <button
+              ref={guideButton}
+              className="guide-link"
+              type="button"
+              aria-haspopup="dialog"
+              onClick={() => setGuideOpen(true)}
+            >
+              <CircleHelp size={18} aria-hidden="true" />
+              使い方ガイド
+            </button>
             <div className="heading">
               <h2>
                 <ListChecks aria-hidden="true" />

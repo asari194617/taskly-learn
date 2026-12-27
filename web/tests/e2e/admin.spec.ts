@@ -1,4 +1,4 @@
-import { capture, expect, test } from "./fixtures";
+import { capture, dismissGuide, expect, test } from "./fixtures";
 
 test.use({ role: "admin" });
 
@@ -10,6 +10,7 @@ test("the admin menu opens aggregate data without exposing the origin token", as
   const direct = await page.request.get("http://127.0.0.1:3473/api/admin");
   expect(direct.status()).toBe(403);
   await page.goto("/");
+  await dismissGuide(page);
   await page.getByRole("button", { name: /アカウントメニュー/ }).click();
   await capture(page, "account");
   const pending = page.waitForResponse("**/api/admin");

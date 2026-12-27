@@ -43,14 +43,18 @@ export const test = base.extend<{ role: Role; subject: string; measure: undefine
   ],
 });
 
-export async function capture(page: Page, name: string) {
+export async function capture(page: Page, name: string, fullPage = true) {
   if (process.env.LEARN_SCREENSHOTS !== "1") return;
   await page.evaluate(() => document.fonts.ready.then(() => true));
   await page.screenshot({
     path: `../screenshots/${name}.png`,
-    fullPage: true,
+    fullPage,
     animations: "disabled",
   });
+}
+
+export function dismissGuide(page: Page) {
+  return page.getByRole("button", { name: "学習ページへ", exact: true }).click();
 }
 
 export { expect } from "@playwright/test";

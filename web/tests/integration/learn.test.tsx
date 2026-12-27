@@ -58,6 +58,8 @@ beforeEach(() => {
   api.mockReset();
   vi.stubGlobal("fetch", api);
   vi.stubGlobal("scrollTo", vi.fn());
+  window.localStorage.setItem(`taskly.learn.guide.seen.${account.id}`, "1");
+  window.localStorage.setItem("taskly.learn.guide.seen.12", "1");
 });
 
 afterEach(() => {
@@ -128,12 +130,13 @@ describe("catalog", () => {
     await open();
     expect(button(/Unit 1\s*基本構文\s*0 \/ 1問/)).toBeEnabled();
     expect(screen.getAllByRole("button", { name: /Unit \d/ })).toHaveLength(7);
-    expect(read).not.toHaveBeenCalled();
+    expect(read).not.toHaveBeenCalledWith("taskly.learn.progress.v1");
   });
 });
 
 describe("writing", () => {
   it("submits the question ID and trimmed answer, shows the model, then persists only the outcome", async () => {
+    const write = vi.spyOn(Storage.prototype, "setItem");
     const { user, unmount } = await start();
     expect(button("答え合わせ")).toBeDisabled();
     await user.click(screen.getByText("ヒント"));
@@ -156,7 +159,7 @@ describe("writing", () => {
     expect(await screen.findByRole("heading", { name: "正解！" })).toHaveFocus();
     expect(screen.getByText(graded.alternatives[0])).toBeVisible();
     expect(screen.getByText(graded.explanation)).toBeVisible();
-    expect(window.localStorage.length).toBe(0);
+    expect(write).not.toHaveBeenCalled();
     expect(JSON.stringify(window.localStorage)).not.toContain(graded.model);
     await user.click(button("結果を見る"));
     unmount();
