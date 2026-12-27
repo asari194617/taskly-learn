@@ -1,5 +1,5 @@
 // Package integration exercises the HTTP contract with the migrated MariaDB
-// catalog. The tests are read-only and use a grader with no API credential.
+// catalog. The tests use a synthetic account and an unconfigured AI grader.
 package integration
 
 import (
@@ -23,10 +23,13 @@ import (
 )
 
 const (
-	originToken = "integration-origin"
-	clientIP    = "192.0.2.1"
-	model       = "This graph shows the relationship between time and temperature."
-	alternative = "This graph shows how temperature changes over time."
+	testSub        = "18446744073709551610"
+	learnerSession = "learner." + testSub
+	adminSession   = "admin." + testSub
+	originToken    = "integration-origin"
+	clientIP       = "192.0.2.1"
+	model          = "This graph shows the relationship between time and temperature."
+	alternative    = "This graph shows how temperature changes over time."
 )
 
 type discardMetrics struct{}
@@ -45,12 +48,26 @@ func start(t *testing.T, token string) (*httptest.Server, *sql.DB) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { db.Close() })
-	srv := httptest.NewServer(api.New(store.New(db), grading.New(""), discardMetrics{}, token))
+	if progress, err := store.New(db).Progress(t.Context(), testSub); err != nil || len(progress) != 0 {
+		t.Fatal("expected an unused test account", err)
+	}
+	t.Cleanup(func() {
+		cleanup, err := sql.Open("mysql", dsn)
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		defer cleanup.Close()
+		if _, err := cleanup.Exec("DELETE FROM question_progress WHERE user_id = CAST(? AS UNSIGNED)", testSub); err != nil {
+			t.Error(err)
+		}
+	})
+	srv := httptest.NewServer(api.New(store.New(db), grading.New(""), discardMetrics{}, token, browserAuth{}))
 	t.Cleanup(srv.Close)
 	return srv, db
 }
 
-func request(t *testing.T, srv *httptest.Server, method, path, body, token, ip string, want int, authorization ...string) []byte {
+func request(t *testing.T, srv *httptest.Server, method, path, body, token, ip string, want int, session ...string) []byte {
 	t.Helper()
 	req, err := http.NewRequestWithContext(t.Context(), method, srv.URL+path, strings.NewReader(body))
 	if err != nil {
@@ -62,11 +79,17 @@ func request(t *testing.T, srv *httptest.Server, method, path, body, token, ip s
 	if ip != "" {
 		req.Header.Set("CF-Connecting-IP", ip)
 	}
-	for _, value := range authorization {
-		req.Header.Add("Authorization", value)
+	value := learnerSession
+	if len(session) > 0 {
+		value = session[0]
+	}
+	if value != "" {
+		req.AddCookie(&http.Cookie{Name: "learn_test_session", Value: value})
 	}
 	if method == "POST" {
 		req.Header.Set("Content-Type", "application/json; charset=utf-8")
+		req.Header.Set("Origin", "https://learn.taskly.iy0306.com")
+		req.Header.Set("X-Learn-Account", testSub)
 	}
 	resp, err := srv.Client().Do(req)
 	if err != nil {
@@ -95,12 +118,17 @@ func TestIntegrationWriting(t *testing.T) {
 	srv, _ := start(t, originToken)
 	request(t, srv, "GET", "/healthz", "", "", "", 200)
 	data := request(t, srv, "GET", "/api/catalog", "", originToken, clientIP, 200)
-	// Do not let newly added solution fields silently leak into the public response.
+	// Do not let newly added solution fields silently leak into the initial response.
 	type question struct {
 		ID, Prompt, Hint string
 		Required         bool
 	}
 	var catalog struct {
+		Account struct {
+			ID, Name string
+			Admin    bool
+		}
+		Progress store.Progress
 		Subjects []struct {
 			ID, Title string
 			Units     []struct {
@@ -114,6 +142,9 @@ func TestIntegrationWriting(t *testing.T) {
 	if err := dec.Decode(&catalog); err != nil {
 		t.Fatal(err)
 	}
+	if catalog.Account.ID != testSub || catalog.Account.Name == "" || catalog.Account.Admin || catalog.Progress == nil || len(catalog.Progress) != 0 {
+		t.Fatal("missing learner account or invalid initial history")
+	}
 	var first question
 	for _, subject := range catalog.Subjects {
 		if subject.ID == "science-english" && len(subject.Units) > 0 && len(subject.Units[0].Questions) > 0 {
@@ -122,7 +153,7 @@ func TestIntegrationWriting(t *testing.T) {
 	}
 	if first.ID != "se-1-1" || !first.Required || first.Hint == "" ||
 		first.Prompt != "このグラフは時間と温度の関係を示している。" || bytes.Contains(data, []byte(model)) {
-		t.Fatalf("unexpected public question: %+v", first)
+		t.Fatalf("unexpected initial question: %+v", first)
 	}
 	for _, tc := range []struct {
 		name, answer, method string
@@ -141,15 +172,29 @@ func TestIntegrationWriting(t *testing.T) {
 				Correct                    *bool
 				Method, Model, Explanation string
 				Alternatives               []string
+				History                    store.History
 			}
 			if err := json.Unmarshal(data, &result); err != nil {
 				t.Fatal(err)
 			}
-			if result.Correct == nil || *result.Correct != tc.correct || result.Method != tc.method ||
+			if result.History.Last != tc.correct || len(result.History.Daily) == 0 || result.Correct == nil || *result.Correct != tc.correct || result.Method != tc.method ||
 				result.Model != model || !slices.Contains(result.Alternatives, alternative) || result.Explanation == "" {
 				t.Fatalf("unexpected feedback: %s", data)
 			}
 		})
+	}
+	// Read the persisted account state via a fresh request.
+	data = request(t, srv, "GET", "/api/catalog", "", originToken, clientIP, 200)
+	if err := json.Unmarshal(data, &catalog); err != nil {
+		t.Fatal(err)
+	}
+	history := catalog.Progress[first.ID]
+	attempts := 0
+	for _, n := range history.Daily {
+		attempts += n
+	}
+	if len(catalog.Progress) != 1 || history.Last || history.Correct != 3 || attempts != 6 {
+		t.Fatalf("wrong stored history: %+v", catalog.Progress)
 	}
 }
 
@@ -189,6 +234,11 @@ func TestIntegrationInvalidRequests(t *testing.T) {
 	// grader must never produce a false incorrect result or disclose answers.
 	data = request(t, srv, "POST", "/api/check", submission("The chart illustrates how the temperature varies with time."), originToken, clientIP, 503)
 	assertError(t, data, "grading_unavailable")
+	data = request(t, srv, "GET", "/api/catalog", "", originToken, clientIP, 200)
+	var catalog struct{ Progress store.Progress }
+	if err := json.Unmarshal(data, &catalog); err != nil || len(catalog.Progress) != 0 {
+		t.Fatal("failed requests affected learning history")
+	}
 }
 
 func assertError(t *testing.T, data []byte, code string) {
@@ -211,34 +261,33 @@ func TestIntegrationClientLimits(t *testing.T) {
 }
 
 func TestIntegrationDatabaseOutage(t *testing.T) {
-	srv, db := start(t, "")
+	srv, db := start(t, originToken)
 	request(t, srv, "GET", "/healthz", "", "", "", 200)
 	if err := db.Close(); err != nil {
 		t.Fatal(err)
 	}
 	assertError(t, request(t, srv, "GET", "/healthz", "", "", "", 503), "internal_error")
-	assertError(t, request(t, srv, "GET", "/api/catalog", "", "", "", 500), "internal_error")
-	assertError(t, request(t, srv, "POST", "/api/check", submission(model), "", "", 500), "internal_error")
+	assertError(t, request(t, srv, "GET", "/api/catalog", "", originToken, clientIP, 500), "internal_error")
+	assertError(t, request(t, srv, "POST", "/api/check", submission(model), originToken, clientIP, 500), "internal_error")
 }
 
 func TestIntegrationAdmin(t *testing.T) {
-	token := strings.Repeat("x", 32)
-	t.Setenv("LEARN_ADMIN_TOKEN", token)
+
 	t.Setenv("LEARN_REVISION", "test-revision")
 	t.Setenv("COHERE_API_KEY", "test-config")
 	t.Setenv("DEEPINFRA_API_KEY", "")
 	t.Setenv("OPENAI_API_KEY", "")
 	srv, db := start(t, originToken)
-	bearer := "Bearer " + token
-	request(t, srv, "GET", "/api/admin", "", "", clientIP, 403, bearer)
-	request(t, srv, "GET", "/api/admin", "", originToken, clientIP, 401)
-	request(t, srv, "GET", "/api/admin", "", originToken, clientIP, 401, "Bearer wrong")
-	request(t, srv, "POST", "/api/admin", "", originToken, clientIP, 405, bearer)
+
+	request(t, srv, "GET", "/api/admin", "", "", clientIP, 403, adminSession)
+	request(t, srv, "GET", "/api/admin", "", originToken, clientIP, 403)
+	request(t, srv, "GET", "/api/admin", "", originToken, clientIP, 401, "")
+	request(t, srv, "POST", "/api/admin", "", originToken, clientIP, 405, adminSession)
 	for _, answer := range []string{model, alternative, "Nonsense."} {
 		request(t, srv, "POST", "/api/check", submission(answer), originToken, clientIP, 200)
 	}
 	request(t, srv, "POST", "/api/check", submission("The chart illustrates how the temperature varies with time."), originToken, clientIP, 503)
-	data := request(t, srv, "GET", "/api/admin", "", originToken, clientIP, 200, bearer)
+	data := request(t, srv, "GET", "/api/admin", "", originToken, clientIP, 200, adminSession)
 	var got struct {
 		Revision  string
 		Providers map[string]bool
@@ -279,7 +328,7 @@ func TestIntegrationAdmin(t *testing.T) {
 	if total != 69 || required != 28 {
 		t.Fatalf("got %d questions (%d required)", total, required)
 	}
-	for _, value := range []string{token, originToken, clientIP, "test-config", model, alternative, "Nonsense."} {
+	for _, value := range []string{testSub, originToken, clientIP, "test-config", model, alternative, "Nonsense."} {
 		if bytes.Contains(data, []byte(value)) {
 			t.Fatal("unexpected raw value in dashboard response")
 		}
@@ -287,11 +336,27 @@ func TestIntegrationAdmin(t *testing.T) {
 	if err := db.Close(); err != nil {
 		t.Fatal(err)
 	}
-	assertError(t, request(t, srv, "GET", "/api/admin", "", originToken, clientIP, 500, bearer), "internal_error")
+	assertError(t, request(t, srv, "GET", "/api/admin", "", originToken, clientIP, 500, adminSession), "internal_error")
 }
 
-func TestIntegrationAdminDisabled(t *testing.T) {
-	t.Setenv("LEARN_ADMIN_TOKEN", strings.Repeat("x", 31))
+func TestIntegrationSessionGuards(t *testing.T) {
 	srv, _ := start(t, originToken)
-	assertError(t, request(t, srv, "GET", "/api/admin", "", originToken, clientIP, 404), "not_found")
+	srv.Client().CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	request(t, srv, "GET", "/auth/start", "", originToken, clientIP, 303, "")
+	request(t, srv, "POST", "/auth/logout", "", originToken, clientIP, 303)
+	for _, path := range []string{"/api/catalog", "/auth/session", "/api/admin"} {
+		assertError(t, request(t, srv, "GET", path, "", originToken, clientIP, 401, ""), "unauthorized")
+	}
+	assertError(t, request(t, srv, "POST", "/api/check", submission(model), originToken, clientIP, 401, "learner.42"), "unauthorized")
+	request(t, srv, "GET", "/internal/ready", "", "", clientIP, 403, "")
+	for _, tc := range []struct{ path, session, want string }{
+		{"/internal/ready", "", `{"status":"ok"}`},
+		{"/auth/session", learnerSession, `{"admin":false}`},
+		{"/auth/session", adminSession, `{"admin":true}`},
+	} {
+		data := request(t, srv, "GET", tc.path, "", originToken, clientIP, 200, tc.session)
+		if strings.TrimSpace(string(data)) != tc.want {
+			t.Errorf("unexpected %s response: %s", tc.path, data)
+		}
+	}
 }

@@ -9,16 +9,12 @@ import (
 )
 
 func clientAddress(r *http.Request, token string) (netip.Addr, bool) {
-	var addr netip.Addr
-	if token != "" {
-		if len(r.Header.Values("X-Learn-Token")) != 1 || subtle.ConstantTimeCompare([]byte(r.Header.Get("X-Learn-Token")), []byte(token)) != 1 || len(r.Header.Values("CF-Connecting-IP")) != 1 {
-			return netip.Addr{}, false
-		}
-		addr, _ = netip.ParseAddr(r.Header.Get("CF-Connecting-IP"))
-	} else {
-		peer, _ := netip.ParseAddrPort(r.RemoteAddr)
-		addr = peer.Addr()
+	if token == "" || len(r.Header.Values("X-Learn-Token")) != 1 ||
+		subtle.ConstantTimeCompare([]byte(r.Header.Get("X-Learn-Token")), []byte(token)) != 1 ||
+		len(r.Header.Values("CF-Connecting-IP")) != 1 {
+		return netip.Addr{}, false
 	}
+	addr, _ := netip.ParseAddr(r.Header.Get("CF-Connecting-IP"))
 	if !addr.IsValid() || addr.Zone() != "" {
 		return netip.Addr{}, false
 	}

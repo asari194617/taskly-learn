@@ -17,7 +17,7 @@ func TestInputBoundaries(t *testing.T) {
 	} {
 		repo := &memoryRepo{}
 		g := &fakeGrader{method: "ai"}
-		h := New(repo, g, &recorder{}, "")
+		h := New(repo, g, &recorder{}, testOrigin, learner)
 		w := serve(h, request("POST", "/api/check", tc.body))
 		if w.Code != 200 || repo.id != tc.id || g.answer != tc.answer {
 			t.Errorf("accepted boundary: status=%d id=%s answer=%q", w.Code, repo.id, g.answer)
@@ -43,7 +43,7 @@ func TestInvalidInputNeverReachesGrader(t *testing.T) {
 	for i, body := range cases {
 		t.Run(fmt.Sprint(i), func(t *testing.T) {
 			repo := &memoryRepo{}
-			h := New(repo, nil, &recorder{}, "")
+			h := New(repo, nil, &recorder{}, testOrigin, learner)
 			w := serve(h, request("POST", "/api/check", body))
 			if repo.id != "" || w.Code != 400 || strings.TrimSpace(w.Body.String()) != `{"error":"invalid_input"}` {
 				t.Errorf("unexpected response: %d %s", w.Code, w.Body.String())
@@ -53,7 +53,7 @@ func TestInvalidInputNeverReachesGrader(t *testing.T) {
 	for _, media := range []string{"", "text/plain", "application/json; charset=EUC-JP"} {
 		r := request("POST", "/api/check", sample)
 		r.Header.Set("Content-Type", media)
-		if w := serve(New(nil, nil, &recorder{}, ""), r); w.Code != 400 {
+		if w := serve(New(nil, nil, &recorder{}, testOrigin, learner), r); w.Code != 400 {
 			t.Errorf("%s: got %d", media, w.Code)
 		}
 	}

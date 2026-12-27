@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { flushSync } from "react-dom";
 import {
   AdminDashboard,
   type DashboardState,
@@ -58,10 +59,30 @@ async function loadReport(signal: AbortSignal): Promise<DashboardState> {
 }
 
 export default function AdminPage() {
-  const [state, setState] = useState<DashboardState>({ status: "loading" });
+  const [state, setState] = useState<DashboardState | null>({ status: "loading" });
 
   useEffect(() => {
-    if (state.status !== "loading") return;
+    // Do not restore an old report after logout, even from the back/forward cache.
+    const hide = () => flushSync(() => setState(null));
+    const refresh = () => {
+      if (!document.hidden) setState({ status: "loading" });
+    };
+    const visibility = () => (document.hidden ? hide() : refresh());
+    function revalidate(event: PageTransitionEvent) {
+      if (event.persisted) refresh();
+    }
+    window.addEventListener("pagehide", hide);
+    window.addEventListener("pageshow", revalidate);
+    document.addEventListener("visibilitychange", visibility);
+    return () => {
+      window.removeEventListener("pagehide", hide);
+      window.removeEventListener("pageshow", revalidate);
+      document.removeEventListener("visibilitychange", visibility);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (state?.status !== "loading") return;
     const controller = new AbortController();
     const timeout = setTimeout(() => {
       controller.abort();
@@ -75,11 +96,11 @@ export default function AdminPage() {
       clearTimeout(timeout);
       controller.abort();
     };
-  }, [state.status]);
+  }, [state?.status]);
 
   function refresh() {
     setState({ status: "loading" });
   }
 
-  return <AdminDashboard state={state} onRefresh={refresh} />;
+  return <AdminDashboard state={state ?? { status: "loading" }} onRefresh={refresh} />;
 }

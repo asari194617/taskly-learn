@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { capture, expect, test } from "./fixtures";
+import { capture, dismissGuide, expect, test, identify, uniqueSubject } from "./fixtures";
 
 const first = "このグラフは時間と温度の関係を示している。";
 const model = "This graph shows the relationship between time and temperature.";
@@ -8,7 +8,6 @@ const button = (page: Page, name: string | RegExp) =>
   page.getByRole("button", { name, exact: true });
 const field = (page: Page) => page.getByRole("textbox", { name: "あなたの解答" });
 const guide = (page: Page) => page.getByRole("dialog", { name: "Taskly Learn の使い方" });
-const dismissGuide = (page: Page) => button(page, "学習ページへ").click();
 
 async function start(page: Page) {
   await page.goto("/");
@@ -18,12 +17,16 @@ async function start(page: Page) {
 }
 
 test("the catalog withholds solutions and the API validates blank, unknown and oversized answers", async ({
-  request,
+  page,
+  subject,
 }) => {
+  const request = page.request;
   const response = await request.get("/api/catalog");
   expect(response.ok()).toBe(true);
   expect(response.headers()["x-robots-tag"]).toContain("noindex");
   const data = await response.json();
+  expect(data.account).toMatchObject({ id: subject, admin: false });
+  expect(data.progress).toEqual({});
   const question = data.subjects[0].units[0].questions[0];
   expect(Object.keys(question).sort()).toEqual(["hint", "id", "prompt", "required"]);
   expect(question.prompt).toBe(first);
@@ -34,14 +37,19 @@ test("the catalog withholds solutions and the API validates blank, unknown and o
     ["a".repeat(501), question.id, 400],
     ["x", "missing-question", 404],
   ] as const) {
-    const result = await request.post("/api/check", { data: { questionId, answer } });
+    const result = await request.post("/api/check", {
+      headers: { "X-Learn-Account": subject },
+      data: { questionId, answer },
+    });
     expect(result.status()).toBe(status);
     expect(Object.keys(await result.json())).toEqual(["error"]);
   }
 });
 
-test("the first visit guide can be dismissed, stays dismissed across reloads and can be reopened", async ({
+test("the first visit guide can be reopened and dismissal is remembered for each account", async ({
+  context,
   page,
+  subject,
 }) => {
   await page.goto("/");
   await expect(guide(page)).toBeVisible();
@@ -61,10 +69,23 @@ test("the first visit guide can be dismissed, stays dismissed across reloads and
   await page.keyboard.press("Escape");
   await expect(guide(page)).toHaveCount(0);
   await expect(button(page, "使い方ガイド")).toBeFocused();
+
+  await identify(context, uniqueSubject());
+  await page.reload();
+  await expect(guide(page)).toBeVisible();
+  await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent("pagehide")));
+  await expect(guide(page)).toHaveCount(0);
+  await identify(context, subject);
+  await page.evaluate(() =>
+    window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true })),
+  );
+  await expect(button(page, "学習をはじめる")).toBeVisible();
+  await expect(guide(page)).toHaveCount(0);
 });
 
 test("keyboard users can reveal hints, submit normalized English and retain progress across reloads", async ({
   page,
+  subject,
 }) => {
   await page.goto("/");
   await expect(page.locator('meta[name="robots"]').first()).toHaveAttribute("content", /noindex/);
@@ -91,8 +112,8 @@ test("keyboard users can reveal hints, submit normalized English and retain prog
   await expect(answer).toHaveValue("");
   await expect(page.getByText("このポンプは故障しているようだ。")).toBeVisible();
   await button(page, "演習を閉じる").click();
-  // Learners who practiced before the guide was released do not have a dismissal marker.
-  await page.evaluate(() => localStorage.removeItem("taskly.learn.guide.seen"));
+  // A learner with account history skips automatic display even on a fresh browser.
+  await page.evaluate((id) => localStorage.removeItem(`taskly.learn.guide.seen.${id}`), subject);
   await page.reload();
   await expect(button(page, /Unit 1 基本構文 1 \/ 4問/)).toBeVisible();
   await expect(guide(page)).toHaveCount(0);
@@ -197,28 +218,6 @@ test("a transient catalog outage can be retried without refreshing", async ({ pa
   await expect(button(page, /Unit 1 基本構文/)).toBeVisible();
 });
 
-test("blocked storage warns the learner and still supports the current session", async ({
-  page,
-}) => {
-  await page.addInitScript(() => {
-    Storage.prototype.getItem = () => {
-      throw new DOMException("Storage blocked", "SecurityError");
-    };
-    Storage.prototype.setItem = () => {
-      throw new DOMException("Storage full", "QuotaExceededError");
-    };
-  });
-  await start(page);
-  await field(page).fill(model);
-  await button(page, "答え合わせ").click();
-  await expect(page.getByRole("main").getByRole("alert")).toContainText("保存できません");
-  await button(page, "演習を閉じる").click();
-  await expect(button(page, /Unit 1 基本構文 1 \/ 4問/)).toBeVisible();
-  await page.reload();
-  await dismissGuide(page);
-  await expect(button(page, /Unit 1 基本構文 0 \/ 4問/)).toBeVisible();
-});
-
 test("rate limiting preserves the answer and an invalid response cannot award credit", async ({
   page,
 }) => {
@@ -260,4 +259,81 @@ test("the course and exercise follow the system color scheme", async ({ page }) 
   await expect(field(page)).toHaveValue(model);
   await button(page, "答え合わせ").click();
   await expect(page.getByRole("heading", { name: "正解！" })).toBeVisible();
+});
+
+test("the same account syncs progress between browsers despite unavailable localStorage", async ({
+  page,
+  subject,
+  browser,
+  baseURL,
+}) => {
+  const second = await browser.newContext({ baseURL, timezoneId: "America/Los_Angeles" });
+  try {
+    await identify(second, subject);
+    const other = await second.newPage();
+    await other.goto("/");
+    await dismissGuide(other);
+    await expect(button(other, /Unit 1 基本構文 0 \/ 4問/)).toBeVisible();
+    await page.addInitScript(() => {
+      Object.defineProperty(window, "localStorage", {
+        get() {
+          throw new DOMException("Unavailable", "SecurityError");
+        },
+      });
+    });
+    await start(page);
+    await field(page).fill(model);
+    const pending = page.waitForResponse("**/api/check");
+    await button(page, "答え合わせ").click();
+    const response = await pending;
+    expect(response.request().headers()["x-learn-account"]).toBe(subject);
+    const { history } = await response.json();
+    expect(history).toMatchObject({ last: true, correct: 1 });
+    expect(Object.values(history.daily)).toEqual([1]);
+    await expect(page.getByRole("heading", { name: "正解！" })).toBeVisible();
+    await page.reload();
+    await expect(button(page, /Unit 1 基本構文 1 \/ 4問/)).toBeVisible();
+    await expect(guide(page)).toHaveCount(0);
+
+    // Trigger the refresh signal explicitly because headless tabs can remain focused.
+    await other.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await expect(button(other, /Unit 1 基本構文 1 \/ 4問/)).toBeVisible();
+    await button(other, "学習記録").click();
+    await expect(other.getByText("100%", { exact: true })).toBeVisible();
+    const progress = await (await second.request.get("/api/catalog")).json();
+    expect(progress.progress).toEqual({ "se-1-1": history });
+    expect(JSON.stringify(progress)).not.toContain(model);
+  } finally {
+    await second.close();
+  }
+});
+
+test("switching accounts isolates progress and rejects a stale tab submission", async ({
+  page,
+  context,
+  subject,
+}) => {
+  await start(page);
+  await field(page).fill(model);
+  await button(page, "答え合わせ").click();
+  await button(page, "次へ").click();
+  await field(page).fill("This pump appears to be broken.");
+  const otherID = uniqueSubject();
+  await identify(context, otherID);
+  const pending = page.waitForResponse("**/api/check");
+  await button(page, "答え合わせ").click();
+  expect((await pending).status()).toBe(401);
+  await expect(page).toHaveURL(/\/login$/);
+  await page.goto("/");
+  await dismissGuide(page);
+  await expect(button(page, /Unit 1 基本構文 0 \/ 4問/)).toBeVisible();
+  const other = await (await page.request.get("/api/catalog")).json();
+  expect(other.account.id).toBe(otherID);
+  expect(other.progress).toEqual({});
+
+  await identify(context, subject);
+  await page.evaluate(() =>
+    window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true })),
+  );
+  await expect(button(page, /Unit 1 基本構文 1 \/ 4問/)).toBeVisible();
 });

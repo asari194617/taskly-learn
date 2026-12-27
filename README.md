@@ -2,7 +2,13 @@
 
 科学技術英語の英作文を練習できます。授業の7単元に合わせたオリジナルの必修28問、追加41問を収録しています。各問にヒント、模範解答、別解と解説があります。間違えた問題だけの復習と、過去7日間の学習記録にも対応します。
 
-[学習を始める](https://learn.taskly.iy0306.com) ・ [教材 API](https://api.learn.taskly.iy0306.com/api/catalog) ・ [貢献方法](CONTRIBUTING.md) ・ [脆弱性の報告](SECURITY.md)
+[学習を始める](https://learn.taskly.iy0306.com) ・ [API の概要](https://api.learn.taskly.iy0306.com/) ・ [貢献方法](CONTRIBUTING.md) ・ [脆弱性の報告](SECURITY.md)
+
+## ログインと学習記録
+
+学習には **Taskly Auth でのログインが必要です**。「Taskly でログイン」を選んでください。同じ Taskly アカウントでログインすると、別の端末でも学習記録と復習対象を共有できます。
+
+旧版でブラウザに保存した学習記録は、アカウントに移行しません。共有端末では、学習後に右上のアカウントメニューから「ログアウト」を選んでください。
 
 ![科学技術英語の単元一覧](screenshots/course.png)
 
@@ -19,46 +25,44 @@ npm run storybook
 
 [Storybook](http://localhost:6006) で状態、操作、アクセシビリティを確認できます。
 
-## ローカルで学習する
-
-リポジトリのルートで次を実行します。MariaDB に Atlas が初期データを投入します。
-
-```sh
-LEARN_API_PORT=3473 docker compose up -d --build --wait
-cd web
-npm ci
-npm run build
-node tests/e2e/serve.mjs
-```
-
-[学習画面](http://127.0.0.1:3472) を開きます。確認後はサーバーを停止し、ルートで `docker compose down` を実行します。MariaDB のボリュームは保持されます。
-
 ## 教材と採点
 
-- Next.js の静的出力を Workers Static Assets に配備します。Worker が教材取得と採点を Go API に中継します。[管理画面](docs/admin-ui.md)と管理 API は Cloudflare Access で保護します。学習画面と管理画面は端末の明暗設定に追従します。
-- MariaDB の科目、単元、問題、解答候補を外部キーで関連付けます。解答の表示順0が模範解答です。科目を追加すると科目切り替えが現れます。問題 ID はブラウザ内の記録にも使うので再利用しないでください。
+- Next.js の静的出力を Workers Static Assets に配備します。Worker は Go API でセッションを確認し、教材の取得と採点を中継します。[管理画面](docs/admin-ui.md)と管理 API は管理者だけが利用できます。本番では Taskly Auth のメールアドレスとユーザー ID の両方が管理者設定と一致する必要があります。学習画面と管理画面は端末の明暗設定に追従します。
+- MariaDB の科目、単元、問題、解答候補を外部キーで関連付けます。解答の表示順0が模範解答です。科目を追加すると科目切り替えが現れます。問題 ID は学習記録にも使うので再利用しないでください。
 - 連続する空白と文末のピリオドを正規化し、全候補と照合します。明白な非解答を除きます。単語の重なりが少ない言い換えを見逃すことがあります。
 - 判定の余地があるときにだけ、問題文・解答候補・入力した英文を選択したモデルに送信します。40文字以内の短い言い換えは Cohere の Tiny Aya Global、100文字以内の一般的な構文の違いは DeepInfra の Qwen3 30B-A3B、101文字以上の長文や数量・否定などを含む複雑な解答は GPT-6 Luna の Fast mode で判定します。`COHERE_API_KEY`、`DEEPINFRA_API_KEY`、`OPENAI_API_KEY` はサーバーだけに設定します。
-- 短文・構文用のキーがない場合は、利用できるモデルを選びます。DeepInfra が残高不足（HTTP 402）で推論を拒否した場合に限り、同じ解答を GPT に送り、10分間 DeepInfra を休止します。タイムアウトや正誤不明の場合は保留し、記録に加算しません。アプリは解答本文を保存せず、問題ごとの正誤・解答回数と日付をブラウザに保存します。
+- 短文・構文用のキーがない場合は、利用できるモデルを選びます。DeepInfra が残高不足（HTTP 402）で推論を拒否した場合に限り、同じ解答を GPT に送り、10分間 DeepInfra を休止します。タイムアウトや正誤不明の場合は保留し、記録に加算しません。Taskly Learn は解答本文を保存しません。ユーザー ID と問題 ID ごとに、直近の正誤、累計正解数、日本時間の日別解答回数を MariaDB に記録します。
 
-## 検証
+## ローカルで検証する
 
-Go の版は `go.mod` を参照してください。E2E が API と静的サーバーを起動するため、手動サーバーを停止しポート3472、3473を空けておきます。
+Node.js は `.nvmrc`、Go は `go.mod` の版を使います。Docker Compose を起動できる環境で、リポジトリのルートから次を実行します。Atlas がテスト用の MariaDB にスキーマと教材を適用します。
 
 ```sh
 docker compose up -d --wait db
 docker compose run --rm atlas
 export TEST_DATABASE_DSN='learn:learn_dev@tcp(127.0.0.1:13306)/learn?parseTime=true&charset=utf8mb4'
-gofmt -l cmd internal integration
-go vet ./cmd/... ./internal/... ./integration/...
-go test -race -skip Integration -cover ./cmd/... ./internal/...
-go test -race -run Integration -coverpkg=./internal/api,./internal/store ./internal/... ./integration/...
 cd web
+npm ci
+npx playwright install chromium
+COVERAGE=1 npm run build
+DATABASE_DSN="$TEST_DATABASE_DSN" npm run test:e2e -- --headed
+```
+
+Playwright が静的サーバーと Go API をポート 3472、3473 で起動し、終了時に停止します。認証にはテスト専用の利用者を使い、ログイン、学習、管理画面の権限、ログアウトをブラウザで確認できます。本番の Taskly アカウントや AI の API キーは不要です。画面を開かずに実行する場合は末尾の `-- --headed` を省略します。
+
+同じシェルで `web/` から次を実行すると、残りのチェックを確認できます。最後にローカルのコンテナを停止します。MariaDB のボリュームは保持されます。
+
+```sh
 npm run lint && npm run format:check && npm run typecheck
 npm run test:unit && npm run test:integration
 npm run build:storybook && npm run test:storybook
-COVERAGE=1 npm run build
-DATABASE_DSN="$TEST_DATABASE_DSN" npm run test:e2e
+cd ..
+gofmt -l cmd internal integration
+go vet ./cmd/... ./internal/... ./integration/...
+go build ./cmd/... ./internal/... ./integration/...
+go test -race -skip Integration -cover ./cmd/... ./internal/... ./integration/...
+go test -count=1 -race -run Integration -coverpkg=./internal/api,./internal/store,./internal/identity ./cmd/... ./internal/... ./integration/...
+docker compose down
 ```
 
 PR ごとに各区分で80%以上を要求します。Go はステートメント、E2E はブラウザ実行行、Web と Storybook は行・文・関数・分岐を測定します。全ストーリーの実行と axe 検査の合格も必須です。E2E 用ビルドは計測用ソースマップを含むため、配信用には再ビルドします。

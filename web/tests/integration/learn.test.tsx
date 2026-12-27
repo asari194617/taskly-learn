@@ -3,7 +3,7 @@ import { act, cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import Page from "../../src/app/page";
-import { load, type Subject, stats } from "../../src/lib/learn";
+import { today, type Subject } from "../../src/lib/learn";
 
 const first = {
   id: "se-1-1",
@@ -36,8 +36,13 @@ const subject: Subject = {
     })),
   ],
 };
-const catalog = { subjects: [subject] };
+const account = { id: "11", name: "学習者", admin: false };
+const catalog = { subjects: [subject], account, progress: {} };
+const history = { last: true, correct: 1, daily: { [today()]: 1 } };
+const missed = { last: false, correct: 0, daily: { [today()]: 1 } };
+const corrected = { last: true, correct: 1, daily: { [today()]: 2 } };
 const graded = {
+  history,
   correct: true,
   method: "exact",
   model: "This graph shows the relationship between time and temperature.",
@@ -48,13 +53,13 @@ const graded = {
 const api = vi.fn<typeof fetch>();
 const button = (name: string | RegExp) => screen.getByRole("button", { name });
 const input = () => screen.getByRole("textbox", { name: "あなたの解答" });
-const marks = () => stats(load(), [first, extra]);
 
 beforeEach(() => {
   api.mockReset();
   vi.stubGlobal("fetch", api);
   vi.stubGlobal("scrollTo", vi.fn());
-  window.localStorage.setItem("taskly.learn.guide.seen", "1");
+  window.localStorage.setItem(`taskly.learn.guide.seen.${account.id}`, "1");
+  window.localStorage.setItem("taskly.learn.guide.seen.12", "1");
 });
 
 afterEach(() => {
@@ -64,9 +69,9 @@ afterEach(() => {
   window.localStorage.clear();
 });
 
-async function open(data = catalog) {
+async function open(data: Partial<typeof catalog> = {}) {
   const user = userEvent.setup();
-  api.mockResolvedValueOnce(Response.json(data));
+  api.mockResolvedValueOnce(Response.json({ ...catalog, ...data }));
   const view = render(<Page />);
   await screen.findByRole("heading", { name: subject.title });
   return { user, ...view };
@@ -96,8 +101,8 @@ describe("catalog", () => {
 
   it.each([
     [500, {}, "教材を読み込めませんでした"],
-    [200, { subjects: [] }, "現在、学習できる教材がありません"],
-    [200, { subjects: [subject, subject] }, "受信したデータを読み取れません"],
+    [200, { ...catalog, subjects: [] }, "現在、学習できる教材がありません"],
+    [200, { ...catalog, subjects: [subject, subject] }, "受信したデータを読み取れません"],
     [200, null, "受信したデータを読み取れません"],
   ] as const)("shows a recoverable catalog error %# (%i)", async (status, data, message) => {
     const user = userEvent.setup();
@@ -120,16 +125,18 @@ describe("catalog", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("受信したデータを読み取れません");
   });
 
-  it("ignores corrupted progress on arrival", async () => {
-    window.localStorage.setItem("taskly.learn.progress.v1", "{");
+  it("ignores legacy browser progress on arrival", async () => {
+    const read = vi.spyOn(Storage.prototype, "getItem");
     await open();
     expect(button(/Unit 1\s*基本構文\s*0 \/ 1問/)).toBeEnabled();
     expect(screen.getAllByRole("button", { name: /Unit \d/ })).toHaveLength(7);
+    expect(read).not.toHaveBeenCalledWith("taskly.learn.progress.v1");
   });
 });
 
 describe("writing", () => {
   it("submits the question ID and trimmed answer, shows the model, then persists only the outcome", async () => {
+    const write = vi.spyOn(Storage.prototype, "setItem");
     const { user, unmount } = await start();
     expect(button("答え合わせ")).toBeDisabled();
     await user.click(screen.getByText("ヒント"));
@@ -144,18 +151,20 @@ describe("writing", () => {
       "/api/check",
       expect.objectContaining({
         method: "POST",
+        credentials: "include",
+        headers: expect.objectContaining({ "X-Learn-Account": account.id }),
         body: JSON.stringify({ questionId: first.id, answer: graded.model }),
       }),
     );
     expect(await screen.findByRole("heading", { name: "正解！" })).toHaveFocus();
     expect(screen.getByText(graded.alternatives[0])).toBeVisible();
     expect(screen.getByText(graded.explanation)).toBeVisible();
-    expect(marks()).toMatchObject({ attempts: 1, mastered: 1 });
+    expect(write).not.toHaveBeenCalled();
     expect(JSON.stringify(window.localStorage)).not.toContain(graded.model);
     await user.click(button("結果を見る"));
     unmount();
 
-    const resumed = await open();
+    const resumed = await open({ progress: { [first.id]: history } });
     expect(button(/Unit 1\s*基本構文\s*1 \/ 1問/)).toBeEnabled();
     await resumed.user.click(button("つづきから"));
     expect(screen.getByText(subject.units[1].questions[0].prompt)).toBeVisible();
@@ -176,12 +185,14 @@ describe("writing", () => {
     await user.click(button("答え合わせ"));
     expect(await screen.findByRole("alert")).toHaveTextContent(message);
     expect(input()).toHaveValue(graded.alternatives[0]);
-    expect(marks().attempts).toBe(0);
+    expect(api).toHaveBeenCalledTimes(2);
 
     api.mockResolvedValueOnce(Response.json({ ...graded, method: "alternative" }));
     await user.click(button("もう一度送信"));
     expect(await screen.findByRole("heading", { name: "正解！" })).toBeVisible();
-    expect(marks().attempts).toBe(1);
+    await user.click(button("演習を閉じる"));
+    await user.click(button("学習記録"));
+    expect(screen.getByText("今日")).toHaveTextContent("1問");
   });
 
   it("prevents double submission and discards a response that arrives after closing", async () => {
@@ -200,7 +211,7 @@ describe("writing", () => {
       pending.resolve(Response.json(graded));
     });
     expect(button("学習をはじめる")).toBeVisible();
-    expect(marks().attempts).toBe(0);
+    expect(api).toHaveBeenCalledTimes(2);
   });
 });
 
@@ -222,6 +233,7 @@ describe("learning history", () => {
     await user.paste("Water takes in heat.");
     api.mockResolvedValueOnce(
       Response.json({
+        history,
         method: "ai",
         correct: true,
         model: "Water absorbs heat.",
@@ -233,7 +245,7 @@ describe("learning history", () => {
     expect(screen.getByText("AI判定")).toBeVisible();
     expect(screen.queryByText("別解")).not.toBeInTheDocument();
     await user.click(button("結果を見る"));
-    expect(marks()).toMatchObject({ correct: 2, attempts: 2, mastered: 2 });
+    expect(screen.getByText("2問中 2問正解")).toBeVisible();
     await user.click(button("学習に戻る"));
     expect(button(/Unit 1\s*基本構文\s*2 \/ 2問/)).toBeEnabled();
     await user.click(button(/必修/));
@@ -265,6 +277,7 @@ describe("learning history", () => {
     api.mockResolvedValueOnce(
       Response.json({
         correct: true,
+        history,
         method: "exact",
         model: "kg",
         alternatives: [],
@@ -284,22 +297,6 @@ describe("learning history", () => {
     );
     expect(button(/Unit 1\s*基本構文\s*0 \/ 1問/)).toBeEnabled();
   });
-
-  it("allows practice without persistent storage", async () => {
-    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
-      throw new DOMException("Storage full", "QuotaExceededError");
-    });
-    const { user } = await start();
-    await user.click(input());
-    await user.paste(graded.model);
-    api.mockResolvedValueOnce(Response.json(graded));
-    await user.click(button("答え合わせ"));
-    expect(screen.getByRole("heading", { name: "正解！" })).toBeVisible();
-    await user.click(button("演習を閉じる"));
-    expect(button(/Unit 1\s*基本構文\s*1 \/ 1問/)).toBeEnabled();
-    expect(screen.getByRole("alert")).toHaveTextContent("学習記録を保存できません");
-    expect(marks().attempts).toBe(0);
-  });
 });
 
 describe("review", () => {
@@ -307,7 +304,9 @@ describe("review", () => {
     const { user } = await start();
     await user.click(input());
     await user.paste("No.");
-    api.mockResolvedValueOnce(Response.json({ ...graded, correct: false, method: "reject" }));
+    api.mockResolvedValueOnce(
+      Response.json({ ...graded, history: missed, correct: false, method: "reject" }),
+    );
     await user.click(button("答え合わせ"));
     expect(screen.getByRole("heading", { name: "不正解" })).toBeVisible();
     await user.click(button("結果を見る"));
@@ -317,14 +316,14 @@ describe("review", () => {
     expect(input()).toHaveValue("");
     await user.click(input());
     await user.paste(graded.model);
-    api.mockResolvedValueOnce(Response.json(graded));
+    api.mockResolvedValueOnce(Response.json({ ...graded, history: corrected }));
     await user.click(button("答え合わせ"));
     await user.click(button("結果を見る"));
     expect(screen.getByText("1問中 1問正解")).toBeVisible();
     expect(
       screen.queryByRole("button", { name: "間違えた問題を解き直す" }),
     ).not.toBeInTheDocument();
-    expect(marks()).toMatchObject({ attempts: 2, correct: 1, mastered: 1 });
+
     await user.click(button("学習に戻る"));
     expect(screen.getByTitle("連続学習日数")).toHaveTextContent("1日");
   });
@@ -340,7 +339,9 @@ it("shows the same progress in the study, review and history tabs", async () => 
   await user.click(button("学習をはじめる"));
   await user.click(input());
   await user.paste("No.");
-  api.mockResolvedValueOnce(Response.json({ ...graded, correct: false, method: "reject" }));
+  api.mockResolvedValueOnce(
+    Response.json({ ...graded, history: missed, correct: false, method: "reject" }),
+  );
   await user.click(button("答え合わせ"));
   await user.click(button("演習を閉じる"));
   await user.click(button("復習"));
@@ -348,7 +349,7 @@ it("shows the same progress in the study, review and history tabs", async () => 
   expect(screen.getByText(first.prompt)).toBeVisible();
   await user.click(input());
   await user.paste(graded.model);
-  api.mockResolvedValueOnce(Response.json(graded));
+  api.mockResolvedValueOnce(Response.json({ ...graded, history: corrected }));
   await user.click(button("答え合わせ"));
   await user.click(button("演習を閉じる"));
   expect(screen.getByText("復習する問題はありません。")).toBeVisible();
@@ -363,11 +364,152 @@ it("shows the same progress in the study, review and history tabs", async () => 
 it("offers all questions when a course contains no required lessons", async () => {
   const user = userEvent.setup();
   const optional = { ...subject, units: [{ ...subject.units[0], questions: [extra] }] };
-  api.mockResolvedValueOnce(Response.json({ subjects: [optional] }));
+  api.mockResolvedValueOnce(Response.json({ ...catalog, subjects: [optional] }));
   render(<Page />);
   expect(await screen.findByText(/必修問題はありません/)).toBeVisible();
   await user.click(button(/全問/));
   expect(button(/Unit 1\s*基本構文/)).toBeEnabled();
   await user.click(button(/必修/));
   expect(screen.getByText(/必修問題はありません/)).toBeVisible();
+});
+
+describe("account sessions", () => {
+  it.each([401, 403])("hides the study session and redirects after a %i grade", async (status) => {
+    const replace = vi.fn();
+    vi.stubGlobal("location", { origin: window.location.origin, replace });
+    const { user } = await start();
+    await user.click(input());
+    await user.paste("Private draft");
+    api.mockResolvedValueOnce(new Response(null, { status }));
+    await user.click(button("答え合わせ"));
+    expect(replace).toHaveBeenCalledWith("/login");
+    expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "ログイン" })).toHaveAttribute("href", "/login");
+  });
+
+  it("does not disclose previous progress or menu access when login expires", async () => {
+    const replace = vi.fn();
+    vi.stubGlobal("location", { origin: window.location.origin, replace });
+    const { user } = await open({
+      account: { ...account, admin: true },
+      progress: { [first.id]: history },
+    });
+    await user.click(button(/アカウントメニュー/));
+    expect(screen.getByRole("link", { name: "管理画面" })).toHaveAttribute("href", "/admin");
+    api.mockResolvedValueOnce(new Response(null, { status: 401 }));
+    await act(async () => {
+      window.dispatchEvent(new Event("focus"));
+    });
+    expect(replace).toHaveBeenCalledWith("/login");
+    expect(screen.queryByText(/アカウントメニュー/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/基本構文/)).not.toBeInTheDocument();
+  });
+
+  it("hides the admin link from a learner, supports keyboard dismissal, and logs out by POST", async () => {
+    const { user } = await open({ account: { ...account, name: "" } });
+    const toggle = button(/アカウントメニュー/);
+    expect(toggle).toHaveTextContent("Taskly ユーザー");
+    await user.click(toggle);
+    expect(screen.queryByRole("link", { name: "管理画面" })).not.toBeInTheDocument();
+    const logout = button("ログアウト").closest("form");
+    expect(logout).toHaveAttribute("action", "/auth/logout");
+    expect(logout).toHaveAttribute("method", "post");
+    await user.tab();
+    await user.keyboard("{Escape}");
+    expect(toggle).toHaveFocus();
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await user.click(toggle);
+    await user.click(button("学習記録"));
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+  });
+
+  it("takes up the server's latest progress after switching devices", async () => {
+    const { user } = await start();
+    await user.click(input());
+    await user.paste(graded.model);
+    api.mockResolvedValueOnce(
+      Response.json({ ...graded, history: { last: true, correct: 3, daily: { [today()]: 4 } } }),
+    );
+    await user.click(button("答え合わせ"));
+    await user.click(button("演習を閉じる"));
+    await user.click(button("学習記録"));
+    expect(screen.getByText("75%")).toBeVisible();
+    expect(screen.getByText("今日")).toHaveTextContent("4問");
+    expect(screen.getByText(/学習記録はアカウントに保存/)).toBeVisible();
+    api.mockResolvedValueOnce(Response.json({ ...catalog, progress: { [first.id]: corrected } }));
+    await act(async () => {
+      window.dispatchEvent(new Event("focus"));
+    });
+    expect(screen.getByText("50%")).toBeVisible();
+    expect(screen.getByText("今日")).toHaveTextContent("2問");
+  });
+});
+
+describe("tab restoration", () => {
+  it("retains a draft for the same account but discards it if the account changed while cached", async () => {
+    const { user } = await start();
+    await user.click(input());
+    await user.paste("Draft for this user");
+    const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(true);
+    act(() => {
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+    api.mockResolvedValueOnce(Response.json(catalog));
+    hidden.mockReturnValue(false);
+    await act(async () => {
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    expect(input()).toHaveValue("Draft for this user");
+    act(() => {
+      window.dispatchEvent(new Event("pagehide"));
+    });
+    expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+    api.mockResolvedValueOnce(
+      Response.json({ ...catalog, account: { ...account, id: "12", name: "別の利用者" } }),
+    );
+    await act(async () => {
+      window.dispatchEvent(Object.assign(new Event("pageshow"), { persisted: true }));
+    });
+    expect(button(/アカウントメニュー/)).toHaveTextContent("別の利用者");
+    expect(screen.queryByDisplayValue("Draft for this user")).not.toBeInTheDocument();
+    await user.click(button("学習をはじめる"));
+    expect(input()).toHaveValue("");
+  });
+
+  it("serializes a refocus refresh behind a pending grade and resets the results on account change", async () => {
+    const { user } = await start();
+    const grade = Promise.withResolvers<Response>();
+    api
+      .mockReturnValueOnce(grade.promise)
+      .mockResolvedValueOnce(Response.json({ ...catalog, account: { ...account, id: "12" } }));
+    await user.click(input());
+    await user.paste(graded.model);
+    await user.click(button("答え合わせ"));
+    act(() => {
+      window.dispatchEvent(new Event("focus"));
+    });
+    expect(api).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+    await act(async () => {
+      grade.resolve(Response.json(graded));
+    });
+    expect(api).toHaveBeenCalledTimes(3);
+    expect(button(/Unit 1\s*基本構文\s*0 \/ 1問/)).toBeEnabled();
+    expect(screen.queryByText(graded.explanation)).not.toBeInTheDocument();
+  });
+
+  it("ignores a slow response from a previous session while refocusing", async () => {
+    const stale = Promise.withResolvers<Response>();
+    api.mockReturnValueOnce(stale.promise).mockResolvedValueOnce(Response.json(catalog));
+    render(<Page />);
+    await act(async () => {
+      window.dispatchEvent(new Event("focus"));
+    });
+    expect(api.mock.calls[0][1]?.signal?.aborted).toBe(true);
+    await act(async () => {
+      stale.resolve(Response.json({ ...catalog, progress: { [first.id]: history } }));
+    });
+    expect(button(/Unit 1\s*基本構文\s*0 \/ 1問/)).toBeEnabled();
+  });
 });

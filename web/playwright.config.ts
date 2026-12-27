@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { defineConfig } from "@playwright/test";
 
-const adminToken = randomUUID();
+const originToken = randomUUID();
 const baseURL = "http://127.0.0.1:3472";
 
 export default defineConfig({
@@ -19,28 +19,23 @@ export default defineConfig({
   webServer: [
     {
       name: "Go API",
-      command: "go run ./cmd/learn",
+      command: "go test ./integration -count=1 -run '^TestBrowserServer$'",
       cwd: "..",
       url: "http://127.0.0.1:3473/healthz",
       timeout: 120_000,
       env: {
-        LISTEN_ADDR: "127.0.0.1:3473",
-        APP_ENV: "test",
-        LEARN_ORIGIN_TOKEN: "",
-        LEARN_ADMIN_TOKEN: adminToken,
+        LEARN_BROWSER_TEST: "1",
         OPENAI_API_KEY: "",
         COHERE_API_KEY: "",
         DEEPINFRA_API_KEY: "",
-        DISCORD_WEBHOOK_URL: "",
-        DD_DOGSTATSD_URL: "",
-        SENTRY_DSN: "",
+        LEARN_ORIGIN_TOKEN: originToken,
       },
     },
     {
       name: "Next.js export",
       command: "node tests/e2e/serve.mjs",
-      env: { LEARN_ADMIN_TOKEN: adminToken },
-      url: baseURL,
+      env: { LEARN_ORIGIN_TOKEN: originToken },
+      url: new URL("/login", baseURL).href,
     },
   ],
 });

@@ -1,18 +1,24 @@
-import { capture, expect, test } from "./fixtures";
+import { capture, dismissGuide, expect, test } from "./fixtures";
 
-test("the admin proxy delivers aggregate data without giving the browser a bearer token", async ({
+test.use({ role: "admin" });
+
+test("the admin menu opens aggregate data without exposing the origin token", async ({
   page,
-  request,
+  subject,
 }) => {
   // The Go origin never trusts an unauthenticated request, even from loopback.
-  const direct = await request.get("http://127.0.0.1:3473/api/admin");
-  expect(direct.status()).toBe(401);
+  const direct = await page.request.get("http://127.0.0.1:3473/api/admin");
+  expect(direct.status()).toBe(403);
+  await page.goto("/");
+  await dismissGuide(page);
+  await page.getByRole("button", { name: /アカウントメニュー/ }).click();
+  await capture(page, "account");
   const pending = page.waitForResponse("**/api/admin");
-  await page.goto("/admin");
+  await page.getByRole("link", { name: "管理画面" }).click();
   const response = await pending;
   expect(response.status()).toBe(200);
   expect(response.headers()["cache-control"]).toContain("no-store");
-  expect((await response.request().allHeaders()).authorization).toBeUndefined();
+  expect((await response.request().allHeaders())["x-learn-token"]).toBeUndefined();
   const report = await response.json();
   expect(report.providers).toEqual({ cohere: false, deepinfra: false, openai: false });
   expect(report.subjects[0].units[0]).toEqual({
@@ -27,15 +33,16 @@ test("the admin proxy delivers aggregate data without giving the browser a beare
     await expect(page.getByRole("heading", { name })).toBeVisible();
   }
   await expect(page.getByRole("rowheader", { name: "関係代名詞" })).toBeVisible();
-  await expect(page.getByRole("link", { name: "ログアウト" })).toHaveAttribute(
-    "href",
-    "/cdn-cgi/access/logout",
-  );
+  const logout = page.getByRole("button", { name: "ログアウト" });
+  await expect(logout).toBeVisible();
   await expect(page.getByRole("row", { name: /合計 28問 69問/ })).toBeVisible();
   await expect(page.locator('meta[name="robots"]').first()).toHaveAttribute("content", /noindex/);
   await capture(page, "admin");
 
-  await request.post("/api/check", { data: { questionId: "se-1-1", answer: "unrelated" } });
+  await page.request.post("/api/check", {
+    headers: { "X-Learn-Account": subject },
+    data: { questionId: "se-1-1", answer: "unrelated" },
+  });
   const refreshed = page.waitForResponse("**/api/admin");
   await page.getByRole("button", { name: "更新" }).click();
   const next = await (await refreshed).json();
@@ -46,6 +53,9 @@ test("the admin proxy delivers aggregate data without giving the browser a beare
   await page.setViewportSize({ width: 360, height: 740 });
   await expect(page.getByRole("rowheader", { name: "基本構文" })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+  await logout.click();
+  await expect(page).toHaveURL(/\/login$/);
+  expect((await page.request.get("/api/admin")).status()).toBe(401);
 });
 
 test("an expired admin session hides data until access is restored", async ({ page }) => {
@@ -54,6 +64,7 @@ test("an expired admin session hides data until access is restored", async ({ pa
   await expect(row).toBeVisible();
   const refresh = page.getByRole("button", { name: "更新" });
   for (const [status, message] of [
+    [401, "権限がありません"],
     [403, "権限がありません"],
     [404, "管理機能を利用できません"],
     [429, "アクセスが集中しています"],
@@ -77,4 +88,25 @@ test("an expired admin session hides data until access is restored", async ({ pa
   );
   await refresh.click();
   await expect(row).toBeVisible();
+});
+
+test("a restored admin tab rechecks its session and can sign in back to the report", async ({
+  page,
+  context,
+}) => {
+  await page.goto("/admin");
+  const table = page.getByRole("table", { name: "科学技術英語" });
+  await expect(table).toBeVisible();
+  await context.clearCookies({ name: "learn_test_session" });
+  await page.evaluate(() =>
+    window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true })),
+  );
+  await expect(page.getByRole("main").getByRole("alert")).toContainText("権限がありません");
+  await expect(table).toHaveCount(0);
+  await page.getByRole("link", { name: "ログイン画面に戻る" }).click();
+  const start = page.getByRole("link", { name: "Taskly でログイン" });
+  await expect(start).toHaveAttribute("href", "/auth/start?returnTo=admin");
+  await start.click();
+  await expect(page).toHaveURL(/\/admin$/);
+  await expect(table).toBeVisible();
 });

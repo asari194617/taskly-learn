@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/asari194617/taskly-learn/internal/grading"
+	"github.com/asari194617/taskly-learn/internal/identity"
 	"github.com/asari194617/taskly-learn/internal/store"
 )
 
@@ -18,6 +19,13 @@ type Repository interface {
 	Catalog(context.Context) (store.Catalog, error)
 	Solution(context.Context, string) (store.Solution, error)
 	Ping(context.Context) error
+	Progress(ctx context.Context, sub string) (store.Progress, error)
+	Record(ctx context.Context, sub, questionID string, correct bool, day int) (store.History, error)
+}
+
+type Authenticator interface {
+	http.Handler
+	Identity(ctx context.Context, r *http.Request) (identity.User, error)
 }
 
 type Grader interface {
@@ -37,109 +45,43 @@ type handler struct {
 	revision string
 	requests limiter
 	admin    *adminState
+	auth     Authenticator
 }
 
 type result struct {
-	Correct      bool     `json:"correct"`
-	Method       string   `json:"method"`
-	Model        string   `json:"model"`
-	Alternatives []string `json:"alternatives"`
-	Explanation  string   `json:"explanation"`
+	Correct      bool          `json:"correct"`
+	Method       string        `json:"method"`
+	Model        string        `json:"model"`
+	Alternatives []string      `json:"alternatives"`
+	Explanation  string        `json:"explanation"`
+	History      store.History `json:"history"`
 }
 
-// New expects a nonempty origin token outside local development. Only authorized
-// proxy requests may use CF-Connecting-IP for rate limiting.
-func New(repo Repository, grader Grader, metrics Metrics, token string) http.Handler {
-	return &handler{repo: repo, grader: grader, metrics: metrics, token: token, revision: os.Getenv("LEARN_REVISION"), admin: newAdminState(token)}
+type account struct {
+	ID    string `json:"id"`
+	Name  string `json:"name"`
+	Admin bool   `json:"admin"`
 }
 
-func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	w.Header().Set("Cache-Control", "no-store")
-	w.Header().Set("X-Content-Type-Options", "nosniff")
-	w.Header().Set("X-Robots-Tag", "noindex, nofollow")
-	start := time.Now()
-	var route, method string
-	switch r.URL.Path {
-	case "/healthz":
-		route, method = "health", http.MethodGet
-	case "/api/catalog":
-		route, method = "catalog", http.MethodGet
-	case "/api/admin":
-		if h.admin == nil {
-			failure(w, http.StatusNotFound, "not_found")
-			return
-		}
-		route, method = "admin", http.MethodGet
-	case "/api/check":
-		route, method = "check", http.MethodPost
-	default:
-		failure(w, http.StatusNotFound, "not_found")
-		return
-	}
-
-	ok := false
-	defer func() {
-		suffix := ".error"
-		if ok {
-			suffix = ".ok"
-		}
-		h.metrics.Record("http."+route+suffix, time.Since(start))
-	}()
-	if r.Method != method {
-		w.Header().Set("Allow", method)
-		failure(w, http.StatusMethodNotAllowed, "method_not_allowed")
-		return
-	}
-	if route != "health" {
-		addr, valid := clientAddress(r, h.token)
-		if !valid {
-			failure(w, http.StatusForbidden, "forbidden")
-			return
-		}
-		if !h.requests.allow(addr, start) {
-			h.metrics.Record("http.rate_limited", time.Since(start))
-			rateLimited(w)
-			return
-		}
-	}
-	if route == "admin" && !h.admin.authorized(r) {
-		w.Header().Set("WWW-Authenticate", "Bearer")
-		failure(w, http.StatusUnauthorized, "unauthorized")
-		return
-	}
-	if route == "check" {
-		ok = h.check(w, r)
-		return
-	}
-	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
-	defer cancel()
-	if route == "health" {
-		if err := h.repo.Ping(ctx); err != nil {
-			h.metrics.Error(errors.New("health_failed"))
-			failure(w, http.StatusServiceUnavailable, "internal_error")
-			return
-		}
-		if h.revision != "" {
-			w.Header().Set("X-Learn-Revision", h.revision)
-		}
-		ok = respond(w, http.StatusOK, map[string]string{"status": "ok"})
-		return
-	}
-	catalog, err := h.repo.Catalog(ctx)
-	if err != nil {
-		h.metrics.Error(errors.New("catalog_failed"))
-		failure(w, http.StatusInternalServerError, "internal_error")
-		return
-	}
-	if route == "admin" {
-		ok = respond(w, http.StatusOK, h.admin.report(h.revision, catalog))
-		return
-	}
-	ok = respond(w, http.StatusOK, catalog)
+type catalogResponse struct {
+	store.Catalog
+	Account  account        `json:"account"`
+	Progress store.Progress `json:"progress"`
 }
 
-func (h *handler) check(w http.ResponseWriter, r *http.Request) bool {
+const appOrigin = "https://learn.taskly.iy0306.com"
+
+func New(repo Repository, grader Grader, metrics Metrics, token string, auth Authenticator) http.Handler {
+	return &handler{
+		repo: repo, grader: grader, metrics: metrics, token: token, auth: auth,
+		revision: os.Getenv("LEARN_REVISION"), admin: newAdminState(),
+	}
+}
+
+// JST has a fixed UTC offset. Offset the timestamp before computing the epoch day.
+func jstDay(t time.Time) int { return int(t.Add(9*time.Hour).Unix() / 86400) }
+
+func (h *handler) check(w http.ResponseWriter, r *http.Request, sub string) bool {
 	id, answer, valid := readAnswer(w, r)
 	if !valid {
 		return failure(w, http.StatusBadRequest, "invalid_input")
@@ -173,11 +115,18 @@ func (h *handler) check(w http.ResponseWriter, r *http.Request) bool {
 	}
 	h.admin.count(method)
 	h.metrics.Record("grading."+method, time.Since(start))
+	saveCtx, done := context.WithTimeout(r.Context(), 3*time.Second)
+	history, err := h.repo.Record(saveCtx, sub, id, correct, jstDay(time.Now()))
+	done()
+	if err != nil {
+		h.metrics.Error(errors.New("record_failed"))
+		return failure(w, http.StatusServiceUnavailable, "progress_unavailable")
+	}
 	if solution.Alternatives == nil {
 		solution.Alternatives = []string{}
 	}
 	return respond(w, http.StatusOK, result{
-		Correct: correct, Method: method, Model: solution.Model, Alternatives: solution.Alternatives, Explanation: solution.Explanation,
+		Correct: correct, Method: method, Model: solution.Model, Alternatives: solution.Alternatives, Explanation: solution.Explanation, History: history,
 	})
 }
 

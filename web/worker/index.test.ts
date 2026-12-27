@@ -5,7 +5,8 @@ import worker from "./index";
 const fetchMock = vi.fn<typeof fetch>();
 const env = { LEARN_ORIGIN_TOKEN: "origin-test" };
 const ip = "2001:db8::42";
-const origin = "https://learn.example.test";
+const origin = "https://learn.taskly.iy0306.com";
+const session = "__Secure-learn_session=test-value";
 const answer = JSON.stringify({ questionId: "se-1-1", answer: "This is a graph." });
 
 function request(
@@ -17,6 +18,8 @@ function request(
     method: path === "/api/catalog" ? "GET" : "POST",
     headers: {
       "CF-Connecting-IP": ip,
+      Origin: origin,
+      Cookie: session,
       "Content-Type": "application/json; charset=UTF-8",
       ...headers,
     },
@@ -34,7 +37,7 @@ afterEach(() => {
 });
 
 describe("Worker API boundary", () => {
-  it("forwards just the verified token and IP for the catalog", async () => {
+  it("forwards only the session, token and IP for the catalog", async () => {
     const data = { subjects: [] };
     fetchMock.mockResolvedValue(
       Response.json(data, {
@@ -44,7 +47,7 @@ describe("Worker API boundary", () => {
     const response = await worker.fetch(
       request("/api/catalog", null, {
         "X-Learn-Token": "do-not-pass",
-        Cookie: "bad=value",
+        Cookie: `bad=value; ${session}; __Host-learn_flow=unrelated`,
         "X-Forwarded-For": "198.51.100.32",
         Authorization: "test",
       }),
@@ -56,11 +59,12 @@ describe("Worker API boundary", () => {
     expect(Object.fromEntries(new Headers(init?.headers))).toEqual({
       "cf-connecting-ip": ip,
       "x-learn-token": env.LEARN_ORIGIN_TOKEN,
+      cookie: session,
     });
     expect(await response.json()).toEqual(data);
     expect(response.headers.has("Set-Cookie")).toBe(false);
     expect(response.headers.has("Access-Control-Allow-Origin")).toBe(false);
-    expect(response.headers.get("Cache-Control")).toBe("no-store");
+    expect(response.headers.get("Cache-Control")).toBe("private, no-store");
     expect(response.headers.get("X-Robots-Tag")).toContain("noindex");
   });
 
@@ -83,7 +87,7 @@ describe("Worker API boundary", () => {
   );
 
   it.each([
-    [request("/api/admin"), 403],
+    [request("/api/admin"), 405],
     [request("/api/check?next=https://bad.example"), 404],
     [new Request(`${origin}/api/check`), 405],
     [request("/api/check", answer, { Origin: "https://bad.example" }), 403],
@@ -91,7 +95,8 @@ describe("Worker API boundary", () => {
     [request("/api/check", null), 400],
     [request("/api/check", "x".repeat(8193)), 413],
     [request("/api/check", answer, { "Content-Length": "8193" }), 413],
-    [new Request(`${origin}/api/catalog`), 503],
+    [new Request(`${origin}/api/catalog`), 401],
+    [new Request(`${origin}/api/catalog`, { headers: { Cookie: session } }), 503],
   ] as const)("rejects unsafe requests before proxying (%#)", async (req, status) => {
     const result = await worker.fetch(req, env);
     expect(result.status).toBe(status);
@@ -164,7 +169,7 @@ describe("API custom domain", () => {
     return worker.fetch(
       new Request(host + path, {
         method,
-        headers: { "CF-Connecting-IP": ip, ...headers },
+        headers: { "CF-Connecting-IP": ip, Cookie: session, ...headers },
         body: method === "POST" ? answer : undefined,
       }),
       bindings,
@@ -241,13 +246,13 @@ describe("API custom domain", () => {
     const response = await call(path, method, {
       Origin: learner,
       "Content-Type": "application/json",
-      Cookie: "test",
+      Cookie: `test=ignored; ${session}`,
     });
     expect(response.status).toBe(200);
     expect(response.headers.get("Access-Control-Allow-Origin")).toBe(learner);
     expect(response.headers.get("Vary")).toBe("Origin");
-    expect(response.headers.has("Access-Control-Allow-Credentials")).toBe(false);
-    expect(new Headers(fetchMock.mock.calls[0][1]?.headers).has("Cookie")).toBe(false);
+    expect(response.headers.get("Access-Control-Allow-Credentials")).toBe("true");
+    expect(new Headers(fetchMock.mock.calls[0][1]?.headers).get("Cookie")).toBe(session);
   });
 
   it("still supports clients without an Origin header", async () => {
@@ -271,6 +276,8 @@ describe("API custom domain", () => {
     ["/api/catalog", "GET", undefined],
     ["/api/catalog", "GET", "content-type"],
     ["/api/check", "POST", "Content-Type"],
+    ["/api/check", "POST", "content-type, X-Learn-Account"],
+    ["/api/catalog", "GET", "X-Learn-Account"],
   ] as const)("allows a matching learner preflight %s (%#)", async (path, method, header) => {
     const result = await call(path, "OPTIONS", {
       Origin: learner,
@@ -280,8 +287,10 @@ describe("API custom domain", () => {
     expect(result.status).toBe(204);
     expect(result.headers.get("Access-Control-Allow-Origin")).toBe(learner);
     expect(result.headers.get("Access-Control-Allow-Methods")).toBe(method);
-    expect(result.headers.get("Access-Control-Allow-Headers")).toBe("Content-Type");
-    expect(result.headers.has("Access-Control-Allow-Credentials")).toBe(false);
+    expect(result.headers.get("Access-Control-Allow-Headers")).toBe(
+      "Content-Type, X-Learn-Account",
+    );
+    expect(result.headers.get("Access-Control-Allow-Credentials")).toBe("true");
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
@@ -314,7 +323,7 @@ describe("API custom domain", () => {
     ["/healthz", "HEAD", 405],
     ["/api/check", "GET", 405],
     ["/api/catalog", "OPTIONS", 405],
-    ["/api/admin", "GET", 403],
+    ["/api/admin", "POST", 405],
   ] as const)(
     "rejects unauthorized or unsupported requests to %s (%#)",
     async (path, method, status) => {

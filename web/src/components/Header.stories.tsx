@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
-import { expect, fn } from "storybook/test";
+import { expect, fn, waitFor } from "storybook/test";
 import { Header } from "./Header";
 
 const meta = {
@@ -55,5 +55,23 @@ export const InvalidStreak: Story = {
   args: { days: -1 },
   play: async ({ canvas }) => {
     await expect(canvas.getByTitle("連続学習日数")).toHaveTextContent("0日");
+  },
+};
+export const SignedIn: Story = {
+  args: { account: { id: "demo", name: "佐藤 みどり", admin: true } },
+  play: async ({ canvas, userEvent }) => {
+    const trigger = canvas.getByRole("button", { name: /アカウントメニュー/ });
+    await userEvent.click(trigger);
+    await expect(canvas.getByRole("link", { name: "管理画面" })).toBeVisible();
+    canvas.getByRole("button", { name: "復習" }).focus();
+    await waitFor(() => expect(trigger).toHaveAttribute("aria-expanded", "false"));
+  },
+};
+
+export const MobileAccount: Story = {
+  ...Compact,
+  args: {
+    ...Compact.args,
+    account: { id: "demo", name: "ユーザー名が長いケースの確認用", admin: false },
   },
 };

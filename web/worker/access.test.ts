@@ -1,66 +1,39 @@
 // @vitest-environment node
-import { SignJWT, generateKeyPair, exportJWK, type JWTPayload } from "jose";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { siteOrigin, apiOrigin } from "../src/lib/origins";
 import worker from "./index";
 
-const issuer = "https://test-team.cloudflareaccess.com";
-const assets = vi.fn(async (_request: Request) => new Response("asset"));
-const bindings = {
-  ACCESS_TEAM_DOMAIN: issuer,
-  ACCESS_EMAIL: "operator@example.test",
-  ACCESS_AUD: "test-app",
-  LEARN_ADMIN_TOKEN: "a".repeat(32),
-  LEARN_ORIGIN_TOKEN: "b".repeat(32),
-  ASSETS: { fetch: assets },
-};
-const keys = await generateKeyPair("RS256");
-const jwk = await exportJWK(keys.publicKey);
+const assets = vi.fn(
+  async (_request: Request) => new Response("asset", { headers: { "Cache-Control": "public" } }),
+);
+const bindings = { LEARN_ORIGIN_TOKEN: "test-only", ASSETS: { fetch: assets } };
 const backend = vi.fn<typeof fetch>();
+const session = "__Secure-learn_session=session-123";
+const flow = "__Host-learn_flow=state-456";
+const ip = "192.0.2.1";
+const service = "https://api.taskly.iy0306.com/learn";
 
-function token(overrides: JWTPayload = {}, key = keys.privateKey) {
-  const now = Math.floor(Date.now() / 1000);
-  return new SignJWT({
-    iss: issuer,
-    aud: [bindings.ACCESS_AUD],
-    exp: now + 3600,
-    iat: now,
-    type: "app",
-    email: "Operator@EXAMPLE.test",
-    sub: "test-identity",
-    ...overrides,
-  })
-    .setProtectedHeader({ alg: "RS256", kid: "test-key" })
-    .sign(key);
-}
-
-function open(path: string, assertion = "", method = "GET") {
-  return new Request(`https://example.test${path}`, {
-    method,
-    headers: {
-      "CF-Access-Jwt-Assertion": assertion,
-      "CF-Access-Authenticated-User-Email": bindings.ACCESS_EMAIL,
-      "CF-Connecting-IP": "192.0.2.1",
-      Cookie: "untrusted=1",
-      Authorization: "Bearer untrusted",
-    },
-  });
+function open(
+  path: string,
+  method = "GET",
+  headers: Record<string, string> = {},
+  host = siteOrigin,
+) {
+  return new Request(host + path, { method, headers: { "CF-Connecting-IP": ip, ...headers } });
 }
 
 beforeEach(() => {
   assets.mockClear();
   backend.mockReset();
-  vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
-    if (url === `${issuer}/cdn-cgi/access/certs`) {
-      expect(init.redirect).toBe("manual");
-      return Response.json({ keys: [{ ...jwk, kid: "test-key", alg: "RS256" }] });
-    }
-    return backend(url, init);
-  });
+  vi.stubGlobal("fetch", backend);
 });
-
 afterEach(() => vi.unstubAllGlobals());
 
 it.each([
+  "/",
+  "/index.html",
+  "/index.txt",
+  "/__next._tree.txt",
   "/admin",
   "/admin/",
   "/admin.html",
@@ -68,17 +41,47 @@ it.each([
   "/admin/__next._tree.txt",
   "/admin/index.html",
   "/admin?tab=api",
-  "/api/admin",
-])("guards %s even if other identity headers are present", async (path) => {
-  const response = await worker.fetch(open(path), bindings);
-  expect(response.status).toBe(403);
-  expect(response.headers.get("Cache-Control")).toBe("no-store");
+])("redirects signed-out visitors at %s before touching assets", async (path) => {
+  const response = await worker.fetch(
+    open(path, "GET", {
+      Cookie: "other=ignored",
+      Authorization: "Bearer ignored",
+      "Cf-Access-Jwt-Assertion": "obsolete",
+    }),
+    bindings,
+  );
+  expect(response.status).toBe(303);
+  expect(response.headers.get("Location")).toBe(
+    path.startsWith("/admin") ? "/login?returnTo=admin" : "/login",
+  );
+  expect(response.headers.get("Cache-Control")).toBe("private, no-store");
   expect(assets).not.toHaveBeenCalled();
   expect(backend).not.toHaveBeenCalled();
 });
 
-it.each(["/%61dmin", "//admin", "/a%64min.html", "/api/admin/"])(
-  "rejects noncanonical paths (%s)",
+it.each([
+  "/login",
+  "/login/",
+  "/login.html",
+  "/login?error=auth",
+  "/login.txt",
+  "/login/__next._tree.txt",
+  "/robots.txt",
+  "/icon.svg",
+  "/favicon.ico",
+  "/_next/static/chunks/foo.js",
+  "/_next/static/media/test.woff2",
+])("serves only necessary public assets without cookies at %s", async (path) => {
+  const response = await worker.fetch(open(path, "GET", { Cookie: session }), bindings);
+  expect(await response.text()).toBe("asset");
+  expect(response.headers.get("Cache-Control")).toBe("private, no-store");
+  expect(response.headers.get("X-Robots-Tag")).toContain("noindex");
+  expect(assets.mock.calls[0][0].headers.has("Cookie")).toBe(false);
+  expect(backend).not.toHaveBeenCalled();
+});
+
+it.each(["/%61dmin", "//admin", "/a%64min.html", "/api/admin/", "/auth/session", "/auth/unknown"])(
+  "rejects unknown API routes and aliases (%s)",
   async (path) => {
     expect((await worker.fetch(open(path), bindings)).status).toBe(404);
     expect(assets).not.toHaveBeenCalled();
@@ -87,105 +90,257 @@ it.each(["/%61dmin", "//admin", "/a%64min.html", "/api/admin/"])(
 );
 
 it.each([
-  "LEARN_ADMIN_TOKEN",
-  "LEARN_ORIGIN_TOKEN",
-  "ACCESS_TEAM_DOMAIN",
-  "ACCESS_EMAIL",
-  "ACCESS_AUD",
-])("requires a non-empty %s without blocking public assets", async (key) => {
-  const missing = { ...bindings, [key]: "" };
-  expect((await worker.fetch(open("/admin", await token()), missing)).status).toBe(403);
-  expect((await worker.fetch(open("/"), missing)).status).toBe(200);
-  expect(assets).toHaveBeenCalledOnce();
-});
+  ["/", false, 200, null],
+  ["/admin", true, 200, null],
+  ["/admin.txt", false, 303, "/login?error=forbidden"],
+] as const)(
+  "validates sessions with Go before serving %s",
+  async (path, admin, status, location) => {
+    backend.mockResolvedValue(Response.json({ admin }));
+    const response = await worker.fetch(
+      open(path, "GET", { Cookie: `other=x; ${session}; ${flow}` }),
+      bindings,
+    );
+    expect(response.status).toBe(status);
+    expect(response.headers.get("Location")).toBe(location);
+    expect(assets).toHaveBeenCalledTimes(status === 200 ? 1 : 0);
+    const [url, init] = backend.mock.calls[0];
+    expect(url).toBe(`${service}/auth/session`);
+    expect(init).toMatchObject({ method: "GET", redirect: "manual", cache: "no-store" });
+    expect(Object.fromEntries(new Headers(init?.headers))).toEqual({
+      "cf-connecting-ip": ip,
+      "x-learn-token": "test-only",
+      cookie: session,
+    });
+  },
+);
 
 it.each([
-  { LEARN_ADMIN_TOKEN: bindings.LEARN_ORIGIN_TOKEN },
-  { LEARN_ADMIN_TOKEN: "a".repeat(31) },
-  { ACCESS_TEAM_DOMAIN: "http://test-team.cloudflareaccess.com" },
-  { ACCESS_TEAM_DOMAIN: "test-team.cloudflareaccess.com.invalid" },
-  { ACCESS_TEAM_DOMAIN: "test-team.cloudflareaccess.com/other" },
-  { ACCESS_TEAM_DOMAIN: "other-team.cloudflareaccess.com" },
-])("denies invalid settings or unreachable public keys (%#)", async (overrides) => {
-  backend.mockRejectedValue(new Error("unavailable"));
-  expect(
-    (await worker.fetch(open("/admin", await token()), { ...bindings, ...overrides })).status,
-  ).toBe(403);
+  Response.json({}, { status: 503 }),
+  Response.json({ admin: 1 }),
+  Response.json(null),
+  new Response("not JSON"),
+  new Response(null),
+  new Error("network"),
+])("does not serve private pages on an invalid session response (%#)", async (value) => {
+  if (value instanceof Error) backend.mockRejectedValue(value);
+  else backend.mockResolvedValue(value);
+  expect((await worker.fetch(open("/", "GET", { Cookie: session }), bindings)).status).toBe(503);
   expect(assets).not.toHaveBeenCalled();
 });
 
+it("redirects revoked sessions, blocks unavailable assets and refuses writes", async () => {
+  backend.mockResolvedValue(Response.json({}, { status: 401 }));
+  const req = open("/admin", "HEAD", { Cookie: session });
+  expect((await worker.fetch(req, bindings)).headers.get("Location")).toBe("/login?returnTo=admin");
+  expect((await worker.fetch(req, {})).status).toBe(503);
+  expect((await worker.fetch(open("/login"), {})).status).toBe(503);
+  expect((await worker.fetch(open("/admin", "POST"), bindings)).status).toBe(405);
+});
+
+const secure = "Path=/; Secure; HttpOnly; SameSite=Lax";
+const sessionSet = `${session}; Domain=learn.taskly.iy0306.com; Max-Age=3600; ${secure}`;
+const flowSet = `${flow}; ${secure}`;
+const flowClear = `__Host-learn_flow=; Max-Age=0; Expires=Wed, 08 Jul 2026 10:10:10 GMT; ${secure}`;
+const authorize = "https://taskly-auth-api.iy0306.com/oauth/authorize?client_id=taskly-learn";
+
+function upstream(status: number, location: string | null, ...cookies: string[]) {
+  const headers = new Headers();
+  if (location) headers.set("Location", location);
+  for (const cookie of cookies) headers.append("Set-Cookie", cookie);
+  backend.mockResolvedValue(new Response(null, { status, headers }));
+}
+
 it.each([
-  { email: "other@example.test" },
-  { email: undefined },
-  { email: ["operator@example.test"] },
-  { aud: ["other"] },
-  { iss: "https://other-team.cloudflareaccess.com" },
-  { type: "org" },
-  { sub: "" },
-  { exp: 0 },
-  { exp: undefined },
-  { nbf: 4_000_000_000 },
-])("rejects invalid signed claims (%#)", async (overrides) => {
-  const jwt = await token(overrides);
-  expect((await worker.fetch(open("/api/admin", jwt), bindings)).status).toBe(403);
+  "/auth/start",
+  "/auth/start?returnTo=admin",
+  "/auth/start?restart=1",
+  "/auth/start?restart=1&returnTo=admin",
+])("uses the fixed OAuth service for %s", async (path) => {
+  upstream(303, authorize, flowSet);
+  const result = await worker.fetch(open(path), bindings);
+  expect(result.status).toBe(303);
+  expect(result.headers.get("Location")).toBe(authorize);
+  expect(result.headers.getSetCookie()).toEqual([flowSet]);
+  const [url, init] = backend.mock.calls[0];
+  expect(url).toBe(service + path);
+  expect(init).toMatchObject({ method: "GET", redirect: "manual", cache: "no-store" });
+  expect(new Headers(init?.headers).has("Cookie")).toBe(false);
+  expect(result.headers.get("Referrer-Policy")).toBe("no-referrer");
+});
+
+it.each(["/", "/admin", "/login?error=auth"])(
+  "returns only Learn cookies on callback to %s",
+  async (destination) => {
+    const path = "/auth/callback?state=one&code=two&iss=https%3A%2F%2Fissuer.example";
+    upstream(
+      302,
+      destination,
+      flowClear,
+      sessionSet,
+      "foreign=x; Secure",
+      `${flowSet}; Domain=learn.taskly.iy0306.com`,
+      `${session}; Domain=example.test; ${secure}`,
+      `${flow}; Path=/`,
+    );
+    const result = await worker.fetch(
+      open(path, "GET", { Cookie: `${flow}; other=x; ${session}`, Authorization: "ignored" }),
+      bindings,
+    );
+    expect(result.status).toBe(302);
+    expect(result.headers.get("Location")).toBe(destination);
+    expect(result.headers.getSetCookie()).toEqual([flowClear, sessionSet]);
+    const [url, init] = backend.mock.calls[0];
+    expect(url).toBe(service + path);
+    expect(Object.fromEntries(new Headers(init?.headers))).toEqual({
+      "cf-connecting-ip": ip,
+      "x-learn-token": "test-only",
+      cookie: `${session}; ${flow}`,
+    });
+  },
+);
+
+it.each([
+  ["/auth/start", "POST", 405],
+  ["/auth/start?returnTo=https://bad.example", "GET", 400],
+  ["/auth/start?restart=1&restart=1", "GET", 400],
+  ["/auth/logout", "GET", 405],
+  ["/auth/logout?returnTo=admin", "POST", 400],
+] as const)("blocks unsupported auth operations (%#)", async (path, method, status) => {
+  expect((await worker.fetch(open(path, method, { Origin: siteOrigin }), bindings)).status).toBe(
+    status,
+  );
   expect(backend).not.toHaveBeenCalled();
 });
 
-it("rejects malformed and independently signed credentials", async () => {
-  const other = await generateKeyPair("RS256");
-  for (const invalid of ["malformed", await token({}, other.privateKey)]) {
-    expect((await worker.fetch(open("/api/admin", invalid), bindings)).status).toBe(403);
+it.each([
+  null,
+  "https://bad.example/",
+  "//bad.example/",
+  "/admin?redirect=bad",
+  "https://taskly-auth-api.iy0306.com.evil/oauth/authorize?x",
+  `${authorize}#fragment`,
+])("rejects unexpected OAuth redirects (%#)", async (location) => {
+  upstream(303, location, sessionSet);
+  const response = await worker.fetch(open("/auth/start"), bindings);
+  expect(response.status).toBe(502);
+  expect(response.headers.has("Location")).toBe(false);
+  expect(response.headers.has("Set-Cookie")).toBe(false);
+});
+
+it("does not expose unexpected or failed authorization responses", async () => {
+  const req = open("/auth/callback?error=access_denied");
+  upstream(303, authorize);
+  expect((await worker.fetch(req, bindings)).status).toBe(502);
+  upstream(307, "/");
+  expect((await worker.fetch(req, bindings)).status).toBe(502);
+  backend.mockRejectedValue(new Error("network"));
+  expect((await worker.fetch(req, bindings)).status).toBe(502);
+  expect((await worker.fetch(req, {})).status).toBe(503);
+});
+
+it.each([204, 303])(
+  "accepts same-origin logout (%i) and forwards cookie deletions",
+  async (status) => {
+    const clear = `__Secure-learn_session=; Domain=.learn.taskly.iy0306.com; Max-Age=0; ${secure}`;
+    upstream(status, status === 303 ? "/login" : null, clear, flowClear);
+    const req = open("/auth/logout", "POST", { Cookie: session, Origin: siteOrigin });
+    const response = await worker.fetch(req, bindings);
+    expect(response.status).toBe(status);
+    expect(response.headers.getSetCookie()).toEqual([clear, flowClear]);
+    const [url, init] = backend.mock.calls[0];
+    expect(url).toBe(`${service}/auth/logout`);
+    expect(init?.method).toBe("POST");
+    expect(new Headers(init?.headers).get("Origin")).toBe(siteOrigin);
+  },
+);
+
+it.each([siteOrigin, apiOrigin])("requires a cookie for private APIs on %s", async (host) => {
+  for (const path of ["/api/catalog", "/api/admin", "/api/check"]) {
+    for (const invalid of [
+      "other=x",
+      flow,
+      `${session}; ${session}`,
+      "__Secure-learn_session=bad value",
+    ]) {
+      const req = open(
+        path,
+        path === "/api/check" ? "POST" : "GET",
+        { Cookie: invalid, ...(path !== "/api/admin" ? { Origin: siteOrigin } : {}) },
+        host,
+      );
+      const response = await worker.fetch(req, bindings);
+      expect(response.status).toBe(401);
+      expect(response.headers.has("Access-Control-Allow-Credentials")).toBe(
+        host === apiOrigin && path !== "/api/admin",
+      );
+    }
   }
   expect(backend).not.toHaveBeenCalled();
 });
 
-it("serves verified admin pages without caching JWT-bearing requests", async () => {
-  const jwt = await token();
-  const response = await worker.fetch(open("/admin", jwt), {
-    ...bindings,
-    ACCESS_TEAM_DOMAIN: "test-team.cloudflareaccess.com",
-  });
-  expect(await response.text()).toBe("asset");
-  expect(response.headers.get("Cache-Control")).toContain("no-store");
-  expect(response.headers.get("X-Robots-Tag")).toContain("noindex");
-  expect(assets.mock.calls[0][0].headers.has("CF-Access-Jwt-Assertion")).toBe(false);
-  expect((await worker.fetch(open("/admin", jwt, "HEAD"), bindings)).status).toBe(200);
-  expect((await worker.fetch(open("/admin", jwt, "POST"), bindings)).status).toBe(405);
-  expect((await worker.fetch(open("/"), {})).status).toBe(503);
+it.each([siteOrigin, apiOrigin])(
+  "delegates admin authorization without a bearer token on %s",
+  async (host) => {
+    backend.mockResolvedValue(Response.json({ error: "forbidden" }, { status: 403 }));
+    const req = open(
+      "/api/admin",
+      "GET",
+      { Cookie: session, Authorization: "Bearer ignored" },
+      host,
+    );
+    const response = await worker.fetch(req, bindings);
+    expect(response.status).toBe(403);
+    expect(response.headers.has("Access-Control-Allow-Origin")).toBe(false);
+    const [url, init] = backend.mock.calls[0];
+    expect(url).toBe(`${service}/api/admin`);
+    expect(Object.fromEntries(new Headers(init?.headers))).toEqual({
+      "cf-connecting-ip": ip,
+      "x-learn-token": "test-only",
+      cookie: session,
+    });
+  },
+);
+
+it.each(["/auth/start", "/auth/callback", "/auth/logout", "/login"])(
+  "restricts web route %s to the app host",
+  async (path) => {
+    expect((await worker.fetch(open(path, "GET", {}, apiOrigin), bindings)).status).toBe(404);
+    expect(backend).not.toHaveBeenCalled();
+    expect(assets).not.toHaveBeenCalled();
+  },
+);
+
+it.each(["/auth/logout", "/api/check"])("requires the learner origin for %s", async (path) => {
+  for (const headers of [{}, { Origin: "null" }, { Origin: apiOrigin }] as Record<
+    string,
+    string
+  >[]) {
+    expect((await worker.fetch(open(path, "POST", headers), bindings)).status).toBe(403);
+  }
   expect(backend).not.toHaveBeenCalled();
 });
 
-it("restricts the private origin token to a verified admin GET", async () => {
-  backend.mockResolvedValue(Response.json({ subjects: [] }));
-  const jwt = await token();
-  expect((await worker.fetch(open("/api/admin", jwt, "POST"), bindings)).status).toBe(405);
-  expect((await worker.fetch(open("/api/admin?test", jwt), bindings)).status).toBe(404);
-  const result = await worker.fetch(open("/api/admin", jwt), bindings);
-  expect(result.status).toBe(200);
-  expect(backend).toHaveBeenCalledOnce();
-  const [url, init] = backend.mock.calls[0];
-  expect(url).toBe("https://api.taskly.iy0306.com/learn/api/admin");
-  expect(init?.method).toBe("GET");
-  expect(Object.fromEntries(new Headers(init?.headers))).toEqual({
-    "cf-connecting-ip": "192.0.2.1",
-    "x-learn-token": bindings.LEARN_ORIGIN_TOKEN,
-    authorization: `Bearer ${bindings.LEARN_ADMIN_TOKEN}`,
-  });
-  await worker.fetch(open("/api/catalog", jwt), bindings);
-  expect(new Headers(backend.mock.calls[1][1]?.headers).has("Authorization")).toBe(false);
-});
-
-it("requires a JWT even on the dedicated API host and never grants admin CORS", async () => {
-  const url = "https://api.learn.taskly.iy0306.com/api/admin";
-  const req = new Request(url, open("/api/admin", await token()));
-  backend.mockResolvedValue(
-    Response.json({ subjects: [] }, { headers: { "Access-Control-Allow-Origin": "*" } }),
+it("forwards the active account and origin to Go for grading", async () => {
+  backend.mockResolvedValue(Response.json({ correct: true }));
+  const response = await worker.fetch(
+    new Request(`${apiOrigin}/api/check`, {
+      method: "POST",
+      body: "{}",
+      headers: {
+        Origin: siteOrigin,
+        "Content-Type": "application/json",
+        "CF-Connecting-IP": ip,
+        "X-Learn-Account": "99",
+        Cookie: `${session}; ${flow}`,
+      },
+    }),
+    bindings,
   );
-  const response = await worker.fetch(req, bindings);
   expect(response.status).toBe(200);
-  expect(response.headers.has("Access-Control-Allow-Origin")).toBe(false);
-  req.headers.set("Origin", "https://learn.taskly.iy0306.com");
-  expect((await worker.fetch(req, bindings)).status).toBe(403);
-  expect((await worker.fetch(new Request(url), bindings)).status).toBe(403);
-  expect(backend).toHaveBeenCalledOnce();
+  expect(response.headers.get("Access-Control-Allow-Credentials")).toBe("true");
+  const headers = new Headers(backend.mock.calls[0][1]?.headers);
+  expect(headers.get("X-Learn-Account")).toBe("99");
+  expect(headers.get("Origin")).toBe(siteOrigin);
+  expect(headers.get("Cookie")).toBe(session);
 });
