@@ -20,7 +20,7 @@ else
   [[ "$active" =~ ^[a-f0-9]{40}$ && "$active" != "$GITHUB_SHA" ]]
   git fetch --no-tags origin "$active"
   mkdir "$root/legacy"
-  git archive "$active" web | tar -xf - -C "$root/legacy"
+  git -C .. archive "$active" web | tar -xf - -C "$root/legacy"
   (
     cd "$root/legacy/web"
     unset LEARN_WEB_REVISION GH_TOKEN
