@@ -1,3 +1,5 @@
+import { apiOrigin } from "./lib/origins";
+
 // Browser monitoring is optional. Never collect form text, replay sessions or send URL parameters.
 const dsn = process.env.NEXT_PUBLIC_SENTRY_DSN;
 const applicationId = process.env.NEXT_PUBLIC_DD_APPLICATION_ID;
@@ -54,9 +56,7 @@ if (applicationId && clientToken) {
           delete event.view.referrer;
           if (event.type === "resource") {
             if (
-              ![`${location.origin}/api/catalog`, `${location.origin}/api/check`].includes(
-                event.resource.url,
-              )
+              ![`${apiOrigin}/api/catalog`, `${apiOrigin}/api/check`].includes(event.resource.url)
             )
               return false;
             return true;

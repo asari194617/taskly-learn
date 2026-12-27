@@ -13,7 +13,7 @@ Linux amd64、systemd、Docker Compose v2.30 以降、curl、git、jq、openssl�
 
 ## 管理画面のアクセス制御
 
-Cloudflare Access の同一アプリで `learn.taskly.iy0306.com/admin*` と `learn.taskly.iy0306.com/api/admin*` を保護する。既存の One-time PIN を選択し、管理者のメールアドレス 1 件だけを許可する。チームドメイン、Audience、許可メールは [CD の設定](../docs/deploy.md) に従って登録する。Nginx は `/learn/api/admin` に限り管理用の Authorization ヘッダーを API に転送する。認証前に管理対象の両経路がログインへ転送され、通常の教材経路ではログインを要求されないことを確認する。
+Cloudflare Access の同一アプリで `learn.taskly.iy0306.com/admin*`、`learn.taskly.iy0306.com/api/admin*`、`api.learn.taskly.iy0306.com/api/admin*` を保護する。既存の One-time PIN を選択し、管理者のメールアドレス 1 件だけを許可する。チームドメイン、Audience、許可メールは [CD の設定](../docs/deploy.md) に従って登録する。Nginx は `/learn/api/admin` に限り管理用の Authorization ヘッダーを API に転送する。認証前に管理対象の全経路がログインへ転送され、通常の教材経路ではログインを要求されないことを確認する。
 
 ## 定常運用
 

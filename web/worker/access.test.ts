@@ -174,3 +174,18 @@ it("restricts the private origin token to a verified admin GET", async () => {
   await worker.fetch(open("/api/catalog", jwt), bindings);
   expect(new Headers(backend.mock.calls[1][1]?.headers).has("Authorization")).toBe(false);
 });
+
+it("requires a JWT even on the dedicated API host and never grants admin CORS", async () => {
+  const url = "https://api.learn.taskly.iy0306.com/api/admin";
+  const req = new Request(url, open("/api/admin", await token()));
+  backend.mockResolvedValue(
+    Response.json({ subjects: [] }, { headers: { "Access-Control-Allow-Origin": "*" } }),
+  );
+  const response = await worker.fetch(req, bindings);
+  expect(response.status).toBe(200);
+  expect(response.headers.has("Access-Control-Allow-Origin")).toBe(false);
+  req.headers.set("Origin", "https://learn.taskly.iy0306.com");
+  expect((await worker.fetch(req, bindings)).status).toBe(403);
+  expect((await worker.fetch(new Request(url), bindings)).status).toBe(403);
+  expect(backend).toHaveBeenCalledOnce();
+});

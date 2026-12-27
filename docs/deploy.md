@@ -2,6 +2,13 @@
 
 [Deploy production](../.github/workflows/deploy.yml) は保護した `main` へのマージで起動します。実行中の配備は中断せず、リリース公開前と Workers 配信前に最新の `main` と対象 SHA を照合します。複数のマージが続く場合、先行する変更も最新の SHA に含まれます。
 
+## 公開先
+
+- 学習画面は `https://learn.taskly.iy0306.com`、管理画面は同じホストの `/admin` で配信します。
+- 教材の取得は `GET https://api.learn.taskly.iy0306.com/api/catalog`、採点は同じ API ホストで `POST /api/check` を使います。監視用に `GET /healthz` を使用できます。
+- 学習画面からの通信には Cookie を付けません。API ホストは本番の学習画面だけに CORS を許可します。ローカル開発とテストでは相対パスを使い、本番に解答を送りません。
+- 旧画面との互換性のため、学習画面側の API 経路も維持します。管理画面は Access セッションを使うため同一オリジンの管理 API を呼び、API ホストの管理経路でも同じ認証と利用者制限を確認します。
+
 ## 初回設定
 
 [ホストの初期設定](../deploy/README.md)を済ませ、GitHub の `production` 環境は `main` だけに配備を許可します。Cloudflare のトークンには対象アカウントの Worker とカスタムドメインの配備に必要な権限を付与します。
@@ -24,7 +31,7 @@
 1. `api` ジョブが Go の Linux amd64 バイナリ、バージョン付き SQL、`atlas.sum` をまとめます。公開リリース `learn-<SHA>` にアーカイブと SHA-256 を添付します。公開リリースに秘密や授業資料の原本を含めないでください。
 2. 本番ホストの `taskly-learn.timer` がリリースを取得し、最新のコミット、タグ、配布元、アーカイブのダイジェストを確認します。ホスト側で Atlas の適用を終えてから API を切り替えます。Actions に本番の SSH 鍵や DB 接続情報は不要です。
 3. `/learn/healthz` が DB と疎通でき、`X-Learn-Revision` が対象 SHA と一致するまで Actions が待機します。PR に報告する Atlas の適用確認はこの切り替えを根拠とし、差分なしも含みます。SQL の個々の実行結果はホストのログで確認できます。
-4. `web` ジョブが Next.js の静的出力と API プロキシをビルドします。Cloudflare CLI のドライラン後に同じ成果物を配信し、公開 HTML の一致、noindex、教材取得を確認します。
+4. `web` ジョブが Next.js の静的出力と API プロキシをビルドします。Cloudflare CLI のドライラン後に同じ成果物を配信し、公開 HTML の一致、noindex、API ホストの死活、教材取得、採点のプリフライトを確認します。
 5. `report` ジョブが対象 PR に結果とログへのリンクを追加します。失敗時は Discord に実行結果を Embed で送信します。
 
 ## 障害時

@@ -154,3 +154,172 @@ describe("Worker API boundary", () => {
     expect(response.headers.has("Location")).toBe(false);
   });
 });
+
+describe("API custom domain", () => {
+  const host = "https://api.learn.taskly.iy0306.com";
+  const learner = "https://learn.taskly.iy0306.com";
+  const assets = vi.fn();
+  const bindings = { ...env, ASSETS: { fetch: assets } };
+  function call(path: string, method = "GET", headers: Record<string, string> = {}) {
+    return worker.fetch(
+      new Request(host + path, {
+        method,
+        headers: { "CF-Connecting-IP": ip, ...headers },
+        body: method === "POST" ? answer : undefined,
+      }),
+      bindings,
+    );
+  }
+
+  it("lists only public API endpoints with noindex", async () => {
+    const response = await call("/");
+    expect(response.status).toBe(200);
+    expect(response.headers.get("X-Robots-Tag")).toContain("noindex");
+    expect(await response.json()).toEqual({
+      service: "Taskly Learn API",
+      endpoints: ["GET /healthz", "GET /api/catalog", "POST /api/check"],
+    });
+    expect(assets).not.toHaveBeenCalled();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    "/admin",
+    "/admin.txt",
+    "/index.html",
+    "/_next/static/foo.js",
+    "/api/unknown",
+    "/healthz?x=1",
+  ])("does not serve assets or unknown routes on %s", async (path) => {
+    expect((await call(path)).status).toBe(404);
+    expect(assets).not.toHaveBeenCalled();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("reports only health and omits origin identifiers and credentials", async () => {
+    fetchMock.mockResolvedValue(
+      Response.json({ status: "ok", internal: 1 }, { headers: { "X-Learn-Revision": "private" } }),
+    );
+    const result = await call("/healthz", "GET", { Cookie: "session=1" });
+    expect(result.status).toBe(200);
+    expect(await result.json()).toEqual({ status: "ok" });
+    expect(result.headers.has("X-Learn-Revision")).toBe(false);
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe("https://api.taskly.iy0306.com/learn/healthz");
+    expect(init).toMatchObject({ method: "GET", redirect: "manual", cache: "no-store" });
+    expect(init?.headers).toBeUndefined();
+  });
+
+  it.each([
+    Response.redirect("https://example.test"),
+    new Response(null),
+    new Response("upstream error", { status: 503 }),
+    new Error("connection refused"),
+  ])("hides upstream health failure details (%#)", async (value) => {
+    if (value instanceof Error) fetchMock.mockRejectedValue(value);
+    else fetchMock.mockResolvedValue(value);
+    const response = await call("/healthz");
+    expect(response.status).toBe(503);
+    expect(await response.json()).toEqual({ error: "unavailable" });
+  });
+
+  it.each([
+    ["/api/catalog", "GET"],
+    ["/api/check", "POST"],
+  ])("allows only the learner origin for %s", async (path, method) => {
+    fetchMock.mockResolvedValue(
+      Response.json(
+        {},
+        {
+          headers: {
+            "Access-Control-Allow-Origin": "*",
+            "Access-Control-Allow-Credentials": "true",
+          },
+        },
+      ),
+    );
+    const response = await call(path, method, {
+      Origin: learner,
+      "Content-Type": "application/json",
+      Cookie: "test",
+    });
+    expect(response.status).toBe(200);
+    expect(response.headers.get("Access-Control-Allow-Origin")).toBe(learner);
+    expect(response.headers.get("Vary")).toBe("Origin");
+    expect(response.headers.has("Access-Control-Allow-Credentials")).toBe(false);
+    expect(new Headers(fetchMock.mock.calls[0][1]?.headers).has("Cookie")).toBe(false);
+  });
+
+  it("still supports clients without an Origin header", async () => {
+    fetchMock.mockResolvedValue(Response.json({ subjects: [] }));
+    const response = await call("/api/catalog");
+    expect(response.status).toBe(200);
+    expect(response.headers.has("Access-Control-Allow-Origin")).toBe(false);
+  });
+
+  it("allows the learner to read validation errors without accepting text bodies", async () => {
+    const response = await call("/api/check", "POST", {
+      Origin: learner,
+      "Content-Type": "text/plain",
+    });
+    expect(response.status).toBe(415);
+    expect(response.headers.get("Access-Control-Allow-Origin")).toBe(learner);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["/api/catalog", "GET", undefined],
+    ["/api/catalog", "GET", "content-type"],
+    ["/api/check", "POST", "Content-Type"],
+  ] as const)("allows a matching learner preflight %s (%#)", async (path, method, header) => {
+    const result = await call(path, "OPTIONS", {
+      Origin: learner,
+      "Access-Control-Request-Method": method,
+      ...(header ? { "Access-Control-Request-Headers": header } : {}),
+    });
+    expect(result.status).toBe(204);
+    expect(result.headers.get("Access-Control-Allow-Origin")).toBe(learner);
+    expect(result.headers.get("Access-Control-Allow-Methods")).toBe(method);
+    expect(result.headers.get("Access-Control-Allow-Headers")).toBe("Content-Type");
+    expect(result.headers.has("Access-Control-Allow-Credentials")).toBe(false);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["/api/catalog", "POST", "content-type", learner],
+    ["/api/catalog", "GET", "authorization", learner],
+    ["/api/check", "GET", "content-type", learner],
+    ["/api/check", "POST", "content-type, authorization", learner],
+    ["/api/check", "POST", "content-type", "null"],
+    ["/api/check", "POST", "content-type", `${learner}.invalid`],
+    ["/api/check", "POST", undefined, learner],
+    ["/api/admin", "GET", "content-type", learner],
+    ["/healthz", "GET", "content-type", learner],
+  ] as const)(
+    "rejects disallowed preflight requests (%#)",
+    async (path, method, header, origin) => {
+      const result = await call(path, "OPTIONS", {
+        Origin: origin,
+        "Access-Control-Request-Method": method,
+        ...(header ? { "Access-Control-Request-Headers": header } : {}),
+      });
+      expect(result.status).toBe(403);
+      expect(result.headers.has("Access-Control-Allow-Origin")).toBe(false);
+      expect(fetchMock).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    ["/", "POST", 405],
+    ["/healthz", "HEAD", 405],
+    ["/api/check", "GET", 405],
+    ["/api/catalog", "OPTIONS", 405],
+    ["/api/admin", "GET", 403],
+  ] as const)(
+    "rejects unauthorized or unsupported requests to %s (%#)",
+    async (path, method, status) => {
+      expect((await call(path, method)).status).toBe(status);
+      expect(fetchMock).not.toHaveBeenCalled();
+    },
+  );
+});

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { catalog, check } from "../../src/lib/api";
+import { learnerEndpoint } from "../../src/lib/origins";
 
 const question = {
   id: "se-1-1",
@@ -28,6 +29,36 @@ afterEach(() => {
   fetchMock.mockReset();
   vi.unstubAllGlobals();
   vi.useRealTimers();
+});
+
+describe("production API", () => {
+  it("uses the dedicated endpoint without browser credentials for reading and grading", async () => {
+    vi.stubGlobal("location", { origin: "https://learn.taskly.iy0306.com" });
+    fetchMock
+      .mockResolvedValueOnce(Response.json({ subjects: [subject] }))
+      .mockResolvedValueOnce(Response.json(solution));
+    await catalog(signal);
+    await submit();
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      1,
+      "https://api.learn.taskly.iy0306.com/api/catalog",
+      expect.objectContaining({ credentials: "omit", redirect: "error" }),
+    );
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      2,
+      "https://api.learn.taskly.iy0306.com/api/check",
+      expect.objectContaining({ credentials: "omit", method: "POST", redirect: "error" }),
+    );
+  });
+
+  it.each([
+    "http://learn.taskly.iy0306.com",
+    "https://learn.taskly.iy0306.com.test",
+    "https://learn.taskly.iy0306.com:1234",
+    "http://localhost:3472",
+  ])("keeps %s isolated from production", (origin) => {
+    expect(learnerEndpoint("/api/check", origin)).toBe("/api/check");
+  });
 });
 
 describe("catalog", () => {

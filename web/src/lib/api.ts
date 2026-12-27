@@ -1,5 +1,6 @@
 import type { WritingResult } from "../components/Writing";
 import type { Subject } from "./learn";
+import { learnerEndpoint } from "./origins";
 
 const invalidData = "受信したデータを読み取れません。もう一度お試しください。";
 const invalidAnswer = "解答は1〜500文字で入力してください。";
@@ -24,7 +25,8 @@ async function request(signal: AbortSignal, submission?: { questionId: string; a
   let data: unknown;
   try {
     controller.signal.throwIfAborted();
-    response = await fetch(submission ? "/api/check" : "/api/catalog", {
+    response = await fetch(learnerEndpoint(submission ? "/api/check" : "/api/catalog"), {
+      credentials: "omit",
       signal: controller.signal,
       cache: "no-store",
       redirect: "error",
