@@ -80,6 +80,7 @@ export const Correct: Story = {
   play: async ({ canvas, userEvent, args }) => {
     await expect(canvas.getByText("正解！")).toBeVisible();
     await expect(canvas.getByText(correct.alternatives[0])).toBeVisible();
+    await expect(canvas.getByText(correct.explanation)).toBeVisible();
     await userEvent.click(canvas.getByRole("button", { name: "次へ" }));
     await expect(args.onNext).toHaveBeenCalledOnce();
   },
@@ -94,7 +95,8 @@ export const Incorrect: Story = {
     await expect(canvas.getByText("不正解")).toBeVisible();
     await expect(canvas.getByText("AI判定")).toBeVisible();
     await expect(canvas.getByText(correct.model)).toBeVisible();
-    await expect(canvas.getByText(correct.explanation)).toBeVisible();
+    await expect(canvas.queryByText("解説")).not.toBeInTheDocument();
+    await expect(canvas.queryByText(correct.explanation)).not.toBeInTheDocument();
     await expect(canvas.queryByText("別解")).not.toBeInTheDocument();
     await expect(canvas.queryByText(correct.alternatives[0])).not.toBeInTheDocument();
     await userEvent.click(canvas.getByRole("button", { name: "結果を見る" }));
