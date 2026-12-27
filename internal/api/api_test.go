@@ -193,8 +193,12 @@ func TestFailuresAreRedacted(t *testing.T) {
 		t.Run(tc.path+"/"+tc.code, func(t *testing.T) {
 			m := &recorder{}
 			g := &fakeGrader{err: tc.gradingErr, method: "sensitive data"}
-			h := New(&memoryRepo{dbErr: tc.dbErr}, g, m, testOrigin, learner)
+			repo := &memoryRepo{dbErr: tc.dbErr}
+			h := New(repo, g, m, testOrigin, learner)
 			w := serve(h, request(tc.method, tc.path, sample))
+			if repo.records != 0 {
+				t.Error("failed request recorded progress")
+			}
 			if w.Code != tc.status || strings.TrimSpace(w.Body.String()) != `{"error":"`+tc.code+`"}` {
 				t.Fatalf("unexpected response %d %s", w.Code, w.Body.String())
 			}

@@ -15,6 +15,21 @@ import (
 
 const sakuraSuccess = `{"choices":[{"finish_reason":"stop","message":{"role":"assistant","content":"{\"verdict\":\"correct\"}"}}]}`
 
+func TestAmbiguousVerdictsRemainPending(t *testing.T) {
+	for _, input := range []string{
+		`{"verdict":"incorrect","verdict":"correct"}`,
+		`{"verdict":"correct","verdict":"incorrect"}`,
+		`{"verdict":"correct","verdict":"correct"}`,
+		`{"verdict":"uncertain","v\u0065rdict":"correct"}`,
+		`{"verdict":"correct","extra":"incorrect"}`,
+		`{"verdict":"correct"} {"verdict":"incorrect"}`,
+	} {
+		if ok, method, err := verdict(input); ok || method != "" || err != ErrPending {
+			t.Errorf("verdict(%q) = %v, %q, %v, want pending", input, ok, method, err)
+		}
+	}
+}
+
 func serveGraders(t *testing.T, g *Grader, primary, fallback http.HandlerFunc) {
 	t.Helper()
 	mux := http.NewServeMux()
@@ -134,6 +149,7 @@ func TestSakuraVerdictOrPermanentFailureDoesNotFallBack(t *testing.T) {
 		{"refusal", 200, strings.ReplaceAll(sakuraSuccess, `"role"`, `"refusal":"refused","role"`), ErrPending},
 		{"incomplete", 200, strings.ReplaceAll(sakuraSuccess, "stop", "length"), ErrPending},
 		{"invalid verdict JSON", 200, strings.ReplaceAll(sakuraSuccess, "verdict", "wrong"), ErrPending},
+		{"duplicate verdict", 200, strings.Replace(sakuraSuccess, "correct", `incorrect\",\"verdict\":\"correct`, 1), ErrPending},
 		{"malformed envelope", 200, "not JSON", ErrPending},
 		{"too large", 200, sakuraSuccess + strings.Repeat(" ", 64<<10), ErrPending},
 		{"redirect", 307, "", ErrPending},
