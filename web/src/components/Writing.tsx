@@ -55,7 +55,7 @@ function Feedback({ result }: { result: WritingResult }) {
       <dl>
         <dt>模範解答</dt>
         <dd lang="en">{result.model}</dd>
-        {result.alternatives.length > 0 && (
+        {result.correct && result.alternatives.length > 0 && (
           <>
             <dt>別解</dt>
             {result.alternatives.map((alternative) => (

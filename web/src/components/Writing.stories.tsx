@@ -88,12 +88,15 @@ export const Correct: Story = {
 export const Incorrect: Story = {
   args: {
     index: 3,
-    result: { ...correct, correct: false, method: "ai", alternatives: [] },
+    result: { ...correct, correct: false, method: "ai" },
   },
   play: async ({ canvas, userEvent, args }) => {
     await expect(canvas.getByText("不正解")).toBeVisible();
     await expect(canvas.getByText("AI判定")).toBeVisible();
+    await expect(canvas.getByText(correct.model)).toBeVisible();
+    await expect(canvas.getByText(correct.explanation)).toBeVisible();
     await expect(canvas.queryByText("別解")).not.toBeInTheDocument();
+    await expect(canvas.queryByText(correct.alternatives[0])).not.toBeInTheDocument();
     await userEvent.click(canvas.getByRole("button", { name: "結果を見る" }));
     await expect(args.onNext).toHaveBeenCalledOnce();
   },
