@@ -2,6 +2,7 @@
 services:
   atlas:
     image: arigaio/atlas:1.4.4-community@sha256:38526859039f286199373562f14183b8b017c0319b6fad1ae5476aff349cff0d
-  api:
+  api: &without-datadog
     volumes:
       - ./private/no-agent:/var/run/datadog:ro
+  api-next: *without-datadog

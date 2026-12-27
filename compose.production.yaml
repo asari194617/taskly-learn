@@ -49,7 +49,7 @@ services:
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
     logging: *rotation
-  api:
+  api: &learn-api
     # The binary is built once in Actions. The host never executes a release script.
     image: alpine:3.25.1
     user: "65532:65532"
@@ -79,6 +79,27 @@ services:
       interval: 5s
       timeout: 4s
       retries: 15
+    logging: *rotation
+  api-next:
+    <<: *learn-api
+    ports:
+      - "127.0.0.1:3074:8080"
+  gateway:
+    image: nginx:1.30.9-alpine@sha256:83cc137be6094da4a311e2882a048eb15d463ff06250f4c05dd611d27468bdce
+    entrypoint: ["nginx", "-g", "daemon off;"]
+    user: "65532:65532"
+    volumes:
+      - ./deploy/gateway.conf:/etc/nginx/nginx.conf:ro
+      - ./routing:/etc/nginx/learn:ro
+    ports:
+      - "127.0.0.1:3073:8080"
+    networks: [outbound]
+    restart: unless-stopped
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 32m
     logging: *rotation
 volumes:
   data:
