@@ -17,6 +17,52 @@ async function start(page: Page) {
   await expect(page.getByText(first)).toBeVisible();
 }
 
+async function setVisualViewport(page: Page, height: number, offsetTop: number, event = "resize") {
+  await page.evaluate(
+    ({ height, offsetTop, event }) => {
+      const viewport = window.visualViewport;
+      if (!viewport) throw new Error("VisualViewport is unavailable");
+      Object.defineProperties(viewport, {
+        height: { configurable: true, value: height },
+        offsetTop: { configurable: true, value: offsetTop },
+      });
+      viewport.dispatchEvent(new Event(event));
+    },
+    { height, offsetTop, event },
+  );
+}
+
+test("the mobile keyboard leaves the prompt visible while typing", async ({ page }) => {
+  await page.setViewportSize({ width: 402, height: 800 });
+  await page.emulateMedia({ colorScheme: "dark" });
+  await page.goto("/practice?unit=se-1");
+  const answer = field(page);
+  await answer.click();
+  await setVisualViewport(page, 420, 100);
+
+  const editor = page.locator(".writing-exercise form");
+  await expect(editor).toHaveCSS("position", "fixed");
+  await expect(editor).toHaveCSS("top", "100px");
+  await expect(editor).toHaveCSS("height", "420px");
+  await expect(answer).toBeFocused();
+  await answer.fill(model);
+  for (const element of [page.getByText(first), answer]) {
+    const box = await element.boundingBox();
+    if (!box) throw new Error("The prompt and answer field must be visible");
+    expect(box.y).toBeGreaterThanOrEqual(100);
+    expect(box.y + box.height).toBeLessThanOrEqual(520);
+  }
+
+  await setVisualViewport(page, 420, 140, "scroll");
+  await expect(editor).toHaveCSS("top", "140px");
+
+  await setVisualViewport(page, 800, 0);
+  await expect(editor).toHaveCSS("position", "static");
+  await expect(answer).toHaveValue(model);
+  await button(page, "答え合わせ").click();
+  await expect(page.getByRole("heading", { name: "正解！" })).toBeVisible();
+});
+
 test("the catalog withholds solutions and the API validates blank, unknown and oversized answers", async ({
   page,
   subject,
