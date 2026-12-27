@@ -72,9 +72,12 @@ if ! grep -q '^LEARN_ADMIN_EMAIL=' "$next"; then
   fi
   printf 'LEARN_ADMIN_EMAIL=%s\n' "$email" >> "$next"
 fi
+if [[ "$environment" == production ]] && ! grep -q '^LEARN_ADMIN_SUB=' "$next"; then
+  printf 'LEARN_ADMIN_SUB=\n' >> "$next"
+fi
 mv -T "$next" "$api_env"
 install -m 0644 compose.production.yaml "$base/"
-install -m 0644 deploy/{atlas.hcl,gateway.conf,gateway.sh} "$base/deploy/"
+install -m 0644 deploy/{admin-sub.awk,atlas.hcl,gateway.conf,gateway.sh} "$base/deploy/"
 install -m 0755 deploy/{apply,fetch}.sh "$base/deploy/"
 if [[ "$environment" == production ]]; then
   install -m 0644 deploy/taskly-learn.{timer,service} /etc/systemd/system/
@@ -105,3 +108,6 @@ else
 fi
 install -m 0644 deploy/nginx.conf "$base/deploy/"
 echo 'Host files installed. Configure LEARN_ADMIN_EMAIL and provider credentials before activation.'
+if [[ "$environment" == production ]]; then
+  echo 'Also set LEARN_ADMIN_SUB to the Taskly user ID of the same administrator.'
+fi

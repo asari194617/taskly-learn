@@ -80,6 +80,10 @@ if uses_sessions; then
     echo 'Configure LEARN_SESSION_KEY and LEARN_ADMIN_EMAIL before deployment.' >&2
     exit 1
   fi
+  if ! LC_ALL=C awk -f deploy/admin-sub.awk private/api.env; then
+    echo 'Check APP_ENV and LEARN_ADMIN_SUB before deployment. Production requires a positive user ID.' >&2
+    exit 1
+  fi
 fi
 compose up -d --no-recreate --wait --wait-timeout 130 db
 compose exec -T db sh -ec 'MYSQL_PWD="$MARIADB_ROOT_PASSWORD" mariadb -uroot' < private/runtime.sql

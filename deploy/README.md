@@ -25,6 +25,8 @@ Linux amd64、systemd、Docker Compose v2.30 以降、curl 7.84 以降、git、j
 
 ## 定常運用
 
+セッション対応版の配備では DB 操作の前に `private/api.env` の管理者 ID を検査する。本番の `LEARN_ADMIN_SUB` は 1 以上 18446744073709551615 以下の十進整数で、符号や先頭のゼロを付けずに 1 回だけ指定する。QA は省略または空欄も可。検査で停止した場合は設定を直し、次回の配備で再試行する。ホストの更新時は `deploy/admin-sub.awk` を含めて初期設定の手順 1 を再実行する。
+
 45 秒間隔で非特権ユーザーが公開リポジトリの main を照合する。GitHub Actions が作成した `learn-<SHA>` タグ、リリースの対象 SHA、アセットの発行者と SHA-256 を検証し、取得後に main を再確認する。サーバー用の SSH 鍵や GitHub トークンを Actions に預ける必要はない。
 
 ホストに設置した `apply.sh` だけが Docker を操作する。処理中はファイルロックを保持し、適用前に DB をダンプする。Atlas で未適用分を反映した後で、`learn_api` の既存の SELECT 権限に以下の書き込み権限だけを追加する。
