@@ -94,8 +94,34 @@ func TestDogStatsD(t *testing.T) {
 		}
 		tags := "|#service:taskly-learn,env:qa,event:" + tc.event
 		if got := string(buf[:n]); got != "taskly.learn.events:1|c"+tags+"\ntaskly.learn.duration_ms:"+tc.ms+"|d"+tags {
-			t.Errorf("unexpected datagram %q", got)
+			t.Error("unexpected datagram")
 		}
+	}
+}
+
+func TestHTTPMetricsAllowOnlyFixedRoutes(t *testing.T) {
+	m := &Monitor{env: "qa", datagrams: make(chan string, 1)}
+	defer m.Close()
+	for _, route := range []string{"start", "callback", "logout", "session", "ready", "health", "admin", "catalog", "check"} {
+		for _, outcome := range []string{"ok", "error"} {
+			event := "http." + route + "." + outcome
+			m.Record(event, time.Millisecond)
+			tags := "|#service:taskly-learn,env:qa,event:" + event
+			select {
+			case payload := <-m.datagrams:
+				if payload != "taskly.learn.events:1|c"+tags+"\ntaskly.learn.duration_ms:1.000|d"+tags {
+					t.Errorf("incorrect count or duration for %s", event)
+				}
+			default:
+				t.Errorf("missing metrics for %s", event)
+			}
+		}
+	}
+	for _, event := range []string{"http.callback.ok?code=private", "http.session.ok,account:private", "http.private.error", "http.logout.error\nprivate:1|c"} {
+		m.Record(event, 0)
+	}
+	if len(m.datagrams) != 0 {
+		t.Fatal("unsafe authentication event accepted")
 	}
 }
 
@@ -140,23 +166,29 @@ func TestDiscordQueueCooldownAndPrivacy(t *testing.T) {
 	m.webhook = server.URL
 	m.Error(errors.New("catalog_failed"))
 	m.Error(errors.New("catalog_failed"))
-	m.Error(errors.New("private answer @everyone"))
+	m.Error(errors.New("identity_failed: private answer @everyone"))
+	for _, code := range []string{"identity_failed", "progress_failed", "record_failed"} {
+		m.Error(errors.New(code))
+		m.Error(errors.New(code))
+	}
 	m.last["catalog_failed"] = time.Now().Add(-alertInterval)
 	m.Error(errors.New("catalog_failed"))
 	close(release)
 	m.Close()
 	m.Error(errors.New("grading_unavailable"))
-	if len(requests) != 3 {
-		t.Fatalf("expected 3 alerts, got %d", len(requests))
+	if len(requests) != 6 {
+		t.Fatalf("expected 6 alerts, got %d", len(requests))
 	}
 	close(requests)
-	var internal int
+	remaining := map[string]int{"internal_error": 1, "catalog_failed": 2, "identity_failed": 1, "progress_failed": 1, "record_failed": 1}
 	for body := range requests {
 		if strings.Contains(body, "private") || strings.Contains(body, "@everyone") {
 			t.Error("leaked input")
 		}
-		if strings.Contains(body, "internal_error") {
-			internal++
+		for code := range remaining {
+			if strings.Contains(body, code) {
+				remaining[code]--
+			}
 		}
 		var message struct {
 			Mentions struct{ Parse []string } `json:"allowed_mentions"`
@@ -176,8 +208,10 @@ func TestDiscordQueueCooldownAndPrivacy(t *testing.T) {
 			t.Fatal("missing embed fields")
 		}
 	}
-	if internal != 1 {
-		t.Fatal("unknown errors must have a fixed classification")
+	for code, n := range remaining {
+		if n != 0 {
+			t.Errorf("wrong number of alerts for %s", code)
+		}
 	}
 }
 
@@ -220,14 +254,32 @@ func TestSentryPrivacy(t *testing.T) {
 	t.Setenv("SENTRY_DSN", strings.Replace(server.URL, "//", "//example@", 1)+"/1")
 	t.Setenv("APP_ENV", "qa")
 	m := newMonitor(t)
-	m.Error(errors.New("private key or answer"))
+	m.datagrams = make(chan string, 4)
+	m.Error(errors.New("identity_failed: private key or answer"))
+	m.Error(errors.New("identity_failed"))
+	m.Error(errors.New("progress_failed"))
+	m.Error(errors.New("record_failed"))
 	m.Close()
-	select {
-	case got := <-envelopes:
-		if strings.Contains(got, "private") || !strings.Contains(got, "internal_error") || !strings.Contains(got, revision) || !strings.Contains(got, "taskly-learn") || !strings.Contains(got, `"environment":"qa"`) {
-			t.Errorf("unexpected envelope %q", got)
+	remaining := map[string]bool{"internal_error": true, "identity_failed": true, "progress_failed": true, "record_failed": true}
+	for _, code := range []string{"internal_error", "identity_failed", "progress_failed", "record_failed"} {
+		if got := <-m.datagrams; got != "taskly.learn.failures:1|c|#service:taskly-learn,env:qa,event:"+code {
+			t.Errorf("unexpected failure metric for %s", code)
 		}
-	default:
-		t.Fatal("no Sentry event")
+		select {
+		case got := <-envelopes:
+			if strings.Contains(got, "private") || !strings.Contains(got, revision) || !strings.Contains(got, "taskly-learn") || !strings.Contains(got, `"environment":"qa"`) {
+				t.Error("unexpected envelope")
+			}
+			for candidate := range remaining {
+				if strings.Contains(got, `"message":"`+candidate+`"`) && strings.Contains(got, `"fingerprint":["taskly-learn","`+candidate+`"]`) {
+					delete(remaining, candidate)
+				}
+			}
+		default:
+			t.Fatal("no Sentry event")
+		}
+	}
+	if len(remaining) > 0 {
+		t.Error("missing error class or fingerprint")
 	}
 }

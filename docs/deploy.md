@@ -6,8 +6,9 @@
 
 - 学習画面は `https://learn.taskly.iy0306.com`、管理画面は同じホストの `/admin` で配信します。
 - 教材の取得は `GET https://api.learn.taskly.iy0306.com/api/catalog`、採点は同じ API ホストで `POST /api/check` を使います。監視用に `GET /healthz` を使用できます。
-- 学習画面からの通信には Cookie を付けません。API ホストは本番の学習画面だけに CORS を許可します。ローカル開発とテストでは相対パスを使い、本番に解答を送りません。
-- 旧画面との互換性のため、学習画面側の API 経路も維持します。管理画面は Access セッションを使うため同一オリジンの管理 API を呼び、API ホストの管理経路でも同じ認証と利用者制限を確認します。
+- `/login` から Taskly Auth の認可コードフロー（PKCE S256）を開始します。公開クライアント `taskly-learn`、スコープ `taskly:login`、リダイレクト URI `https://learn.taskly.iy0306.com/auth/callback`、再開 URI `https://learn.taskly.iy0306.com/auth/start?restart=1` を登録します。
+- Learn のセッション Cookie は Secure、HttpOnly、SameSite=Lax で学習画面と API ホストに送ります。セッションは最長30日です。Worker は必要な Cookie のみを中継し、API は Taskly Auth で利用者を確認します。ログアウトは同一オリジンの POST で行います。
+- API ホストは学習画面のオリジンだけに認証情報付き CORS を許可します。採点時に `X-Learn-Account` とセッションの利用者を照合し、別アカウントに切り替わっていた場合は記録を拒否します。管理画面は同一オリジンの管理 API を呼びます。
 
 ## 初回設定
 
@@ -18,8 +19,8 @@
 | production の Secret | `CLOUDFLARE_API_TOKEN` | Cloudflare CLI 用 API トークン |
 | production の Variable | `CLOUDFLARE_ACCOUNT_ID` | 対象アカウント |
 | production の Secret | `LEARN_ORIGIN_TOKEN` | API ホストと共有するランダムな値。Workers の Secret として配信 |
-| production の Secret | `LEARN_ADMIN_TOKEN` | 管理 API 専用の乱数。通常の中継トークンとは分けます |
-| production の Secret | `ACCESS_TEAM_DOMAIN`、`ACCESS_AUD`、`ACCESS_EMAIL` | Cloudflare Access のチームドメイン、対象アプリの Audience、許可済みのメールアドレス |
+| ホストの `private/api.env` | `LEARN_SESSION_KEY` | セッション暗号化用の鍵。インストール時に生成 |
+| ホストの `private/api.env` | `LEARN_ADMIN_EMAIL`、`LEARN_ADMIN_SUB` | 管理者の確認済みメールアドレスと Taskly ユーザー ID |
 | production の Variable | `NEXT_PUBLIC_SENTRY_DSN` | ブラウザ用の公開 DSN |
 | production の Variable | `NEXT_PUBLIC_DD_APPLICATION_ID`、`NEXT_PUBLIC_DD_CLIENT_TOKEN`、`NEXT_PUBLIC_DD_SITE` | ブラウザ用の Datadog RUM 設定 |
 | リポジトリの Secret | `DISCORD_WEBHOOK_URL` | 本番障害通知用の Webhook |
@@ -31,7 +32,7 @@
 1. `api` ジョブが Go の Linux amd64 バイナリ、バージョン付き SQL、`atlas.sum` をまとめます。公開リリース `learn-<SHA>` にアーカイブと SHA-256 を添付します。公開リリースに秘密や授業資料の原本を含めないでください。
 2. 本番ホストの `taskly-learn.timer` がリリースを取得し、最新のコミット、タグ、配布元、アーカイブのダイジェストを確認します。ホスト側で Atlas の適用を終えてから API を切り替えます。Actions に本番の SSH 鍵や DB 接続情報は不要です。
 3. `/learn/healthz` が DB と疎通でき、`X-Learn-Revision` が対象 SHA と一致するまで Actions が待機します。PR に報告する Atlas の適用確認はこの切り替えを根拠とし、差分なしも含みます。SQL の個々の実行結果はホストのログで確認できます。
-4. `web` ジョブが Next.js の静的出力と API プロキシをビルドします。Cloudflare CLI のドライラン後に同じ成果物を配信し、公開 HTML の一致、noindex、API ホストの死活、教材取得、採点のプリフライトを確認します。
+4. `web` ジョブが Next.js の静的出力と API プロキシをビルドします。Cloudflare CLI のドライラン後に同じ成果物を配信し、ログイン HTML の一致、noindex、未ログイン時の転送と教材取得の拒否、API ホストの死活、認証情報付きの採点プリフライトを確認します。
 5. `report` ジョブが対象 PR に結果とログへのリンクを追加します。失敗時は Discord に実行結果を Embed で送信します。
 
 ## 障害時

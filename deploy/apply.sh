@@ -54,6 +54,17 @@ export LEARN_REVISION=$sha
 if grep -qx 'APP_ENV=qa' private/api.env; then
   files+=(-f deploy/compose.qa.yaml)
 fi
+# Pre-session releases may still be current during the first host upgrade.
+uses_sessions() {
+  [[ -f "releases/$LEARN_REVISION/migrations/202612270003_progress_sessions.sql" ]]
+}
+if uses_sessions; then
+  if ! grep -Eq '^LEARN_SESSION_KEY=[[:xdigit:]]{64}$' private/api.env ||
+     ! grep -Eq '^LEARN_ADMIN_EMAIL=[^@[:space:]]+@[^@[:space:]]+$' private/api.env; then
+    echo 'Configure LEARN_SESSION_KEY and LEARN_ADMIN_EMAIL before deployment.' >&2
+    exit 1
+  fi
+fi
 compose up -d --wait --wait-timeout 130 db
 compose exec -T db sh -ec 'MYSQL_PWD="$MARIADB_ROOT_PASSWORD" mariadb -uroot' < private/runtime.sql
 backup="backups/$(date -u +%Y%m%d%H%M%S)-$sha.sql.gz"
@@ -63,16 +74,31 @@ mv "$backup.tmp" "$backup"
 printf 'release=%s\nprevious=%s\nbackup=%s\n' "$sha" "$previous" "$backup" > needs-recovery
 # DDL can partially commit. Never retry a failed migration blindly.
 compose run --rm -T --no-deps atlas >"backups/$sha.atlas.log" 2>&1
+# These tables do not exist on a fresh host until the migration has completed.
+if uses_sessions; then
+  compose exec -T db sh -ec 'MYSQL_PWD="$MARIADB_ROOT_PASSWORD" mariadb -uroot' <<'SQL'
+GRANT INSERT, UPDATE ON learn.question_progress TO 'learn_api'@'%';
+GRANT INSERT, UPDATE ON learn.question_daily TO 'learn_api'@'%';
+GRANT INSERT, UPDATE, DELETE ON learn.learn_sessions TO 'learn_api'@'%';
+SQL
+fi
 verify() {
   compose up -d --no-deps --wait --wait-timeout 95 api || return 1
   local revision
   revision=$(curl --fail --silent --max-time 5 -o /dev/null \
     --write-out '%header{x-learn-revision}' http://127.0.0.1:3072/healthz) || return 1
   [[ "$revision" == "$LEARN_REVISION" ]] || return 1
-  # Verify actual grants and curriculum without exposing the token in argv.
+  # Only a pre-session release can use the old public catalog probe. Never
+  # downgrade the readiness check in response to an error from the new API.
+  local path=internal/ready predicate='.status == "ok"'
+  if ! uses_sessions; then
+    path=api/catalog
+    predicate='.subjects | length > 0'
+  fi
+  # Keep the token out of argv, logs and the public reverse proxy.
   sed -n 's/^LEARN_ORIGIN_TOKEN=/X-Learn-Token: /p' private/api.env |
     curl -fsS --max-time 8 -H @- -H 'CF-Connecting-IP: 127.0.0.1' \
-      http://127.0.0.1:3072/api/catalog | jq -e '.subjects | length > 0' >/dev/null
+      "http://127.0.0.1:3072/$path" | jq -e "$predicate" >/dev/null
 }
 if ! verify; then
   if [[ -n "$previous" ]]; then

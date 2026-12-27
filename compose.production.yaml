@@ -58,6 +58,7 @@ services:
     volumes:
       - ./releases/${LEARN_REVISION:?revision}/learn:/usr/local/bin/learn:ro
       - /var/run/datadog:/var/run/datadog:ro
+    # Keep the session key and admin identity local to the API container.
     env_file:
       - path: ./private/api.env
         format: raw

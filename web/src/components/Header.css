@@ -1,4 +1,6 @@
 .learn-header {
+  position: relative;
+  z-index: 2;
   background: var(--surface);
   border-bottom: 2px solid var(--line);
   container-type: inline-size;
@@ -12,6 +14,7 @@
   gap: 12px;
 }
 
+.learn-actions,
 .learn-brand,
 .learn-header nav,
 .learn-header nav button,
@@ -77,8 +80,9 @@
   font-size: 16px;
 }
 
-@container (max-width: 790px) {
+@container (max-width: 830px) {
   .learn-header .frame {
+    padding-inline: 16px;
     flex-wrap: wrap;
     padding-block: 8px 12px;
     row-gap: 6px;
@@ -134,5 +138,22 @@
 
   .learn-streak {
     color: #ffad62;
+  }
+}
+
+@container (max-width: 360px) {
+  .learn-header .frame {
+    column-gap: 4px;
+    padding-inline: 10px;
+  }
+  .learn-brand {
+    font-size: 18px;
+    gap: 4px;
+  }
+  .learn-brand svg {
+    width: 30px;
+  }
+  .learn-actions {
+    gap: 5px;
   }
 }

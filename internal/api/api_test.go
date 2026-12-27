@@ -18,12 +18,20 @@ import (
 )
 
 type memoryRepo struct {
-	dbErr          error
-	id             string
-	noAlternatives bool
+	dbErr                  error
+	id                     string
+	noAlternatives         bool
+	emptyCatalog           bool
+	progressErr, recordErr error
+	records                int
+	lastSub                string
+	recordedDay            int
 }
 
 func (m *memoryRepo) Catalog(context.Context) (store.Catalog, error) {
+	if m.emptyCatalog {
+		return store.Catalog{}, nil
+	}
 	return store.Catalog{Subjects: []store.Subject{{
 		ID: "science-english", Title: "科学技術英語",
 		Units: []store.Unit{{ID: "se-1", Title: "基本構文", Questions: []store.Question{{ID: "se-1-1", Prompt: "鉄は硬い。", Required: true}}}},
@@ -37,6 +45,17 @@ func (m *memoryRepo) Solution(_ context.Context, id string) (store.Solution, err
 	return store.Solution{Prompt: "鉄は硬い。", Model: "Iron is hard.", Alternatives: []string{"Iron is rigid."}, Explanation: "補語を使う"}, m.dbErr
 }
 func (m *memoryRepo) Ping(context.Context) error { return m.dbErr }
+
+func (m *memoryRepo) Progress(_ context.Context, sub string) (store.Progress, error) {
+	m.lastSub = sub
+	return nil, m.progressErr
+}
+func (m *memoryRepo) Record(_ context.Context, sub, questionID string, correct bool, day int) (store.History, error) {
+	m.lastSub = sub
+	m.recordedDay = day
+	m.records++
+	return store.History{Last: correct, Daily: map[int]int{day: m.records}}, m.recordErr
+}
 
 type recorder struct {
 	events   []string
@@ -60,6 +79,12 @@ func (g *fakeGrader) Check(_ context.Context, _ string, _ string, _ []string, an
 func request(method, path, body string) *http.Request {
 	r := httptest.NewRequest(method, path, strings.NewReader(body))
 	r.Header.Set("Content-Type", "application/json; charset=UTF-8")
+	r.Header.Set("X-Learn-Token", testOrigin)
+	r.Header.Set("CF-Connecting-IP", "192.0.2.8")
+	if method == "POST" {
+		r.Header.Set("Origin", "https://learn.taskly.iy0306.com")
+		r.Header.Set("X-Learn-Account", learner.user.Sub)
+	}
 	return r
 }
 func serve(h http.Handler, r *http.Request) *httptest.ResponseRecorder {
@@ -73,7 +98,7 @@ const sample = `{"questionId":"se-1-1","answer":"Iron is hard."}`
 func TestWritingFlow(t *testing.T) {
 	repo := &memoryRepo{}
 	m := &recorder{}
-	h := New(repo, grading.New(""), m, "")
+	h := New(repo, grading.New(""), m, testOrigin, learner)
 	w := serve(h, request("GET", "/api/catalog", ""))
 	if w.Code != 200 || !strings.Contains(w.Body.String(), "鉄は硬い。") || strings.Contains(w.Body.String(), "Iron") {
 		t.Fatal(w.Code, w.Body.String())
@@ -128,7 +153,7 @@ func TestFailuresAreRedacted(t *testing.T) {
 		t.Run(tc.path+"/"+tc.code, func(t *testing.T) {
 			m := &recorder{}
 			g := &fakeGrader{err: tc.gradingErr, method: "sensitive data"}
-			h := New(&memoryRepo{dbErr: tc.dbErr}, g, m, "")
+			h := New(&memoryRepo{dbErr: tc.dbErr}, g, m, testOrigin, learner)
 			w := serve(h, request(tc.method, tc.path, sample))
 			if w.Code != tc.status || strings.TrimSpace(w.Body.String()) != `{"error":"`+tc.code+`"}` {
 				t.Fatalf("unexpected response %d %s", w.Code, w.Body.String())
@@ -153,7 +178,7 @@ func TestFailuresAreRedacted(t *testing.T) {
 }
 
 func TestNoAlternativesIsEmptyArray(t *testing.T) {
-	h := New(&memoryRepo{noAlternatives: true}, grading.New(""), &recorder{}, "")
+	h := New(&memoryRepo{noAlternatives: true}, grading.New(""), &recorder{}, testOrigin, learner)
 	w := serve(h, request("POST", "/api/check", sample))
 	if w.Code != 200 || !strings.Contains(w.Body.String(), `"alternatives":[]`) {
 		t.Error(w.Code, w.Body.String())
@@ -163,7 +188,7 @@ func TestNoAlternativesIsEmptyArray(t *testing.T) {
 func TestRejectAmbiguousContentType(t *testing.T) {
 	r := request("POST", "/api/check", sample)
 	r.Header.Add("Content-Type", "text/plain")
-	if w := serve(New(nil, nil, &recorder{}, ""), r); w.Code != 400 {
+	if w := serve(New(nil, nil, &recorder{}, testOrigin, learner), r); w.Code != 400 {
 		t.Fatal(w.Code)
 	}
 }

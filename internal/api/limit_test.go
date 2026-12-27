@@ -10,7 +10,7 @@ import (
 
 func TestOriginVerification(t *testing.T) {
 	t.Setenv("LEARN_REVISION", "ab012")
-	h := New(&memoryRepo{}, nil, &recorder{}, "token")
+	h := New(&memoryRepo{}, nil, &recorder{}, "token", learner)
 	w := serve(h, request("GET", "/healthz", ""))
 	if w.Code != 200 || w.Header().Get("X-Learn-Revision") != "ab012" {
 		t.Fatal(w.Code, w.Header())
@@ -42,32 +42,29 @@ func TestOriginVerification(t *testing.T) {
 }
 
 func TestAddressLimit(t *testing.T) {
-	for _, token := range []string{"token", ""} {
-		h := New(&memoryRepo{}, nil, &recorder{}, token)
-		for i := 0; i < maxPerMinute; i++ {
-			r := request("GET", "/api/catalog", "")
-			r.Header.Set("X-Learn-Token", token)
-			r.Header.Set("CF-Connecting-IP", "2001:db8::1")
-			if w := serve(h, r); w.Code != 200 {
-				t.Fatal(i, w.Code)
-			}
-		}
-		r := request("POST", "/api/check", sample)
+	token := testOrigin
+	h := New(&memoryRepo{}, nil, &recorder{}, token, learner)
+	for i := 0; i < maxPerMinute; i++ {
+		r := request("GET", "/api/catalog", "")
 		r.Header.Set("X-Learn-Token", token)
-		r.Header.Set("CF-Connecting-IP", "2001:db8::2")
-		if token == "" {
-			r.Header.Set("CF-Connecting-IP", "192.0.2.11")
-		}
-		if w := serve(h, r); w.Code != 429 || w.Header().Get("Retry-After") != "60" {
-			t.Fatal(w.Code, w.Header())
-		}
-		r = request("GET", "/api/catalog", "")
-		r.Header.Set("X-Learn-Token", token)
-		r.Header.Set("CF-Connecting-IP", "2001:db8:1::1")
-		r.RemoteAddr = "192.0.2.22:12345"
+		r.Header.Set("CF-Connecting-IP", "2001:db8::1")
 		if w := serve(h, r); w.Code != 200 {
-			t.Fatal(w.Code)
+			t.Fatal(i, w.Code)
 		}
+	}
+	r := request("POST", "/api/check", sample)
+	r.Header.Set("X-Learn-Token", token)
+	r.Header.Set("CF-Connecting-IP", "2001:db8::2")
+
+	if w := serve(h, r); w.Code != 429 || w.Header().Get("Retry-After") != "60" {
+		t.Fatal(w.Code, w.Header())
+	}
+	r = request("GET", "/api/catalog", "")
+	r.Header.Set("X-Learn-Token", token)
+	r.Header.Set("CF-Connecting-IP", "2001:db8:1::1")
+	r.RemoteAddr = "192.0.2.22:12345"
+	if w := serve(h, r); w.Code != 200 {
+		t.Fatal(w.Code)
 	}
 }
 

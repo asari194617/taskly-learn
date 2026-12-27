@@ -37,10 +37,9 @@ export const Ready: Story = {
     await expect(canvas.getByText("28問")).toBeVisible();
     await expect(canvas.getByText("69問")).toBeVisible();
     await expect(canvas.getByText("1,240件")).toBeVisible();
-    await expect(canvas.getByRole("link", { name: "ログアウト" })).toHaveAttribute(
-      "href",
-      "/cdn-cgi/access/logout",
-    );
+    const logout = canvas.getByRole("button", { name: "ログアウト" }).closest("form");
+    await expect(logout).toHaveAttribute("action", "/auth/logout");
+    await expect(logout).toHaveAttribute("method", "post");
     const button = canvas.getByRole("button", { name: "更新" });
     button.focus();
     await userEvent.keyboard("{Enter}");
@@ -51,7 +50,7 @@ export const Loading: Story = {
   args: { state: { status: "loading" } },
   play: async ({ canvas }) => {
     await expect(canvas.getByRole("status")).toBeVisible();
-    await expect(canvas.getByRole("button")).toBeDisabled();
+    await expect(canvas.getByRole("button", { name: "更新" })).toBeDisabled();
   },
 };
 export const NoSubjects: Story = {
@@ -75,6 +74,10 @@ export const Forbidden: Story = {
   args: { state: { status: "failed", code: 403 } },
   play: async ({ canvas }) => {
     await expect(canvas.getByRole("alert")).toHaveTextContent("権限");
+    await expect(canvas.getByRole("link", { name: "ログイン画面に戻る" })).toHaveAttribute(
+      "href",
+      "/login?returnTo=admin",
+    );
     await expect(canvas.queryByRole("table")).not.toBeInTheDocument();
   },
 };

@@ -1,19 +1,18 @@
 "use client";
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useCallback } from "react";
+import { flushSync } from "react-dom";
 import { ListChecks, RotateCcw, Target, Trophy } from "lucide-react";
 import { Course } from "../components/Course";
 import { Header, type Tab } from "../components/Header";
 import { Mascot } from "../components/Mascot";
 import { UnitTile } from "../components/UnitTile";
 import { Writing, type WritingResult } from "../components/Writing";
-import { catalog, check } from "../lib/api";
+import { catalog, check, type Catalog, SessionExpired } from "../lib/api";
 import {
-  type Subject,
   type Question,
-  type Progress,
-  load,
-  save,
-  record,
+  type History,
+  dayLabel,
+  today,
   mastered,
   wrong,
   nextUnit,
@@ -31,65 +30,138 @@ function topOfPage() {
 }
 
 export default function Home() {
-  const [subjects, setSubjects] = useState<Subject[]>([]);
-  const [retry, setRetry] = useState(0);
+  const [data, setData] = useState<Catalog>();
+  const [status, setStatus] = useState<"loading" | "ready" | "hidden" | "expired" | "failed">(
+    "loading",
+  );
   const [failure, setFailure] = useState("");
   const [tip, setTip] = useState(0);
-  const [progress, setProgress] = useState<Progress>({});
-  const [unsaved, setUnsaved] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [revision, setRevision] = useState(0);
+
+  const expire = useCallback(() => {
+    setData(undefined);
+    setStatus("expired");
+  }, []);
+
+  useEffect(() => {
+    if (status === "expired") location.replace("/login");
+  }, [status]);
+
+  useEffect(() => {
+    // A restored tab may belong to a different account. Mask it before the browser caches it.
+    const hide = () => flushSync(() => setStatus("hidden"));
+    const refresh = () => {
+      if (document.hidden) return;
+      setStatus("loading");
+      setRevision((previous) => previous + 1);
+    };
+    const onVisibility = () => (document.hidden ? hide() : refresh());
+    const restore = (event: PageTransitionEvent) => {
+      if (event.persisted) refresh();
+    };
+    window.addEventListener("pagehide", hide);
+    window.addEventListener("pageshow", restore);
+    window.addEventListener("focus", refresh);
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      window.removeEventListener("pagehide", hide);
+      window.removeEventListener("pageshow", restore);
+      window.removeEventListener("focus", refresh);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, []);
+
+  useEffect(() => {
+    // Wait for a submitted grade to commit before refreshing the server's progress snapshot.
+    if (status !== "loading" || busy) return;
+    const controller = new AbortController();
+    setTip((Math.floor(Math.random() * tips.length) + revision) % tips.length);
+    catalog(controller.signal)
+      .then((snapshot) => {
+        if (controller.signal.aborted) return;
+        setData(snapshot);
+        setStatus("ready");
+      })
+      .catch((error) => {
+        if (controller.signal.aborted) return;
+        if (error instanceof SessionExpired) return expire();
+        setFailure(error.message);
+        setStatus("failed");
+      });
+    return () => controller.abort();
+  }, [status, busy, revision, expire]);
+
+  function updateHistory(id: string, history: History) {
+    setData(
+      (current) => current && { ...current, progress: { ...current.progress, [id]: history } },
+    );
+  }
+
+  return (
+    <>
+      {status !== "ready" && (
+        <main className="center" aria-live="polite">
+          <Mascot mood="think" />
+          {status === "failed" ? (
+            <>
+              <p role="alert">{failure}</p>
+              <button type="button" className="action" onClick={() => setStatus("loading")}>
+                再読み込み
+              </button>
+            </>
+          ) : status === "expired" ? (
+            <a href="/login">ログイン</a>
+          ) : (
+            <>
+              <strong>読み込み中…</strong>
+              <p>
+                <b>Tip</b>　{tips[tip]}
+              </p>
+            </>
+          )}
+        </main>
+      )}
+      {data && (
+        <div hidden={status !== "ready"}>
+          <Study
+            key={data.account.id}
+            data={data}
+            busy={busy}
+            setBusy={setBusy}
+            updateHistory={updateHistory}
+            expire={expire}
+          />
+        </div>
+      )}
+    </>
+  );
+}
+
+type StudyProps = {
+  data: Catalog;
+  busy: boolean;
+  setBusy: (value: boolean) => void;
+  updateHistory: (id: string, history: History) => void;
+  expire: () => void;
+};
+
+function Study({
+  data: { subjects, account, progress },
+  busy,
+  setBusy,
+  updateHistory,
+  expire,
+}: StudyProps) {
   const [tab, select] = useState<Tab>("study");
-  const [subjectIndex, switchSubject] = useState(0);
+  const [subjectId, switchSubject] = useState(subjects[0].id);
+  const subject = subjects.find((s) => s.id === subjectId) ?? subjects[0];
   const [all, setAll] = useState(false);
   const [run, setRun] = useState<Run>();
   const [result, setResult] = useState<WritingResult>();
-  const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const request = useRef<AbortController | undefined>(undefined);
-  useEffect(() => {
-    const controller = new AbortController();
-    setTip((Math.floor(Math.random() * tips.length) + retry) % tips.length);
-    setProgress(load());
-    catalog(controller.signal)
-      .then((data) => {
-        if (!controller.signal.aborted) setSubjects(data);
-      })
-      .catch((err) => {
-        if (!controller.signal.aborted) setFailure(err.message);
-      });
-    return () => {
-      controller.abort();
-      request.current?.abort();
-    };
-  }, [retry]);
-  const subject = subjects[subjectIndex];
-  if (!subject)
-    return (
-      <main className="center" aria-live="polite">
-        <Mascot mood="think" />
-        {failure ? (
-          <>
-            <p role="alert">{failure}</p>
-            <button
-              type="button"
-              className="action"
-              onClick={() => {
-                setFailure("");
-                setRetry(retry + 1);
-              }}
-            >
-              再読み込み
-            </button>
-          </>
-        ) : (
-          <>
-            <strong>読み込み中…</strong>
-            <p>
-              <b>Tip</b>　{tips[tip]}
-            </p>
-          </>
-        )}
-      </main>
-    );
+  useEffect(() => () => request.current?.abort(), []);
   function begin(title: string, questions: Question[]) {
     setRun({ title, questions, index: 0, missed: [] });
     setResult(undefined);
@@ -97,42 +169,40 @@ export default function Home() {
     topOfPage();
   }
   async function submit(q: Question, answer: string) {
-    if (busy) return;
+    if (request.current) return;
     const controller = new AbortController();
     request.current = controller;
     setBusy(true);
     setError("");
     try {
-      const value = await check(q.id, answer, controller.signal);
+      const { history, ...value } = await check(account.id, q.id, answer, controller.signal);
       if (controller.signal.aborted) return;
       setResult(value);
-      const updated = record(progress, q.id, value.correct);
-      setProgress(updated);
-      setUnsaved(!save(updated));
+      updateHistory(q.id, history);
     } catch (e) {
-      if (!controller.signal.aborted && e instanceof Error) setError(e.message);
+      if (controller.signal.aborted) return;
+      if (e instanceof SessionExpired) return expire();
+      if (e instanceof Error) setError(e.message);
     } finally {
-      if (!controller.signal.aborted) setBusy(false);
+      if (!controller.signal.aborted) {
+        request.current = undefined;
+        setBusy(false);
+      }
     }
   }
   function close() {
     request.current?.abort();
+    request.current = undefined;
     setRun(undefined);
     setBusy(false);
     topOfPage();
   }
-  const warning = unsaved && (
-    <p className="warning" role="alert">
-      このブラウザでは学習記録を保存できません。ページを閉じると今回の記録が消えます。
-    </p>
-  );
   if (run) {
     const { questions, index, title, missed } = run;
     const q = questions[index];
     if (q)
       return (
         <main className="frame">
-          {warning}
           <Writing
             key={q.id}
             unit={title}
@@ -162,7 +232,6 @@ export default function Home() {
       );
     return (
       <main className="center">
-        {warning}
         <Mascot mood="happy" />
         <h1>学習結果</h1>
         <strong>
@@ -189,7 +258,8 @@ export default function Home() {
   }
   const questions = subject.units.flatMap((u) => u.questions);
   const review = questions.filter((q) => wrong(progress, q));
-  const score = stats(progress, questions);
+  const now = today();
+  const score = stats(progress, questions, now);
   const units = subject.units
     .map((u) => ({ ...u, questions: u.questions.filter((q) => all || q.required) }))
     .filter((u) => u.questions.length);
@@ -201,17 +271,16 @@ export default function Home() {
   const max = Math.max(1, ...score.week);
   return (
     <>
-      <Header tab={tab} days={score.days} onSelect={select} />
+      <Header account={account} tab={tab} days={score.days} onSelect={select} />
       <main className="frame home">
-        {warning}
         {subjects.length > 1 && (
           <select
             aria-label="科目"
-            value={subjectIndex}
-            onChange={(e) => switchSubject(Number(e.target.value))}
+            value={subject.id}
+            onChange={(e) => switchSubject(e.target.value)}
           >
-            {subjects.map((s, i) => (
-              <option key={s.id} value={i}>
+            {subjects.map((s) => (
+              <option key={s.id} value={s.id}>
                 {s.title}
               </option>
             ))}
@@ -303,9 +372,7 @@ export default function Home() {
             <h2>最近7日間の解答数</h2>
             <div className="week">
               {score.week.map((n, i) => {
-                const day = new Date();
-                day.setDate(day.getDate() - 6 + i);
-                const label = i === 6 ? "今日" : `${day.getMonth() + 1}/${day.getDate()}`;
+                const label = i === 6 ? "今日" : dayLabel(now - 6 + i);
                 return (
                   <div key={label}>
                     <b>{n}問</b>
@@ -316,7 +383,7 @@ export default function Home() {
               })}
             </div>
             <p className="privacy">
-              記録はこのブラウザに保存されます。入力した英文は保存しません。
+              学習記録はアカウントに保存されます。入力した英文は保存しません。
             </p>
           </section>
         )}

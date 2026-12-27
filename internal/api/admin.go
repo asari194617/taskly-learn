@@ -1,33 +1,23 @@
 package api
 
 import (
-	"crypto/subtle"
 	"maps"
-	"net/http"
 	"os"
 	"strings"
 	"sync"
-	"unicode"
-	"unicode/utf8"
 
 	"github.com/asari194617/taskly-learn/internal/store"
 )
 
 // Keep only aggregate counts, scoped to the lifetime of this service instance.
 type adminState struct {
-	token     string
 	providers map[string]bool
 	mu        sync.Mutex
 	counts    map[string]uint64
 }
 
-func newAdminState(originToken string) *adminState {
-	token := os.Getenv("LEARN_ADMIN_TOKEN")
-	if utf8.RuneCountInString(token) < 32 || token == originToken || strings.IndexFunc(token, unicode.IsSpace) >= 0 {
-		return nil
-	}
+func newAdminState() *adminState {
 	return &adminState{
-		token: token,
 		providers: map[string]bool{
 			"cohere":    strings.TrimSpace(os.Getenv("COHERE_API_KEY")) != "",
 			"deepinfra": strings.TrimSpace(os.Getenv("DEEPINFRA_API_KEY")) != "",
@@ -37,17 +27,8 @@ func newAdminState(originToken string) *adminState {
 	}
 }
 
-func (a *adminState) authorized(r *http.Request) bool {
-	scheme, token, ok := strings.Cut(r.Header.Get("Authorization"), " ")
-	return ok && len(r.Header.Values("Authorization")) == 1 && strings.EqualFold(scheme, "Bearer") &&
-		subtle.ConstantTimeCompare([]byte(token), []byte(a.token)) == 1
-}
-
 // Only known methods are counted. Never store an answer, user ID or IP here.
 func (a *adminState) count(method string) {
-	if a == nil {
-		return
-	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if _, ok := a.counts[method]; ok {

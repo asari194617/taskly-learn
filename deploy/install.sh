@@ -9,6 +9,9 @@ for tool in openssl docker jq git curl flock; do command -v "$tool" >/dev/null; 
 cd "$(dirname "$0")/.."
 base=/srv/taskly-learn
 install -d -m 0755 "$base" "$base/deploy"
+# Keep environment and scripts consistent with respect to an in-flight apply.
+exec 9>"$base/deploy.lock"
+flock -n 9 || { echo 'Deployment in progress.' >&2; exit 1; }
 install -d -m 0700 "$base/releases" "$base/backups"
 if [[ ! -d "$base/private" ]]; then
   # Keep credentials separate. Only the migration container gets DDL privileges.
@@ -47,17 +50,30 @@ API
   mv -T "$secret" "$base/private"
 fi
 grep -qx "APP_ENV=$environment" "$base/private/api.env"
-# Support upgrades without rotating the shared origin or existing admin token.
-(
-  flock -x 9
-  if ! grep -q '^LEARN_ADMIN_TOKEN=' "$base/private/api.env"; then
-    admin_token=$(openssl rand -hex 32)
-    if [[ -n $(tail -c 1 "$base/private/api.env") ]]; then
-      printf '\n' >> "$base/private/api.env"
-    fi
-    printf 'LEARN_ADMIN_TOKEN=%s\n' "$admin_token" >> "$base/private/api.env"
+# Never rotate a key on reinstall. Validate before replacing the original env file.
+api_env="$base/private/api.env"
+next=$(mktemp "$base/private/api.env.XXXXXXXX")
+trap 'rm -f -- "$next"' EXIT
+# After switching to Taskly Auth there is no privileged bearer credential.
+awk '!/^LEARN_ADMIN_TOKEN=/' "$api_env" > "$next"
+if ! grep -q '^LEARN_SESSION_KEY=' "$next"; then
+  key=$(openssl rand -hex 32)
+  printf 'LEARN_SESSION_KEY=%s\n' "$key" >> "$next"
+fi
+if [[ $(grep -c '^LEARN_SESSION_KEY=' "$next") != 1 ]] ||
+   ! grep -Eq '^LEARN_SESSION_KEY=[[:xdigit:]]{64}$' "$next"; then
+  echo 'Expected one existing 64-hex LEARN_SESSION_KEY. Refusing to rotate it.' >&2
+  exit 1
+fi
+if ! grep -q '^LEARN_ADMIN_EMAIL=' "$next"; then
+  email=
+  if [[ "$environment" == qa ]]; then
+    # Valid syntax, intentionally not a deliverable or production identity.
+    email="$(openssl rand -hex 16)@example.invalid"
   fi
-) 9>> "$base/private/token.lock"
+  printf 'LEARN_ADMIN_EMAIL=%s\n' "$email" >> "$next"
+fi
+mv -T "$next" "$api_env"
 install -m 0644 compose.production.yaml "$base/"
 install -m 0644 deploy/{atlas.hcl,nginx.conf} "$base/deploy/"
 install -m 0755 deploy/{apply,fetch}.sh "$base/deploy/"
@@ -67,4 +83,4 @@ if [[ "$environment" == production ]]; then
 else
   install -m 0644 deploy/compose.qa.yaml "$base/deploy/"
 fi
-echo 'Host files installed. Credentials, Nginx and timer activation are separate steps.'
+echo 'Host files installed. Configure LEARN_ADMIN_EMAIL and provider credentials before activation.'

@@ -78,19 +78,14 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           LEARN_ORIGIN_TOKEN: ${{ secrets.LEARN_ORIGIN_TOKEN }}
-          LEARN_ADMIN_TOKEN: ${{ secrets.LEARN_ADMIN_TOKEN }}
-          ACCESS_TEAM_DOMAIN: ${{ secrets.ACCESS_TEAM_DOMAIN }}
-          ACCESS_AUD: ${{ secrets.ACCESS_AUD }}
-          ACCESS_EMAIL: ${{ secrets.ACCESS_EMAIL }}
         run: |
           set -euo pipefail
           : "${CLOUDFLARE_ACCOUNT_ID:?}" "${CLOUDFLARE_API_TOKEN:?}" "${LEARN_ORIGIN_TOKEN:?}"
           umask 077
           secrets_file=$(mktemp "$RUNNER_TEMP/learn-secrets-XXXXXX.json")
           trap 'rm -f "$secrets_file"' EXIT
-          : "${LEARN_ADMIN_TOKEN:?}" "${ACCESS_TEAM_DOMAIN:?}" "${ACCESS_AUD:?}" "${ACCESS_EMAIL:?}"
-          jq -n 'env | {LEARN_ORIGIN_TOKEN,LEARN_ADMIN_TOKEN,ACCESS_TEAM_DOMAIN,ACCESS_AUD,ACCESS_EMAIL}' > "$secrets_file"
-          unset LEARN_ORIGIN_TOKEN LEARN_ADMIN_TOKEN ACCESS_TEAM_DOMAIN ACCESS_AUD ACCESS_EMAIL
+          jq -n 'env | {LEARN_ORIGIN_TOKEN}' > "$secrets_file"
+          unset LEARN_ORIGIN_TOKEN
           ./node_modules/.bin/cf deploy --prebuilt --secrets-file "$secrets_file"
       - name: Verify static export, indexing policy and API
         run: bash ../.github/scripts/check-web.sh

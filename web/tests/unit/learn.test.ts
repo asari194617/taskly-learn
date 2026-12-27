@@ -1,12 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  load,
+  today,
+  dayLabel,
+  readHistory,
   mastered,
   nextUnit,
   type Progress,
   type Question,
-  record,
-  save,
   stats,
   type Unit,
   wrong,
@@ -21,13 +21,25 @@ const units: Unit[] = [
 
 beforeEach(() => {
   vi.useFakeTimers();
-  vi.setSystemTime(new Date(2026, 11, 31, 23, 59, 59, 999));
+  vi.setSystemTime(new Date("2026-12-31T23:59:59.999+09:00"));
 });
 
 afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
 });
+
+function record(progress: Progress, id: string, correct: boolean): Progress {
+  const prior = Object.hasOwn(progress, id) ? progress[id] : undefined;
+  return {
+    ...progress,
+    [id]: {
+      last: correct,
+      correct: (prior?.correct ?? 0) + Number(correct),
+      daily: { ...prior?.daily, [today()]: (prior?.daily[today()] ?? 0) + 1 },
+    },
+  };
+}
 
 describe("writing progress", () => {
   it("distinguishes unanswered, incorrect, corrected, and forgotten questions", () => {
@@ -89,32 +101,23 @@ describe("writing progress", () => {
     expect(Object.getPrototypeOf(p)).toBe(Object.prototype);
   });
 
-  it("rolls over at local midnight, keeping yesterday's streak until a full day is missed", () => {
+  it("rolls over at midnight in Japan, keeping yesterday's streak until a full day is missed", () => {
     let progress = record({}, first.id, true);
+    expect(dayLabel(today())).toBe("12/31");
     vi.advanceTimersByTime(1);
+    expect(dayLabel(today())).toBe("1/1");
     expect(stats(progress, [first])).toMatchObject({ days: 1, week: [0, 0, 0, 0, 0, 1, 0] });
     progress = record(progress, first.id, false);
     expect(stats(progress, [first]).days).toBe(2);
-    vi.setSystemTime(new Date(2027, 0, 3));
+    vi.setSystemTime(new Date("2027-01-03T00:00:00+09:00"));
     expect(stats(progress, [first]).days).toBe(0);
     expect(stats(record(progress, first.id, true), [first]).days).toBe(1);
   });
 
-  it.each([new Date(2026, 2, 8), new Date(2026, 10, 1)])(
-    "uses calendar days even if midnight is not 24 hours away on %s",
-    (day) => {
-      vi.setSystemTime(day);
-      const initial = record({}, first.id, true);
-      vi.setSystemTime(new Date(day.getFullYear(), day.getMonth(), day.getDate() + 1));
-      const p = record(initial, first.id, true);
-      expect(stats(p, [first])).toMatchObject({ days: 2, week: [0, 0, 0, 0, 0, 1, 1] });
-    },
-  );
-
   it("keeps a streak older than seven days over a leap day", () => {
     let progress: Progress = {};
     for (let i = 0; i < 8; i++) {
-      vi.setSystemTime(new Date(2028, 1, 26 + i));
+      vi.setSystemTime(new Date(Date.UTC(2028, 1, 26 + i)));
       progress = record(progress, first.id, true);
     }
     expect(stats(progress, [first])).toEqual({
@@ -127,58 +130,26 @@ describe("writing progress", () => {
   });
 });
 
-describe("local progress storage", () => {
-  it("persists counters and last outcome without question or answer content", () => {
-    const values = new Map<string, string>();
-    vi.stubGlobal("localStorage", {
-      getItem: (name: string) => values.get(name) ?? null,
-      setItem: (name: string, value: string) => values.set(name, value),
-    });
-    const p = record(load(), first.id, false);
-    expect(save(p)).toBe(true);
-    expect(load()).toEqual(p);
-    expect(Object.keys(load()[first.id]).sort()).toEqual(["correct", "daily", "last"]);
-    expect(values.size).toBe(1);
+describe("server history", () => {
+  const valid = { last: true, correct: 1, daily: { 0: 1 } };
+  it("only returns validated counters", () => {
+    expect(readHistory({ ...valid, answer: "unused" })).toEqual(valid);
   });
-
-  it.each(["", "}{", "null", "false", "0", "[]", '"text"'])("ignores malformed state %j", (raw) => {
-    vi.stubGlobal("localStorage", { getItem: () => raw });
-    expect(load()).toEqual({});
-  });
-
-  it("recovers valid questions and removes invalid counters or unrecognized fields", () => {
-    const valid = record({}, first.id, true)[first.id];
-    const raw = {
-      [first.id]: { ...valid, answer: "private" },
-      "": valid,
-      old: null,
-      badType: { ...valid, last: 1 },
-      badCounter: { ...valid, correct: "1" },
-      badDate: { ...valid, daily: { "1e5": 1 } },
-      noAttempts: { ...valid, daily: {} },
-      zero: { ...valid, daily: { 1: 0 } },
-      negativeCorrect: { ...valid, correct: -1 },
-      negative: { ...valid, daily: { 1: -1 } },
-      fraction: { ...valid, daily: { 1: 1.5 } },
-      invalid: { ...valid, correct: 3 },
-      inconsistent: { ...valid, last: false },
-      array: { ...valid, daily: [1] },
-    };
-    vi.stubGlobal("localStorage", { getItem: () => JSON.stringify(raw) });
-    expect(load()).toEqual({ [first.id]: valid });
-  });
-
-  it("preserves in-memory practice when reads are blocked or storage is full", () => {
-    vi.stubGlobal("localStorage", {
-      getItem() {
-        throw new Error("SecurityError");
-      },
-      setItem() {
-        throw new Error("QuotaExceededError");
-      },
-    });
-    const p = record(load(), first.id, true);
-    expect(save(p)).toBe(false);
-    expect(mastered(p, first)).toBe(true);
+  it.each([
+    null,
+    { ...valid, last: 1 },
+    { ...valid, correct: "1" },
+    { ...valid, daily: { "1e5": 1 } },
+    { ...valid, daily: {} },
+    { ...valid, daily: { 1: 0 } },
+    { ...valid, correct: -1 },
+    { ...valid, daily: { 1: -1 } },
+    { ...valid, daily: { 1: 1.5 } },
+    { ...valid, correct: 3 },
+    { ...valid, last: false },
+    { ...valid, daily: [1] },
+    { ...valid, daily: { 1: Number.MAX_SAFE_INTEGER, 2: 2 } },
+  ])("rejects malformed counters %#", (entry) => {
+    expect(readHistory(entry)).toBeUndefined();
   });
 });

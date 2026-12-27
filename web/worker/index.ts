@@ -1,61 +1,13 @@
-import { createRemoteJWKSet, jwtVerify } from "jose";
 import type { InferEnv } from "cf/config";
 import type config from "../cloudflare.config";
 import { apiOrigin, siteOrigin } from "../src/lib/origins";
 
 type Bindings = Partial<InferEnv<typeof config.worker>>;
-let authority: { issuer: string; keys: ReturnType<typeof createRemoteJWKSet> } | undefined;
-
-// Cache only the public key set. Every request must present its own application JWT.
-async function hasAccess(request: Request, env: Bindings) {
-  const assertion = request.headers.get("Cf-Access-Jwt-Assertion");
-  const domain = env.ACCESS_TEAM_DOMAIN?.trim()
-    .replace(/^https:\/\//, "")
-    .replace(/\/$/, "");
-  const audience = env.ACCESS_AUD?.trim();
-  const allowed = env.ACCESS_EMAIL?.trim().toLowerCase();
-  if (
-    !assertion ||
-    !audience ||
-    !allowed ||
-    !domain ||
-    !/^[a-z0-9-]+\.cloudflareaccess\.com$/.test(domain) ||
-    !env.LEARN_ORIGIN_TOKEN?.trim() ||
-    !env.LEARN_ADMIN_TOKEN ||
-    !/^[!-~]{32,}$/.test(env.LEARN_ADMIN_TOKEN) ||
-    env.LEARN_ADMIN_TOKEN === env.LEARN_ORIGIN_TOKEN
-  )
-    return false;
-
-  const issuer = `https://${domain}`;
-  if (authority?.issuer !== issuer) {
-    authority = {
-      issuer,
-      keys: createRemoteJWKSet(new URL("/cdn-cgi/access/certs", issuer), { timeoutDuration: 3000 }),
-    };
-  }
-  try {
-    const { payload } = await jwtVerify(assertion, authority.keys, {
-      algorithms: ["RS256"],
-      issuer,
-      audience,
-      requiredClaims: ["exp", "email", "type", "sub"],
-    });
-    return (
-      payload.type === "app" &&
-      typeof payload.sub === "string" &&
-      payload.sub.length > 0 &&
-      typeof payload.email === "string" &&
-      payload.email.toLowerCase() === allowed
-    );
-  } catch {
-    return false;
-  }
-}
 const maxBytes = 8192;
 const responseHeaders = {
   "Content-Type": "application/json; charset=utf-8",
-  "Cache-Control": "no-store",
+  "Cache-Control": "private, no-store",
+  "Referrer-Policy": "no-referrer",
   "X-Content-Type-Options": "nosniff",
   "X-Robots-Tag": "noindex, nofollow, noarchive",
 };
@@ -93,21 +45,26 @@ function methodNotAllowed(allow: string) {
 }
 
 function preflight(request: Request, method: "GET" | "POST") {
-  const requestedHeaders = request.headers.get("Access-Control-Request-Headers")?.toLowerCase();
-  // A preflight carries header names only. Validate the actual JSON media type on POST.
+  const names =
+    request.headers
+      .get("Access-Control-Request-Headers")
+      ?.toLowerCase()
+      .split(",")
+      .map((name) => name.trim()) ?? [];
   if (
     request.headers.get("Access-Control-Request-Method") !== method ||
-    (requestedHeaders !== "content-type" && !(method === "GET" && requestedHeaders === undefined))
-  ) {
+    !names.every((name) => name === "content-type" || name === "x-learn-account") ||
+    (method === "POST" && !names.includes("content-type"))
+  )
     return failure(403, "forbidden");
-  }
   return new Response(null, {
     status: 204,
     headers: {
       ...responseHeaders,
       "Access-Control-Allow-Origin": siteOrigin,
+      "Access-Control-Allow-Credentials": "true",
       "Access-Control-Allow-Methods": method,
-      "Access-Control-Allow-Headers": "Content-Type",
+      "Access-Control-Allow-Headers": "Content-Type, X-Learn-Account",
       Vary: "Origin, Access-Control-Request-Method, Access-Control-Request-Headers",
     },
   });
@@ -132,20 +89,188 @@ async function health() {
   return failure(503, "unavailable");
 }
 
+const sessionName = "__Secure-learn_session";
+const flowName = "__Host-learn_flow";
+const service = "https://api.taskly.iy0306.com/learn";
+const sessionPath = "/auth/session";
+
+function cookie(request: Request, name: string) {
+  const prefix = `${name}=`;
+  const matches = request.headers
+    .get("Cookie")
+    ?.split(";")
+    .map((value) => value.trim())
+    .filter((value) => value.startsWith(prefix));
+  if (matches?.length !== 1) return;
+  const value = matches[0].slice(prefix.length);
+  // Only opaque cookie values. Never choose between ambiguous, duplicated names.
+  return /^[A-Za-z0-9._~=+-]{1,4096}$/.test(value) ? matches[0] : undefined;
+}
+
+function goHeaders(request: Request, env: Bindings, session: string | undefined, auth = false) {
+  const ip = request.headers.get("CF-Connecting-IP");
+  if (!ip || !env.LEARN_ORIGIN_TOKEN) return;
+  const headers = new Headers({ "CF-Connecting-IP": ip, "X-Learn-Token": env.LEARN_ORIGIN_TOKEN });
+  const cookies = [session, auth && cookie(request, flowName)].filter(Boolean);
+  if (cookies.length) headers.set("Cookie", cookies.join("; "));
+  if (request.method === "POST") headers.set("Origin", siteOrigin);
+  const account = request.headers.get("X-Learn-Account");
+  if (account) headers.set("X-Learn-Account", account);
+  return headers;
+}
+
+function allowedLocation(location: string | null, start: boolean) {
+  if (!location) return false;
+  if (["/", "/login", "/admin", "/login?error=auth"].includes(location)) return true;
+  return (
+    start &&
+    location.startsWith("https://taskly-auth-api.iy0306.com/oauth/authorize?") &&
+    !location.includes("#")
+  );
+}
+
+function redirect(location: string) {
+  return new Response(null, { status: 303, headers: { ...responseHeaders, Location: location } });
+}
+
+function transferCookies(upstream: Response, response: Response) {
+  // Expires contains commas, so Set-Cookie fields must never be split or joined on ",".
+  for (const line of upstream.headers.getSetCookie()) {
+    const [pair, ...attributes] = line.split(";");
+    const name = pair.slice(0, pair.indexOf("="));
+    if (name !== sessionName && name !== flowName) continue;
+    const flags = attributes.map((attr) => attr.trim().toLowerCase());
+    const domains = flags.filter((attr) => attr.startsWith("domain="));
+    const scoped =
+      name === sessionName
+        ? domains.length === 1 &&
+          domains[0].replace("domain=.", "domain=") === `domain=${new URL(siteOrigin).hostname}`
+        : domains.length === 0;
+    if (
+      scoped &&
+      ["secure", "httponly", "path=/", "samesite=lax"].every((attr) => flags.includes(attr))
+    )
+      response.headers.append("Set-Cookie", line);
+  }
+}
+
+async function auth(request: Request, url: URL, env: Bindings) {
+  const start = url.pathname === "/auth/start";
+  const logout = url.pathname === "/auth/logout";
+  if (!start && !logout && url.pathname !== "/auth/callback") return failure(404, "not_found");
+  if (request.method !== (logout ? "POST" : "GET"))
+    return methodNotAllowed(logout ? "POST" : "GET");
+  if (logout && request.headers.get("Origin") !== siteOrigin) return failure(403, "forbidden");
+  if (logout && url.search) return failure(400, "invalid_input");
+  if (start) {
+    const options = new Map([
+      ["returnTo", "admin"],
+      ["restart", "1"],
+    ]);
+    for (const [name, value] of url.searchParams) {
+      if (options.get(name) !== value) return failure(400, "invalid_input");
+      options.delete(name);
+    }
+  }
+  const headers = goHeaders(request, env, cookie(request, sessionName), true);
+  if (!headers) return failure(503, "unavailable");
+  const path = start ? "/auth/start" : logout ? "/auth/logout" : "/auth/callback";
+  try {
+    const upstream = await fetch(service + path + url.search, {
+      method: request.method,
+      headers,
+      redirect: "manual",
+      cache: "no-store",
+      signal: AbortSignal.timeout(15_000),
+    });
+    await upstream.body?.cancel();
+    const location = upstream.headers.get("Location");
+    if (
+      !(
+        (logout && upstream.status === 204) ||
+        ((upstream.status === 302 || upstream.status === 303) && allowedLocation(location, start))
+      )
+    ) {
+      return failure(502, "bad_gateway");
+    }
+    const response = new Response(null, { status: upstream.status, headers: responseHeaders });
+    if (location && upstream.status !== 204) response.headers.set("Location", location);
+    transferCookies(upstream, response);
+    return response;
+  } catch {
+    return failure(502, "bad_gateway");
+  }
+}
+
+function publicAsset(path: string) {
+  return (
+    [
+      "/login",
+      "/login/",
+      "/login.html",
+      "/login.txt",
+      "/icon.svg",
+      "/robots.txt",
+      "/favicon.ico",
+    ].includes(path) ||
+    /^\/login\/__next\.[\w.-]+\.txt$/.test(path) ||
+    /^\/_next\/static\/[\w./~-]+\.(?:js|css|woff2|svg|webp|png)$/.test(path)
+  );
+}
+
+async function authorizePage(request: Request, env: Bindings, admin: boolean) {
+  const login = admin ? "/login?returnTo=admin" : "/login";
+  const session = cookie(request, sessionName);
+  if (!session) return redirect(login);
+  const headers = goHeaders(request, env, session);
+  if (!headers) return failure(503, "unavailable");
+  try {
+    const upstream = await fetch(service + sessionPath, {
+      method: "GET",
+      headers,
+      redirect: "manual",
+      cache: "no-store",
+      signal: AbortSignal.timeout(8000),
+    });
+    if (upstream.status === 401) return redirect(login);
+    if (upstream.status !== 200 || !jsonType.test(upstream.headers.get("Content-Type") ?? ""))
+      return failure(503, "unavailable");
+    const data: unknown = await upstream.json();
+    if (!data || typeof data !== "object" || !("admin" in data) || typeof data.admin !== "boolean")
+      return failure(503, "unavailable");
+    if (admin && !data.admin) return redirect("/login?error=forbidden");
+  } catch {
+    return failure(503, "unavailable");
+  }
+}
+
+async function web(request: Request, url: URL, env: Bindings) {
+  if (url.pathname.startsWith("/auth/")) return auth(request, url, env);
+  if (request.method !== "GET" && request.method !== "HEAD") return methodNotAllowed("GET, HEAD");
+  if (!publicAsset(url.pathname)) {
+    const denied = await authorizePage(request, env, url.pathname.startsWith("/admin"));
+    if (denied) return denied;
+  }
+  if (!env.ASSETS) return failure(503, "unavailable");
+  const file = await env.ASSETS.fetch(new Request(url, { method: request.method }));
+  const response = new Response(file.body, file);
+  response.headers.set("Cache-Control", responseHeaders["Cache-Control"]);
+  response.headers.set("X-Robots-Tag", responseHeaders["X-Robots-Tag"]);
+  // Logout is a same-origin form POST. no-referrer would send Origin: null.
+  response.headers.set("Referrer-Policy", "same-origin");
+  return response;
+}
+
 async function proxy(request: Request, env: Bindings, admin: boolean, method: "GET" | "POST") {
+  const session = cookie(request, sessionName);
+  if (!session) return failure(401, "unauthorized");
+  const headers = goHeaders(request, env, session);
+  if (!headers) return failure(503, "unavailable");
   const check = method === "POST";
-  const client = request.headers.get("CF-Connecting-IP");
-  if (!client || !env.LEARN_ORIGIN_TOKEN) return failure(503, "unavailable");
-  const headers = new Headers({
-    "CF-Connecting-IP": client,
-    "X-Learn-Token": env.LEARN_ORIGIN_TOKEN,
-  });
-  if (admin) headers.set("Authorization", `Bearer ${env.LEARN_ADMIN_TOKEN}`);
   let body: Uint8Array<ArrayBuffer> | undefined;
   if (check) {
-    if (!jsonType.test(request.headers.get("Content-Type") ?? "")) {
+    if (!jsonType.test(request.headers.get("Content-Type") ?? ""))
       return failure(415, "invalid_input");
-    }
     const bytes = await readBody(request).catch(() => new Uint8Array());
     if (!bytes) return failure(413, "invalid_input");
     if (!bytes.length) return failure(400, "invalid_input");
@@ -154,19 +279,16 @@ async function proxy(request: Request, env: Bindings, admin: boolean, method: "G
   }
 
   try {
-    const endpoint = admin
-      ? "https://api.taskly.iy0306.com/learn/api/admin"
-      : check
-        ? "https://api.taskly.iy0306.com/learn/api/check"
-        : "https://api.taskly.iy0306.com/learn/api/catalog";
-    const upstream = await fetch(endpoint, {
+    const endpoint = admin ? "/api/admin" : check ? "/api/check" : "/api/catalog";
+    const upstream = await fetch(service + endpoint, {
       method,
       headers,
       body,
       redirect: "manual",
+      cache: "no-store",
       signal: AbortSignal.timeout(check ? 20_000 : 8_000),
     });
-    // Forward only JSON from the API, never a gateway error page, cookie or redirect.
+    // Never publish a gateway error page, cookie or redirect via JSON APIs.
     if (
       (upstream.status >= 300 && upstream.status < 400) ||
       !jsonType.test(upstream.headers.get("Content-Type") ?? "")
@@ -179,9 +301,8 @@ async function proxy(request: Request, env: Bindings, admin: boolean, method: "G
       headers: responseHeaders,
     });
     const retry = upstream.headers.get("Retry-After");
-    if (upstream.status === 429 && retry && /^[0-9]{1,4}$/.test(retry)) {
+    if (upstream.status === 429 && retry && /^[0-9]{1,4}$/.test(retry))
       response.headers.set("Retry-After", retry);
-    }
     return response;
   } catch {
     return failure(502, "bad_gateway");
@@ -191,30 +312,16 @@ async function proxy(request: Request, env: Bindings, admin: boolean, method: "G
 export default {
   async fetch(request: Request, env: Bindings): Promise<Response> {
     const url = new URL(request.url);
-    // The export only contains plain ASCII paths. Reject encoded and duplicate
-    // separators before passing any URL to the independent static asset router.
     if (url.pathname.includes("%") || url.pathname.includes("//")) return failure(404, "not_found");
     const api = url.hostname.replace(/\.$/, "") === apiHost;
-    if (!api && !url.pathname.startsWith("/api/")) {
-      const restricted = url.pathname.startsWith("/admin");
-      if (restricted && !(await hasAccess(request, env))) return failure(403, "forbidden");
-      if (!env.ASSETS) return failure(503, "unavailable");
-      if (!restricted) return env.ASSETS.fetch(request);
-      if (request.method !== "GET" && request.method !== "HEAD")
-        return methodNotAllowed("GET, HEAD");
-      const file = await env.ASSETS.fetch(new Request(url, { method: request.method }));
-      const response = new Response(file.body, file);
-      response.headers.set("Cache-Control", "private, no-store");
-      response.headers.set("X-Robots-Tag", responseHeaders["X-Robots-Tag"]);
-      return response;
-    }
+    if (!api && !url.pathname.startsWith("/api/")) return web(request, url, env);
 
     const admin = url.pathname === "/api/admin";
     const check = url.pathname === "/api/check";
     const learner = check || url.pathname === "/api/catalog";
     const origin = request.headers.get("Origin");
     const cors = api && learner && origin === siteOrigin;
-    if (origin !== null && !cors && (api || origin !== url.origin))
+    if (origin !== null && !cors && (api || origin !== siteOrigin))
       return failure(403, "forbidden");
     if (url.search) return failure(404, "not_found");
     if (api && (url.pathname === "/" || url.pathname === "/healthz")) {
@@ -229,14 +336,17 @@ export default {
       );
     }
     if (!learner && !admin) return failure(404, "not_found");
-    if (admin && !(await hasAccess(request, env))) return failure(403, "forbidden");
     const method = check ? "POST" : "GET";
     if (cors && request.method === "OPTIONS") return preflight(request, method);
     if (request.method !== method) return methodNotAllowed(method);
+    if (check && origin !== siteOrigin) return failure(403, "forbidden");
 
     const response = await proxy(request, env, admin, method);
     if (api && learner) response.headers.set("Vary", "Origin");
-    if (cors) response.headers.set("Access-Control-Allow-Origin", siteOrigin);
+    if (cors) {
+      response.headers.set("Access-Control-Allow-Origin", siteOrigin);
+      response.headers.set("Access-Control-Allow-Credentials", "true");
+    }
     return response;
   },
 };

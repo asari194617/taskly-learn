@@ -93,18 +93,29 @@ func (m *Monitor) Record(event string, duration time.Duration) {
 	}
 	switch event {
 	case "http.admin.ok", "http.admin.error", "http.catalog.ok", "http.catalog.error", "http.check.ok", "http.check.error",
-		"http.health.ok", "http.health.error", "http.rate_limited", "grading.exact",
-		"grading.alternative", "grading.reject", "grading.ai", "grading.unavailable", "grading.rate_limited":
+		"http.health.ok", "http.health.error", "http.ready.ok", "http.ready.error",
+		"http.start.ok", "http.start.error", "http.callback.ok", "http.callback.error",
+		"http.logout.ok", "http.logout.error", "http.session.ok", "http.session.error", "http.rate_limited",
+		"grading.exact", "grading.alternative", "grading.reject", "grading.ai", "grading.unavailable", "grading.rate_limited":
 	default:
 		return
 	}
-	tags := "|#service:" + service + ",env:" + m.env + ",event:" + event
+	tags := m.tags(event)
 	packet := fmt.Sprintf("taskly.learn.events:1|c%s\ntaskly.learn.duration_ms:%.3f|d%s", tags, duration.Seconds()*1000, tags)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.closed {
 		return
 	}
+	m.enqueue(packet)
+}
+
+func (m *Monitor) tags(event string) string {
+	return "|#service:" + service + ",env:" + m.env + ",event:" + event
+}
+
+// Call with m.mu held and the monitor open. A disabled agent has a nil queue.
+func (m *Monitor) enqueue(packet string) {
 	select {
 	case m.datagrams <- packet:
 	default:
@@ -136,7 +147,8 @@ func (m *Monitor) Error(err error) {
 	}
 	code := err.Error()
 	switch code {
-	case "catalog_failed", "lookup_failed", "health_failed", "grading_unavailable":
+	case "catalog_failed", "lookup_failed", "health_failed", "grading_unavailable",
+		"identity_failed", "progress_failed", "record_failed":
 	default:
 		code = "internal_error"
 	}
@@ -144,6 +156,9 @@ func (m *Monitor) Error(err error) {
 	defer m.mu.Unlock()
 	if m.closed {
 		return
+	}
+	if m.datagrams != nil {
+		m.enqueue("taskly.learn.failures:1|c" + m.tags(code))
 	}
 	if m.client != nil {
 		event := sentry.NewEvent()

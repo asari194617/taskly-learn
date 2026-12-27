@@ -1,4 +1,4 @@
-// Package store provides read-only access to the lesson catalog and its solutions.
+// Package store reads the lesson catalog and stores per-account learning progress.
 package store
 
 import (
