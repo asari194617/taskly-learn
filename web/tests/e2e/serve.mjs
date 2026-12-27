@@ -17,6 +17,10 @@ const api = "http://127.0.0.1:3473";
 const routes = new Set(["/api/catalog", "/api/check", "/api/admin", "/auth/start", "/auth/logout"]);
 const pages = new Map([
   ["/", "index.html"],
+  ["/review", "review.html"],
+  ["/records", "records.html"],
+  ["/practice", "practice.html"],
+  ["/practice/result", "practice/result.html"],
   ["/login", "login.html"],
   ["/admin", "admin.html"],
 ]);

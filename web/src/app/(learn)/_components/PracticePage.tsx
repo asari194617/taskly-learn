@@ -1,0 +1,45 @@
+"use client";
+import Link from "next/link";
+import { learnPaths } from "../../../lib/learn-routes";
+import { Writing } from "../../../components/Writing";
+import { usePractice } from "./PracticeSession";
+
+export function PracticePage() {
+  const { title, questions, index, attempt, busy, result, error, returnTo, close, submit, next } =
+    usePractice();
+  const question = questions[index];
+  if (!question) {
+    return (
+      <main className="center learn-enter">
+        <h1>
+          {returnTo === learnPaths.review ? "復習する問題はありません" : "単元を開けませんでした"}
+        </h1>
+        <Link href={returnTo} replace className="action">
+          {returnTo === learnPaths.review ? "復習に戻る" : "学習に戻る"}
+        </Link>
+      </main>
+    );
+  }
+
+  return (
+    <main className="frame learn-enter">
+      <Writing
+        key={`${attempt}:${question.id}`}
+        unit={title}
+        index={index}
+        total={questions.length}
+        prompt={question.prompt}
+        hint={question.hint}
+        busy={busy}
+        result={result}
+        error={error}
+        onClose={close}
+        onCheck={submit}
+        onNext={next}
+      />
+      <p className="privacy">
+        別解の判定に AI を使う場合があります。個人情報は入力しないでください。
+      </p>
+    </main>
+  );
+}

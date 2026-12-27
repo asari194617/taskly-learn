@@ -49,7 +49,10 @@ export default async function report() {
   }
 
   const files = coverage.files();
-  for await (const component of glob("src/components/**/*.tsx")) {
+  for await (const component of glob([
+    "src/components/**/*.tsx",
+    "src/app/**/_components/**/*.tsx",
+  ])) {
     if (!component.endsWith(".stories.tsx") && !files.includes(component)) {
       throw Error(
         `Missing E2E source map for ${component}. Rebuild with COVERAGE=1 npm run build.`,

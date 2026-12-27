@@ -6,6 +6,7 @@ const model = "This graph shows the relationship between time and temperature.";
 const alternative = "This graph shows how temperature changes over time.";
 const button = (page: Page, name: string | RegExp) =>
   page.getByRole("button", { name, exact: true });
+const link = (page: Page, name: string) => page.getByRole("link", { name, exact: true });
 const field = (page: Page) => page.getByRole("textbox", { name: "あなたの解答" });
 const guide = (page: Page) => page.getByRole("dialog", { name: "Taskly Learn の使い方" });
 
@@ -44,6 +45,54 @@ test("the catalog withholds solutions and the API validates blank, unknown and o
     expect(result.status()).toBe(status);
     expect(Object.keys(await result.json())).toEqual(["error"]);
   }
+});
+
+test("learning routes support history and unit links without replacing the document", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await dismissGuide(page);
+  await page.evaluate(() => {
+    document.documentElement.dataset.learnNavigation = "same-document";
+  });
+  await link(page, "復習").click();
+  await expect(page).toHaveURL("/review");
+  await expect(page.getByRole("heading", { name: "復習" })).toBeVisible();
+  await expect(page.locator(".learn-enter")).toHaveCSS("animation-name", "learn-enter");
+  await capture(page, "routing-review", false);
+
+  await link(page, "学習記録").click();
+  await expect(page).toHaveURL("/records");
+  await expect(link(page, "学習記録")).toHaveAttribute("aria-current", "page");
+  await capture(page, "routing-records", false);
+  await page.goBack();
+  await expect(page).toHaveURL("/review");
+  await expect(page.getByRole("heading", { name: "復習" })).toBeVisible();
+  await page.goForward();
+  await expect(page).toHaveURL("/records");
+  await expect(page.getByRole("heading", { name: "学習記録" })).toBeVisible();
+
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await link(page, "学習").click();
+  await button(page, /Unit 1 基本構文/).click();
+  await expect(page).toHaveURL("/practice?unit=se-1");
+  await expect(page.getByText(first)).toBeVisible();
+  await expect(page.locator(".learn-enter")).toHaveCSS("animation-name", "none");
+  await button(page, "演習を閉じる").click();
+  await button(page, /Unit 2 動詞の構文と受動態/).click();
+  await expect(page).toHaveURL("/practice?unit=se-2");
+  await expect(page.getByText(/Unit 2.*動詞の構文と受動態/)).toBeVisible();
+  await expect(page.locator("html")).toHaveAttribute("data-learn-navigation", "same-document");
+  await capture(page, "routing-practice", false);
+
+  await page.reload();
+  await expect(page.getByText(/Unit 2.*動詞の構文と受動態/)).toBeVisible();
+  await page.goto("/practice?unit=missing");
+  await expect(page.getByRole("heading", { name: "単元を開けませんでした" })).toBeVisible();
+  await page.goto("/practice/result?unit=se-2");
+  await expect(page.getByText(/表示できる学習結果がありません/)).toBeVisible();
+  await link(page, "学習記録を見る").click();
+  await expect(page).toHaveURL("/records");
 });
 
 test("the first visit guide can be reopened and dismissal is remembered for each account", async ({
@@ -159,7 +208,7 @@ test("wrong answers are reviewable on mobile, with length enforcement and no ove
   await expect(page.getByRole("heading", { name: "不正解" })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
   await button(page, "演習を閉じる").click();
-  await button(page, "復習").click();
+  await link(page, "復習").click();
   await button(page, "復習をはじめる").click();
   await expect(page.getByText(first)).toBeVisible();
   await field(page).fill("unrelated");
@@ -171,12 +220,14 @@ test("wrong answers are reviewable on mobile, with length enforcement and no ove
   await button(page, "答え合わせ").click();
   await button(page, "結果を見る").click();
   await expect(page.getByText("1問中 1問正解")).toBeVisible();
-  await button(page, "学習に戻る").click();
-  await button(page, "復習").click();
+  await link(page, "学習に戻る").click();
+  await link(page, "復習").click();
   await expect(page.getByText("復習する問題はありません。")).toBeVisible();
   await page.reload();
+  await expect(page.getByText("復習する問題はありません。")).toBeVisible();
+  await link(page, "学習").click();
   await expect(button(page, /Unit 1 基本構文 1 \/ 4問/)).toBeVisible();
-  await button(page, "学習記録").click();
+  await link(page, "学習記録").click();
   await expect(page.getByText("33%")).toBeVisible();
 });
 
@@ -197,8 +248,10 @@ test("completing a required unit advances the starting point and all mode includ
     await expect(page.getByRole("heading", { name: "正解！" })).toBeVisible();
     await button(page, index === answers.length - 1 ? "結果を見る" : "次へ").click();
   }
+  await expect(page).toHaveURL("/practice/result?unit=se-1&remaining=1");
   await expect(page.getByText("4問中 4問正解")).toBeVisible();
-  await button(page, "学習に戻る").click();
+  await capture(page, "routing-result", false);
+  await link(page, "学習に戻る").click();
   await expect(button(page, /Unit 1 基本構文 4 \/ 4問/)).toBeVisible();
   await expect(page.getByRole("heading", { name: /Unit 2/ })).toBeVisible();
   await button(page, /全問 69問/).click();
@@ -235,7 +288,7 @@ test("rate limiting preserves the answer and an invalid response cannot award cr
   await expect(warning).toContainText("受信したデータを読み取れません");
   await button(page, "演習を閉じる").click();
   await expect(button(page, /Unit 1 基本構文 0 \/ 4問/)).toBeVisible();
-  await button(page, "学習記録").click();
+  await link(page, "学習記録").click();
   await expect(page.getByText("0%", { exact: true })).toBeVisible();
 });
 
@@ -292,6 +345,8 @@ test("the same account syncs progress between browsers despite unavailable local
     expect(Object.values(history.daily)).toEqual([1]);
     await expect(page.getByRole("heading", { name: "正解！" })).toBeVisible();
     await page.reload();
+    await expect(field(page)).toBeVisible();
+    await button(page, "演習を閉じる").click();
     await expect(button(page, /Unit 1 基本構文 1 \/ 4問/)).toBeVisible();
     await expect(guide(page)).toHaveCount(0);
 
@@ -311,7 +366,7 @@ test("the same account syncs progress between browsers despite unavailable local
         other.evaluate(() => document.dispatchEvent(new Event("visibilitychange"))),
       ]);
       await expect(other.getByText("読み込み中…", { exact: true })).toHaveCount(0);
-      await button(other, "学習記録").click();
+      await link(other, "学習記録").click();
       await capture(other, "background-refresh", false);
     } finally {
       refresh.resolve();
