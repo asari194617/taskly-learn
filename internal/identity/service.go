@@ -2,6 +2,7 @@
 package identity
 
 import (
+	"context"
 	"crypto/aes"
 	"crypto/cipher"
 	"crypto/rand"
@@ -152,13 +153,17 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNotFound)
 		return
 	}
-	// Redirects alone cannot distinguish an upstream or storage failure from
-	// a rejected login. Never forward the underlying error or request data.
-	if errors.Is(err, errUnavailable) && r.Context().Err() == nil && s.reportFailure != nil {
-		s.reportFailure(errors.New("identity_failed"))
-	}
+	s.reportUnavailable(r.Context(), err)
 	w.Header().Set("Location", dest)
 	w.WriteHeader(http.StatusSeeOther)
+}
+
+// Report failures hidden behind a redirect or an authentication rejection.
+// The API already reports errors that propagate as service failures.
+func (s *Service) reportUnavailable(ctx context.Context, err error) {
+	if errors.Is(err, errUnavailable) && ctx.Err() != context.Canceled && s.reportFailure != nil {
+		s.reportFailure(errors.New("identity_failed"))
+	}
 }
 
 func methodError(w http.ResponseWriter, method string) {

@@ -55,7 +55,8 @@ func (s *Service) Identity(ctx context.Context, r *http.Request) (User, error) {
 	}
 	user, err := s.userinfo(ctx, t.Access)
 	if errors.Is(err, ErrUnauthorized) || err == nil && user.Sub != t.Sub {
-		s.endSession(ctx, r)
+		_, cleanupErr := s.endSession(ctx, r)
+		s.reportUnavailable(ctx, cleanupErr)
 		return User{}, ErrUnauthorized
 	}
 	return user, err
@@ -85,7 +86,10 @@ func (s *Service) rotate(parent context.Context, id []byte) (credentials, error)
 		if _, deleteErr := tx.ExecContext(ctx, "DELETE FROM learn_sessions WHERE id_hash = ?", id); deleteErr != nil || tx.Commit() != nil {
 			return credentials{}, errUnavailable
 		}
-		s.revoke(ctx, old.Refresh)
+		revokeErr := s.revoke(ctx, old.Refresh)
+		if errors.Is(err, ErrUnauthorized) {
+			s.reportUnavailable(parent, revokeErr)
+		}
 		return credentials{}, err
 	}
 	fresh.Sub = old.Sub

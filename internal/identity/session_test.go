@@ -1,6 +1,7 @@
 package identity
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"io"
@@ -70,6 +71,7 @@ func TestSessionIdentity(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s, m := withDB(t)
+			s.reportFailure = failureReporter(t, 0)
 			s.adminSub = tc.adminSub
 			r := withSession()
 			id := sessionID(r)
@@ -95,16 +97,71 @@ func TestSessionIdentity(t *testing.T) {
 	}
 }
 
-func TestRefresh(t *testing.T) {
+func TestRejectedSessionCleanup(t *testing.T) {
 	for _, tc := range []struct {
-		name string
-		want error
+		name                                   string
+		subjectChanged, deleteFailed, canceled bool
+		failures                               int
 	}{
-		{"ok", nil}, {"already rotated", nil}, {"invalid grant", ErrUnauthorized}, {"outage", errUnavailable}, {"write failed", errUnavailable}, {"expired", ErrUnauthorized},
+		{"user revoked, delete failed", false, true, false, 1},
+		{"subject changed, revocation failed", true, false, false, 1},
+		{"disconnected during revocation", false, false, true, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s, m := withDB(t)
-			r := withSession()
+			s.reportFailure = failureReporter(t, tc.failures)
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			r := withSession().WithContext(ctx)
+			id := sessionID(r)
+			raw := s.seal(credentials{Access: "a", Refresh: "r", Sub: "43", Expires: time.Now().Unix() + 60}, id)
+			m.ExpectQuery(regexp.QuoteMeta(sessionQuery)).WithArgs(id).WillReturnRows(sessionRows(raw))
+			remove := m.ExpectQuery("DELETE FROM learn_sessions .* RETURNING encrypted_tokens").WithArgs(id)
+			if tc.deleteFailed {
+				remove.WillReturnError(errors.New("private database failure"))
+			} else {
+				remove.WillReturnRows(sessionRows(raw))
+			}
+			s.mock(t, func(w http.ResponseWriter, r *http.Request) {
+				switch r.URL.Path {
+				case "/oauth/userinfo":
+					if tc.subjectChanged {
+						_, _ = io.WriteString(w, userJSON)
+					} else {
+						w.WriteHeader(401)
+					}
+				case "/oauth/revoke":
+					if tc.canceled {
+						cancel()
+					}
+					w.WriteHeader(503)
+				default:
+					t.Error("unexpected request")
+				}
+			})
+			if _, err := s.Identity(ctx, r); err != ErrUnauthorized {
+				t.Errorf("got %v, expected authentication rejection", err)
+			}
+		})
+	}
+}
+
+func TestRefresh(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		want     error
+		failures int
+	}{
+		{"ok", nil, 0}, {"already rotated", nil, 0}, {"invalid grant", ErrUnauthorized, 0},
+		{"outage", errUnavailable, 0}, {"write failed", errUnavailable, 0}, {"expired", ErrUnauthorized, 0},
+		{"invalid grant, revoke failed", ErrUnauthorized, 1}, {"invalid grant, disconnected", ErrUnauthorized, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, m := withDB(t)
+			s.reportFailure = failureReporter(t, tc.failures)
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			r := withSession().WithContext(ctx)
 			id := sessionID(r)
 			old := credentials{Access: "a", Refresh: "r", Sub: "42", Expires: time.Now().Unix() + 30}
 			m.ExpectQuery(regexp.QuoteMeta(sessionQuery)).WithArgs(id).WillReturnRows(sessionRows(s.seal(old, id)))
@@ -122,7 +179,7 @@ func TestRefresh(t *testing.T) {
 				switch tc.name {
 				case "already rotated":
 					m.ExpectRollback()
-				case "invalid grant", "outage":
+				case "invalid grant", "invalid grant, revoke failed", "invalid grant, disconnected", "outage":
 					m.ExpectExec("DELETE FROM learn_sessions").WithArgs(id).WillReturnResult(sqlmock.NewResult(0, 1))
 					m.ExpectCommit()
 				case "write failed":
@@ -139,7 +196,7 @@ func TestRefresh(t *testing.T) {
 					if tc.name == "already rotated" || r.PostForm.Get("grant_type") != "refresh_token" || r.PostForm.Get("refresh_token") != "r" {
 						t.Error("unexpected refresh")
 					}
-					if tc.name == "invalid grant" {
+					if strings.HasPrefix(tc.name, "invalid grant") {
 						w.WriteHeader(400)
 						_, _ = io.WriteString(w, `{"error":"invalid_grant"}`)
 						return
@@ -158,9 +215,15 @@ func TestRefresh(t *testing.T) {
 					if tc.want == nil {
 						t.Error("unexpected revoke")
 					}
+					if tc.name == "invalid grant, disconnected" {
+						cancel()
+					}
+					if tc.name != "invalid grant" {
+						w.WriteHeader(503)
+					}
 				}
 			})
-			if _, err := s.Identity(t.Context(), r); err != tc.want {
+			if _, err := s.Identity(ctx, r); err != tc.want {
 				t.Errorf("got %v", err)
 			}
 		})
