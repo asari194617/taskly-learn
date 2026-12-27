@@ -1,6 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import { useState } from "react";
 import { expect, fn } from "storybook/test";
+import firstOrderStep from "../assets/control-engineering/step-first-order.webp";
 import { Writing, type WritingResult } from "./Writing";
 
 const meta = {
@@ -192,5 +193,31 @@ export const GlossedPassage: Story = {
     await expect(tooltip(".vocabulary-tooltip")).toHaveTextContent("槽、装置内の空間");
     await userEvent.keyboard("{Escape}");
     await expect(tooltip(".vocabulary-tooltip")).not.toBeInTheDocument();
+  },
+};
+
+export const ControlEngineering: Story = {
+  args: {
+    format: "choice",
+    unit: "Unit 2　伝達関数と1次系の応答",
+    prompt: "時定数 T = 1 s の曲線はどれですか？",
+    passage: "同じ定常ゲインをもつ3つの1次系の単位ステップ応答です。",
+    figure: {
+      src: firstOrderStep,
+      alt: "時刻1秒では曲線 A が約0.63、B が約0.28、C が約0.18。",
+    },
+    options: ["曲線 B", "曲線 A", "曲線 C", "どの曲線も該当する"],
+    result: {
+      correct: true,
+      method: "exact",
+      model: "曲線 A",
+      explanation: "1次系は時定数 T で最終値の約63%に達します。",
+    },
+  },
+  play: async ({ canvas, args }) => {
+    await expect(canvas.getByRole("heading", { name: "選択問題" })).toBeVisible();
+    await expect(canvas.getByRole("img", { name: args.figure?.alt })).toBeVisible();
+    await expect(canvas.getByText(args.passage ?? "")).toHaveAttribute("lang", "ja");
+    await expect(canvas.getByText(args.result?.explanation ?? "")).toBeVisible();
   },
 };
