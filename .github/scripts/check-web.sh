@@ -33,9 +33,9 @@ verify_site() {
   check="anonymous login redirect"
   redirects_to_login || return 1
   check="protected page session round trip"
-  # A deliberately invalid cookie exercises the Worker-to-origin session check
-  # without a user credential. The Go API must reject it and the Worker must redirect.
-  redirects_to_login -H 'Cookie: __Secure-learn_session=learn-rollout-probe'
+  # An unissued but well-formed ID reaches the session database lookup without
+  # using a real credential. The API must reject it and the Worker must redirect.
+  redirects_to_login -H 'Cookie: __Secure-learn_session=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'
 }
 
 redirects_to_login() {
