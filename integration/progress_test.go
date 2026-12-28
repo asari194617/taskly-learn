@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"os"
 	"reflect"
 	"testing"
@@ -194,5 +195,52 @@ func TestIntegrationConcurrentAttempt(t *testing.T) {
 	got, err = s.Record(ctx, secondSub, q, a, day+1)
 	if err != nil || !got.Replayed || !got.Correct || got.History.Last || got.History.Correct != 1 || got.History.Daily[day+1] != 1 {
 		t.Fatal(got, err)
+	}
+}
+
+func TestIntegrationAttemptPruningIsBounded(t *testing.T) {
+	_, db := start(t, originToken)
+	s := store.New(db)
+	ctx := t.Context()
+	const question = "se-1-1"
+	const day = 20814
+	const liveID = "5f2d763b-2cb0-4eed-a983-f35ef6853943"
+	if _, err := s.Record(ctx, testSub, question, store.Attempt{ID: liveID, Correct: true, Method: "exact"}, day); err != nil {
+		t.Fatal(err)
+	}
+	// Seed receipt timestamps without changing the real learning history.
+	const seed = `
+INSERT INTO question_attempts (user_id, question_id, attempt_id, correct, method, created_at)
+VALUES (?, ?, UNHEX(REPLACE(?, '-', '')), 1, 'exact', TIMESTAMPADD(HOUR, ?, UTC_TIMESTAMP(6)))`
+	expired := make([]string, 17)
+	for i := range expired {
+		expired[i] = fmt.Sprintf("b78c77a1-0e30-4600-a932-%012x", i)
+		if _, err := db.ExecContext(ctx, seed, testSub, question, expired[i], -25-i); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if _, err := s.Record(ctx, testSub, question, store.Attempt{ID: "5f2d763b-2cb0-4eed-a983-f35ef6853944", Method: "reject"}, day+1); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range expired[1:] {
+		if _, err := s.Replay(ctx, testSub, question, id); !errors.Is(err, sql.ErrNoRows) {
+			t.Errorf("old receipt %s should have been pruned, got %v", id, err)
+		}
+	}
+	if got, err := s.Replay(ctx, testSub, question, expired[0]); err != nil || !got.Replayed {
+		t.Fatalf("the newest expired receipt should survive the first batch, got %+v, %v", got, err)
+	}
+
+	if _, err := s.Record(ctx, testSub, question, store.Attempt{ID: "5f2d763b-2cb0-4eed-a983-f35ef6853945", Method: "reject"}, day+1); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Replay(ctx, testSub, question, expired[0]); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatalf("second batch did not prune the remaining receipt: %v", err)
+	}
+	live, err := s.Replay(ctx, testSub, question, liveID)
+	want := store.History{Last: false, Correct: 1, Daily: map[int]int{day: 1, day + 1: 2}}
+	if err != nil || !live.Replayed || !live.Correct || live.Method != "exact" || !reflect.DeepEqual(live.History, want) {
+		t.Fatalf("pruning lost a live verdict or changed progress: %+v, %v", live, err)
 	}
 }

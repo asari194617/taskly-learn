@@ -388,3 +388,51 @@ func TestReplaySkipsGradingAndAccounting(t *testing.T) {
 		t.Fatal(m.events)
 	}
 }
+
+type concurrentAttemptRepo struct {
+	memoryRepo
+	winner store.Receipt
+	losing store.Attempt
+}
+
+func (m *concurrentAttemptRepo) Record(_ context.Context, _, _ string, attempt store.Attempt, _ int) (store.Receipt, error) {
+	m.losing = attempt
+	return m.winner, nil
+}
+
+func TestConcurrentAttemptReturnsStoredGradeWithoutCountingLosingGrade(t *testing.T) {
+	const attemptID = "99fa97c0-526a-492c-ab9f-beed7e377620"
+	// Simulate another request committing after this request's Replay missed.
+	repo := &concurrentAttemptRepo{winner: store.Receipt{
+		Attempt:  store.Attempt{ID: attemptID, Correct: false, Method: "reject"},
+		History:  store.History{Last: true, Correct: 1, Daily: map[int]int{20814: 2}},
+		Replayed: true,
+	}}
+	metrics := &recorder{}
+	h := New(repo, &fakeGrader{method: "ai"}, metrics, testOrigin, administrator)
+	body := fmt.Sprintf(`{"questionId":"se-1-1","answer":"Iron is hard.","attemptId":%q}`, attemptID)
+	w := serve(h, request("POST", "/api/check", body))
+	if want := (store.Attempt{ID: attemptID, Correct: true, Method: "ai"}); repo.losing != want {
+		t.Fatalf("attempt offered for recording = %+v, want %+v", repo.losing, want)
+	}
+	var grade result
+	if err := json.Unmarshal(w.Body.Bytes(), &grade); err != nil || w.Code != 200 ||
+		!grade.Replayed || grade.Correct || grade.Method != "reject" || !grade.History.Last ||
+		grade.History.Correct != 1 || grade.History.Daily[20814] != 2 {
+		t.Fatalf("expected the stored verdict and current history, got %d %s (%v)", w.Code, w.Body, err)
+	}
+	if !slices.Equal(metrics.events, []string{"http.check.ok"}) || len(metrics.failures) != 0 {
+		t.Fatalf("unexpected replay metrics: %+v", metrics)
+	}
+
+	w = serve(h, request("GET", "/api/admin", ""))
+	var admin adminReport
+	if err := json.Unmarshal(w.Body.Bytes(), &admin); err != nil || w.Code != 200 || len(admin.Grading) == 0 {
+		t.Fatalf("could not read grading counts: %d %s (%v)", w.Code, w.Body, err)
+	}
+	for method, count := range admin.Grading {
+		if count != 0 {
+			t.Errorf("replay incremented %s count to %d", method, count)
+		}
+	}
+}

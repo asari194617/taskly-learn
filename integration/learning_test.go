@@ -381,7 +381,8 @@ func TestIntegrationReplay(t *testing.T) {
 		Method            string
 		History           store.History
 	}
-	data := submit(id, model, 200)
+	// Even a retry with edited answer text returns the original verdict.
+	data := submit(id, "Wrong.", 200)
 	if err := json.Unmarshal(data, &replay); err != nil || !replay.Replayed || !replay.Correct || replay.Method != "exact" || replay.History.Last || replay.History.Correct != 1 {
 		t.Fatal(string(data), err)
 	}
