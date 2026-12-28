@@ -1,4 +1,4 @@
-import { ChevronDown, CircleUserRound, LogOut, Settings } from "lucide-react";
+import { ChevronDown, CircleUserRound, LogOut, Settings, Volume2, VolumeX } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import type { Account } from "../lib/learn";
 import "./AccountMenu.css";
@@ -6,9 +6,11 @@ import "./AccountMenu.css";
 export function AccountMenu({
   account,
   onLogout,
+  soundEffects,
 }: {
   account: Account;
   onLogout?: () => Promise<boolean>;
+  soundEffects?: { enabled: boolean; setEnabled: (enabled: boolean) => void };
 }) {
   const [open, setOpen] = useState(false);
   const container = useRef<HTMLDivElement>(null);
@@ -61,6 +63,23 @@ export function AccountMenu({
             <Settings size={19} aria-hidden="true" />
             管理画面
           </a>
+        )}
+        {soundEffects && (
+          <button
+            type="button"
+            aria-pressed={soundEffects.enabled}
+            onClick={() => soundEffects.setEnabled(!soundEffects.enabled)}
+          >
+            {soundEffects.enabled ? (
+              <Volume2 size={19} aria-hidden="true" />
+            ) : (
+              <VolumeX size={19} aria-hidden="true" />
+            )}
+            効果音
+            <span className="learn-account-sound-state" aria-hidden="true">
+              {soundEffects.enabled ? "オン" : "オフ"}
+            </span>
+          </button>
         )}
         <form
           action="/auth/logout"

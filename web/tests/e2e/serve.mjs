@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises";
 import { createServer, request } from "node:http";
 import { extname, resolve, sep } from "node:path";
 import { isLessonMediaPath } from "../../src/lib/lesson-media.ts";
+import { isSoundEffectPath } from "../../src/lib/sound-effects.ts";
 
 const root = resolve("out");
 const types = {
@@ -12,6 +13,7 @@ const types = {
   ".webp": "image/webp",
   ".png": "image/png",
   ".jpg": "image/jpeg",
+  ".mp3": "audio/mpeg",
   ".woff2": "font/woff2",
   ".txt": "text/plain; charset=utf-8",
 };
@@ -72,6 +74,7 @@ createServer(async (req, res) => {
     if (
       !path.startsWith(resolve(root, "_next/static") + sep) &&
       !isLessonMediaPath(pathname) &&
+      !isSoundEffectPath(pathname) &&
       path !== resolve(root, "login.html") &&
       path !== resolve(root, "icon.svg") &&
       path !== resolve(root, "learn-offline-sw.js")

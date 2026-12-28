@@ -7,6 +7,7 @@ import { studyUnits, unitPracticeHref, unitTitle } from "../../../lib/learn-rout
 import { CourseCarousel } from "../../../components/CourseCarousel";
 import { LearnGuide } from "../../../components/LearnGuide";
 import { UnitTile } from "../../../components/UnitTile";
+import { playSoundEffect, prepareSoundEffects } from "../../../lib/sound-effects";
 import { useLearn } from "./LearnSession";
 
 export function StudyPage() {
@@ -36,6 +37,12 @@ export function StudyPage() {
     }
   }
 
+  function startUnit(id: string, remaining = false) {
+    prepareSoundEffects();
+    void playSoundEffect("start");
+    router.push(unitPracticeHref(id, all, remaining));
+  }
+
   const questions = subject.units.flatMap((unit) => unit.questions);
   const units = studyUnits(subject, all);
   const courses = data.subjects.map((item) => {
@@ -54,7 +61,7 @@ export function StudyPage() {
           progress,
           item.units.flatMap((unit) => unit.questions),
         ).attempts > 0,
-      onStart: next && (() => router.push(unitPracticeHref(next.id, all, true))),
+      onStart: next && (() => startUnit(next.id, true)),
     };
   });
 
@@ -94,7 +101,7 @@ export function StudyPage() {
             title={unit.title}
             completed={unit.questions.filter((q) => mastered(progress, q)).length}
             total={unit.questions.length}
-            onClick={() => router.push(unitPracticeHref(unit.id, all))}
+            onClick={() => startUnit(unit.id)}
           />
         ))}
       </div>

@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import { expect } from "storybook/test";
+import { useState } from "react";
 import { AccountMenu } from "./AccountMenu";
 
 const account = { name: "佐藤 みどり", id: "learner-1", admin: false };
@@ -37,6 +38,19 @@ export const Learner: Story = {
     await expect(form).toHaveAttribute("method", "post");
     await userEvent.click(trigger);
     await expect(trigger).toHaveAttribute("aria-expanded", "false");
+  },
+};
+export const SoundEffects: Story = {
+  render: (args) => {
+    const [enabled, setEnabled] = useState(true);
+    return <AccountMenu {...args} soundEffects={{ enabled, setEnabled }} />;
+  },
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(canvas.getByRole("button", { name: /アカウントメニュー/ }));
+    const toggle = canvas.getByRole("button", { name: "効果音" });
+    await expect(toggle).toHaveAttribute("aria-pressed", "true");
+    await userEvent.click(toggle);
+    await expect(toggle).toHaveAttribute("aria-pressed", "false");
   },
 };
 export const Administrator: Story = {

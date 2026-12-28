@@ -12,6 +12,7 @@ import {
   wrong,
 } from "../../../lib/learn";
 import { learnPaths, studyUnits, unitTitle } from "../../../lib/learn-routes";
+import { playSoundEffect, prepareSoundEffects } from "../../../lib/sound-effects";
 import { useLearn } from "./LearnSession";
 
 type PracticeQuestion = Question & Pick<Unit, "vocabulary">;
@@ -19,6 +20,7 @@ type Selection = {
   title: string;
   subject: string;
   all?: boolean;
+  unitId?: string;
   questions: PracticeQuestion[];
   preparation?: VocabularyTerm[];
 };
@@ -54,6 +56,7 @@ function selectQuestions(
       params.get("remaining") === "1" ? questions.filter((q) => !mastered(progress, q)) : [];
     return {
       title: unitTitle(index, unit.title),
+      unitId,
       subject: subject.id,
       all,
       questions: remaining.length ? remaining : questions,
@@ -148,15 +151,17 @@ function PracticeRun({ children, query }: { children: ReactNode; query: string }
   const [busy, setBusy] = useState(false);
   const [deferred, setDeferred] = useState(Boolean(resume));
   const [submission, setSubmission] = useState<{ id: string; answer: string }>();
-  const [directResult, setDirectResult] = useState<WritingResult>();
+  const [directResult, setDirectResult] = useState<{ id: string; value: WritingResult }>();
   const [error, setError] = useState("");
   const request = useRef<AbortController | undefined>(undefined);
   const direct = useRef<{ answer: string; id: string } | undefined>(undefined);
+  const gradeToPlay = useRef<string | undefined>(undefined);
   const question = questions[index];
   const saved = sync.answers.find((item) => item.questionId === question?.id);
   const submitted = submission ?? saved;
   const grade = sync.grades.find((item) => item.id === submitted?.id)?.value;
-  const result = directResult ?? grade;
+  const result = directResult?.value ?? grade;
+  const resultId = directResult?.id ?? submitted?.id;
   const pending = Boolean(saved && !saved.failure && !result);
   const waiting = pending && !disconnected && !sync.deferred;
   const lastQuestion = index + 1 === questions.length;
@@ -169,6 +174,13 @@ function PracticeRun({ children, query }: { children: ReactNode; query: string }
       (question && result?.correct && answered.get(question.id) !== true ? 1 : 0),
     total: (selection?.questions.length ?? 0) + vocabularyTotal,
   };
+
+  useEffect(() => {
+    if (!result || !resultId || gradeToPlay.current !== resultId || completedTotal !== undefined)
+      return;
+    gradeToPlay.current = undefined;
+    void playSoundEffect(result.correct ? "correct" : "incorrect");
+  }, [completedTotal, result, resultId]);
 
   useEffect(() => {
     // A queued answer may be graded after the learner has moved to another question.
@@ -208,6 +220,7 @@ function PracticeRun({ children, query }: { children: ReactNode; query: string }
 
   async function submit(answer: string) {
     if (!question || request.current || pending) return;
+    prepareSoundEffects();
     const controller = new AbortController();
     request.current = controller;
     setBusy(true);
@@ -219,6 +232,7 @@ function PracticeRun({ children, query }: { children: ReactNode; query: string }
         answer,
         answeredAt: new Date().toISOString(),
       };
+      gradeToPlay.current = attempt.id;
       const saved = await sync.save(attempt);
       if (controller.signal.aborted) return;
       if (saved) {
@@ -228,17 +242,19 @@ function PracticeRun({ children, query }: { children: ReactNode; query: string }
 
       // Without persistent storage, only an unchanged in-page retry can reuse the ID.
       if (direct.current?.answer !== answer) direct.current = attempt;
+      const attemptId = direct.current.id;
+      gradeToPlay.current = attemptId;
       setGradeBusy(true);
       const { history, ...value } = await check(
         data.account.id,
         question.id,
         answer,
         controller.signal,
-        direct.current.id,
+        attemptId,
       );
       if (controller.signal.aborted) return;
       direct.current = undefined;
-      setDirectResult(value);
+      setDirectResult({ id: attemptId, value });
       updateProgress({ [question.id]: history });
     } catch (error) {
       if (controller.signal.aborted) return;
@@ -251,6 +267,12 @@ function PracticeRun({ children, query }: { children: ReactNode; query: string }
         setBusy(false);
       }
     }
+  }
+
+  function retry() {
+    prepareSoundEffects();
+    gradeToPlay.current = submitted?.id;
+    sync.retry();
   }
 
   function close() {
@@ -282,6 +304,10 @@ function PracticeRun({ children, query }: { children: ReactNode; query: string }
       setIndex(0);
       setAttempt(attempt + 1);
     } else {
+      if (selection.unitId && result && !deferred) {
+        prepareSoundEffects();
+        void playSoundEffect("complete");
+      }
       setCompletedTotal(progress.total);
       router.replace(`${learnPaths.result}?${query}`);
       return;
@@ -309,7 +335,7 @@ function PracticeRun({ children, query }: { children: ReactNode; query: string }
         error: error || saved?.failure || "",
         submittedAnswer: submitted?.answer,
         pending: pending && !waiting,
-        retry: navigator.onLine ? sync.retry : undefined,
+        retry: navigator.onLine ? retry : undefined,
         completedWithDeferred: deferred,
         returnTo,
         close,

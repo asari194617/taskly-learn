@@ -1,5 +1,6 @@
 import { BookOpenText, ChartNoAxesColumnIncreasing, RotateCcw } from "lucide-react";
 import Link from "next/link";
+import type { ComponentProps } from "react";
 import type { Account } from "../lib/learn";
 import { learnPaths } from "../lib/learn-routes";
 import { AccountMenu } from "./AccountMenu";
@@ -35,9 +36,10 @@ type HeaderProps = {
   days: number;
   account?: Account;
   onLogout?: () => Promise<boolean>;
+  soundEffects?: ComponentProps<typeof AccountMenu>["soundEffects"];
 };
 
-export function Header({ tab, days, account, onLogout }: HeaderProps) {
+export function Header({ tab, days, account, onLogout, soundEffects }: HeaderProps) {
   return (
     <header className="learn-header">
       <div className="frame">
@@ -64,7 +66,9 @@ export function Header({ tab, days, account, onLogout }: HeaderProps) {
               <span className="learn-streak-unit">日</span>
             </span>
           </span>
-          {account && <AccountMenu account={account} onLogout={onLogout} />}
+          {account && (
+            <AccountMenu account={account} onLogout={onLogout} soundEffects={soundEffects} />
+          )}
         </div>
       </div>
     </header>

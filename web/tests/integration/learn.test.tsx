@@ -12,6 +12,7 @@ import PracticeLayout from "../../src/app/(learn)/practice/layout";
 import PracticePage from "../../src/app/(learn)/practice/page";
 import ResultPage from "../../src/app/(learn)/practice/result/page";
 import { today, type Subject } from "../../src/lib/learn";
+import * as soundEffects from "../../src/lib/sound-effects";
 
 function navigate(href: string, replace = false) {
   if (replace) window.history.replaceState(null, "", href);
@@ -159,6 +160,40 @@ async function start() {
   expect(screen.getByText(first.prompt)).toBeVisible();
   return view;
 }
+
+it("plays unit and grade cues once and remembers the sound preference", async () => {
+  const play = vi.spyOn(soundEffects, "playSoundEffect").mockResolvedValue(undefined);
+  const { user, unmount } = await start();
+  expect(play.mock.calls).toEqual([["start"]]);
+
+  const wrong = { ...graded, history: missed, correct: false, method: "reject" };
+  api.mockResolvedValueOnce(Response.json(wrong));
+  await user.type(input(), "No.");
+  await user.click(button("答え合わせ"));
+  expect(await screen.findByRole("heading", { name: "不正解" })).toBeVisible();
+  expect(play.mock.calls).toEqual([["start"], ["incorrect"]]);
+
+  await user.click(button("復習へ進む"));
+  api.mockResolvedValueOnce(Response.json({ ...graded, history: corrected }));
+  await user.type(input(), graded.model);
+  await user.click(button("答え合わせ"));
+  expect(await screen.findByRole("heading", { name: "正解！" })).toBeVisible();
+  expect(play.mock.calls).toEqual([["start"], ["incorrect"], ["correct"]]);
+  await user.click(button("結果を見る"));
+  expect(await screen.findByText("全1問正解")).toBeVisible();
+  expect(play.mock.calls).toEqual([["start"], ["incorrect"], ["correct"], ["complete"]]);
+  await user.click(link("学習に戻る"));
+
+  await user.click(button(/アカウントメニュー/));
+  expect(button("効果音")).toHaveAttribute("aria-pressed", "true");
+  await user.click(button("効果音"));
+  expect(button("効果音")).toHaveAttribute("aria-pressed", "false");
+  unmount();
+
+  const reopened = await open();
+  await reopened.user.click(button(/アカウントメニュー/));
+  expect(button("効果音")).toHaveAttribute("aria-pressed", "false");
+});
 
 describe("catalog", () => {
   it("displays a writing tip while waiting and cancels the catalog request on unmount", async () => {

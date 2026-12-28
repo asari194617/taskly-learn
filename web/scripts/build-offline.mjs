@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { readFile, readdir, writeFile } from "node:fs/promises";
 import { posix } from "node:path";
 import { isLessonMediaPath } from "../src/lib/lesson-media.ts";
+import { isSoundEffectPath } from "../src/lib/sound-effects.ts";
 
 const revision = process.env.LEARN_WEB_REVISION ?? "";
 const directory = new URL("../out/", import.meta.url);
@@ -24,7 +25,9 @@ const prefix = revision ? `/__learn/${revision}` : "";
 const staticAssets = files
   .filter((file) => file.startsWith("_next/static/") && /\.(js|css|woff2|svg|webp|png)$/.test(file))
   .map((file) => `${prefix}/${file}`);
-const media = files.map((file) => `/${file}`).filter(isLessonMediaPath);
+const media = files
+  .map((file) => `/${file}`)
+  .filter((path) => isLessonMediaPath(path) || isSoundEffectPath(path));
 const assets = [...staticAssets, ...media];
 const id = revision || createHash("sha256").update(assets.join("\n")).digest("hex").slice(0, 16);
 

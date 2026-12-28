@@ -28,12 +28,14 @@ export function VocabularyQuiz({
   unit,
   terms,
   total,
+  onAnswer,
   onClose,
   onStart,
 }: {
   unit: string;
   terms: VocabularyTerm[];
   total: number;
+  onAnswer?: (correct: boolean) => void;
   onClose: () => void;
   onStart: () => void;
 }) {
@@ -57,11 +59,9 @@ export function VocabularyQuiz({
     : questions.filter(({ meaning }, index) => answers[index] !== meaning);
 
   function answer(choice: string) {
-    if (
-      index === questions.length - 1 &&
-      correctThisRound === index &&
-      choice === question?.meaning
-    ) {
+    const correct = choice === question?.meaning;
+    onAnswer?.(correct);
+    if (index === questions.length - 1 && correctThisRound === index && correct) {
       onStart();
       return;
     }

@@ -3,6 +3,7 @@ import Link from "next/link";
 import { VocabularyQuiz } from "../../../components/VocabularyQuiz";
 import { Writing } from "../../../components/Writing";
 import { learnPaths } from "../../../lib/learn-routes";
+import { playSoundEffect, prepareSoundEffects } from "../../../lib/sound-effects";
 import { usePractice } from "./PracticeSession";
 
 export function PracticePage() {
@@ -48,6 +49,10 @@ export function PracticePage() {
           unit={title}
           terms={preparation}
           total={progress.total}
+          onAnswer={(correct) => {
+            prepareSoundEffects();
+            void playSoundEffect(correct ? "correct" : "incorrect");
+          }}
           onClose={close}
           onStart={begin}
         />
