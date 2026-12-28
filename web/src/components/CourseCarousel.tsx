@@ -7,10 +7,11 @@ import {
   useLayoutEffect,
   useRef,
 } from "react";
+import type { SubjectAppearance } from "../lib/learn";
 import { Course } from "./Course";
 import "./CourseCarousel.css";
 
-type CourseSlide = ComponentProps<typeof Course> & { id: string };
+type CourseSlide = ComponentProps<typeof Course> & Pick<SubjectAppearance, "icon"> & { id: string };
 
 type CourseCarouselProps = {
   courses: CourseSlide[];
@@ -158,7 +159,7 @@ export function CourseCarousel({ courses, subjectId, onSelect }: CourseCarouselP
         <ul className="subject-picker-list">
           {courses.map((course) => {
             const current = course.id === subjectId;
-            const Icon = course.controlEngineering ? Activity : BookOpenText;
+            const Icon = course.icon === "activity" ? Activity : BookOpenText;
             return (
               <li key={course.id}>
                 <button

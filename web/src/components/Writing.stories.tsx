@@ -1,7 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import { useState } from "react";
 import { expect, fn } from "storybook/test";
-import firstOrderStep from "../assets/control-engineering/step-first-order.webp";
 import { Writing, type WritingResult } from "./Writing";
 
 const meta = {
@@ -223,7 +222,7 @@ export const ControlEngineering: Story = {
     prompt: "時定数 T = 1 s の曲線はどれですか？",
     passage: "同じ定常ゲインをもつ3つの1次系の単位ステップ応答です。",
     figure: {
-      src: firstOrderStep,
+      src: "/lesson-media/step-first-order.webp",
       alt: "時刻1秒では曲線 A が約0.63、B が約0.28、C が約0.18。",
     },
     options: ["曲線 B", "曲線 A", "曲線 C", "どの曲線も該当する"],

@@ -14,9 +14,12 @@ type Catalog struct {
 }
 
 type Subject struct {
-	ID    string `json:"id"`
-	Title string `json:"title"`
-	Units []Unit `json:"units"`
+	ID      string `json:"id"`
+	Title   string `json:"title"`
+	Units   []Unit `json:"units"`
+	Theme   string `json:"theme,omitempty"`
+	Icon    string `json:"icon,omitempty"`
+	Artwork string `json:"artwork,omitempty"`
 }
 
 type Unit struct {
@@ -34,10 +37,17 @@ type VocabularyTerm struct {
 
 type Question struct {
 	Exercise
-	ID       string `json:"id"`
-	Prompt   string `json:"prompt"`
-	Hint     string `json:"hint"`
-	Required bool   `json:"required"`
+	ID            string  `json:"id"`
+	Prompt        string  `json:"prompt"`
+	Hint          string  `json:"hint"`
+	Required      bool    `json:"required"`
+	GeneralChoice bool    `json:"generalChoice,omitempty"`
+	Figure        *Figure `json:"figure,omitempty"`
+}
+
+type Figure struct {
+	Src string `json:"src"`
+	Alt string `json:"alt"`
 }
 
 type Exercise struct {
@@ -79,7 +89,8 @@ SELECT s.id, s.title, u.id, u.title, q.id, q.prompt, q.hint, q.required,
            JOIN answers AS model ON model.question_id = first_q.id AND model.position = 0
            WHERE first_q.unit_id = u.id
            ORDER BY first_q.position LIMIT 1
-       ) THEN COALESCE(u.vocabulary, 'null') END AS vocabulary
+       ) THEN COALESCE(u.vocabulary, 'null') END AS vocabulary,
+       s.theme, s.icon, s.artwork, q.general_choice, q.figure_src, q.figure_alt
 FROM subjects AS s
 JOIN units AS u ON u.subject_id = s.id
 JOIN questions AS q ON q.unit_id = u.id
@@ -99,10 +110,15 @@ func (s *Store) Catalog(ctx context.Context) (Catalog, error) {
 		var unit Unit
 		var question Question
 		var options, vocabulary []byte
+		var figure Figure
 		if err := rows.Scan(&subject.ID, &subject.Title, &unit.ID, &unit.Title,
 			&question.ID, &question.Prompt, &question.Hint, &question.Required,
-			&question.Format, &question.Passage, &options, &vocabulary); err != nil {
+			&question.Format, &question.Passage, &options, &vocabulary,
+			&subject.Theme, &subject.Icon, &subject.Artwork, &question.GeneralChoice, &figure.Src, &figure.Alt); err != nil {
 			return Catalog{}, err
+		}
+		if figure.Src != "" {
+			question.Figure = &figure
 		}
 		if err := json.Unmarshal(options, &question.Options); err != nil {
 			return Catalog{}, err

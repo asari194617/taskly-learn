@@ -24,6 +24,8 @@ export type Question = {
   format?: ExerciseFormat;
   passage?: string;
   options?: string[];
+  generalChoice?: boolean;
+  figure?: { src: string; alt: string };
 };
 export type VocabularyTerm = { term: string; meaning: string; forms?: string[] };
 export type Unit = {
@@ -32,7 +34,12 @@ export type Unit = {
   questions: Question[];
   vocabulary?: VocabularyTerm[];
 };
-export type Subject = { id: string; title: string; units: Unit[] };
+export type SubjectAppearance = {
+  theme?: "teal" | "blue";
+  icon?: "book" | "activity";
+  artwork?: string;
+};
+export type Subject = SubjectAppearance & { id: string; title: string; units: Unit[] };
 
 export type Account = { id: string; name: string; admin: boolean };
 export type History = {

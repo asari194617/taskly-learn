@@ -73,7 +73,6 @@ function selectQuestions(
 
 type PracticeState = {
   title: string;
-  subjectId?: string;
   questions: PracticeQuestion[];
   index: number;
   attempt: number;
@@ -262,7 +261,6 @@ function PracticeRun({ children, query }: { children: ReactNode; query: string }
     <PracticeContext.Provider
       value={{
         title: attempt ? "復習" : (selection?.title ?? ""),
-        subjectId: selection?.subject,
         questions,
         index,
         attempt,

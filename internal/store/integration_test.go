@@ -174,7 +174,7 @@ func testCatalogVocabulary(t *testing.T, ctx context.Context, db *sql.DB, subjec
 		var subjectID, questionID string
 		var skip, vocabulary sql.RawBytes
 		if err := rows.Scan(&subjectID, &skip, &skip, &skip, &questionID, &skip, &skip, &skip,
-			&skip, &skip, &skip, &vocabulary); err != nil {
+			&skip, &skip, &skip, &vocabulary, &skip, &skip, &skip, &skip, &skip, &skip); err != nil {
 			t.Fatal(err)
 		}
 		if subjectID != subject.ID {
