@@ -14,7 +14,7 @@ import (
 	_ "github.com/go-sql-driver/mysql"
 )
 
-// Exercise real MariaDB row locks and DELETE RETURNING while using a local
+// Exercise real MySQL row locks and session deletion while using a local
 // transport for the issuer. No test credentials leave this process.
 func TestIntegrationSessionLifecycle(t *testing.T) {
 	dsn := os.Getenv("TEST_DATABASE_DSN")

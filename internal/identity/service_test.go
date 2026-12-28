@@ -384,11 +384,10 @@ func TestLogoutFailures(t *testing.T) {
 			s.reportFailure = failureReporter(t, tc.failures)
 			r := withSession()
 			id := sessionID(r)
-			remove := m.ExpectQuery("DELETE FROM learn_sessions .* RETURNING encrypted_tokens").WithArgs(id)
+			var deleteErr error
 			if tc.revoke == 0 {
-				remove.WillReturnError(errors.New("private database failure"))
+				deleteErr = errors.New("private database failure")
 			} else {
-				remove.WillReturnRows(sessionRows(s.seal(credentials{Refresh: "secret"}, id)))
 				s.mock(t, func(w http.ResponseWriter, r *http.Request) {
 					if r.URL.Path != "/oauth/revoke" {
 						t.Error("unexpected request")
@@ -396,6 +395,7 @@ func TestLogoutFailures(t *testing.T) {
 					w.WriteHeader(tc.revoke)
 				})
 			}
+			expectSessionDeletion(m, id, s.seal(credentials{Refresh: "secret"}, id), deleteErr)
 			resp := run(t, s, "POST", "/auth/logout", r.Cookies()...)
 			if resp.StatusCode != 303 || resp.Header.Get("Location") != tc.dest || resp.Cookies()[1].MaxAge != -1 {
 				t.Error("unexpected logout response")

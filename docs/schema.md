@@ -1,6 +1,6 @@
 # 教材スキーマと Atlas
 
-MariaDB 11.8 の InnoDB を使用します。文字列は UTF-8（utf8mb4）、公開 ID は大文字と小文字を区別する ASCII です。学習記録は Taskly Auth のユーザー ID（`sub`）に紐づけます。Learn の DB に解答本文、名前、メールアドレスは保存しません。
+MySQL 8.4 の InnoDB を使用します。文字列は UTF-8（utf8mb4）、公開 ID は大文字と小文字を区別する ASCII です。学習記録は Taskly Auth のユーザー ID（`sub`）に紐づけます。Learn の DB に解答本文、名前、メールアドレスは保存しません。
 
 ## 科目を増やす
 
@@ -57,12 +57,12 @@ cat "$base/plan.txt"
 
 ## PR から本番まで
 
-`Schema plan` では、過去の SQL の書き換えと途中への差し込みを拒否し、Atlas でチェックサムを検証します。一時 DB に PR のベースを再現し、仮マージ後の SQL を `atlas migrate apply --dry-run` で確認してから同じ DB に適用します。計画は GitHub Actions の `atlas-plan` 成果物に 30 日間保存します。
+`Schema plan` では、過去の SQL の書き換えと途中への差し込みを拒否し（MySQL 移行での `202612280001` の `TEXT` 既定値構文の変更を除く）、Atlas でチェックサムを検証します。一時 DB に PR のベースを再現し、仮マージ後の SQL を `atlas migrate apply --dry-run` で確認してから同じ DB に適用します。計画は GitHub Actions の `atlas-plan` 成果物に 30 日間保存します。
 
 通常の PR は検証結果と計画をコメントし、長い計画は成果物へリンクします。フォークと Dependabot では、既定ブランチ上の [workflow_run](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#workflow_run) が PR とコミットの一致を確認してから結果と計画へのリンクだけを投稿します。書き込み側でフォークのコードや成果物を読み込みません。
 
 この計画が示すのはベースからの差分です。実際の本番 DB との手動変更による差分までは検出しません。本番用の権限は PR に渡さず、マージされた `main` のリリースで対象 DB の適用履歴に従って [Atlas の版管理マイグレーション](https://atlasgo.io/versioned/apply) を実行します。デプロイ結果は対象 PR に記録します。
 
-MariaDB の [DDL には暗黙のコミット](https://mariadb.com/docs/server/reference/sql-statements/transactions/sql-statements-that-cause-an-implicit-commit) があるため、適用は `--tx-mode none` を使用します。列削除などの非互換変更は先に依存コードを外し、バックアップの復元を検証してから別 PR にします。中断時は `atlas migrate status` で適用位置と実 DB を照合し、途中まで実行された SQL を確認してから復旧してください。
+MySQL の [DDL には暗黙のコミット](https://dev.mysql.com/doc/refman/8.4/en/implicit-commit.html) があるため、適用は `--tx-mode none` を使用します。列削除などの非互換変更は先に依存コードを外し、バックアップの復元を検証してから別 PR にします。中断時は `atlas migrate status` で適用位置と実 DB を照合し、途中まで実行された SQL を確認してから復旧してください。
 
 設計の参考にしたのは、[DB 設計と正規化の整理](https://zenn.dev/yuta0824/articles/61de26ebdc0e6c) と [メドレーの PR ベースの plan / apply 運用](https://developer.medley.jp/entry/2026/12/01/100000/) です。

@@ -38,7 +38,7 @@ jobs:
             })
             const plan = artifacts.find(a => !a.expired)
             const lines = [
-              '### Atlas • MariaDB 11.8',
+              '### Atlas • MySQL 8.4',
               'PR ' + pr.head.sha.slice(0, 12) + ' • [検証結果](' + run.html_url + ') ' + run.conclusion
             ]
             if (plan) lines.push('[計画全文](' + run.html_url + '/artifacts/' + plan.id + ')')

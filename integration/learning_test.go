@@ -1,4 +1,4 @@
-// Package integration exercises the HTTP contract with the migrated MariaDB
+// Package integration exercises the HTTP contract with the migrated MySQL
 // catalog. The tests use a synthetic account and an unconfigured AI grader.
 package integration
 
@@ -41,7 +41,7 @@ func start(t *testing.T, token string) (*httptest.Server, *sql.DB) {
 	t.Helper()
 	dsn := os.Getenv("TEST_DATABASE_DSN")
 	if dsn == "" {
-		t.Skip("set TEST_DATABASE_DSN to run against migrated MariaDB")
+		t.Skip("set TEST_DATABASE_DSN to run against migrated MySQL")
 	}
 	db, err := sql.Open("mysql", dsn)
 	if err != nil {
@@ -58,7 +58,7 @@ func start(t *testing.T, token string) (*httptest.Server, *sql.DB) {
 			return
 		}
 		defer cleanup.Close()
-		if _, err := cleanup.Exec("DELETE FROM question_progress WHERE user_id = CAST(? AS UNSIGNED)", testSub); err != nil {
+		if _, err := cleanup.Exec("DELETE FROM question_progress WHERE user_id = CAST(CAST(? AS CHAR) AS UNSIGNED)", testSub); err != nil {
 			t.Error(err)
 		}
 	})
@@ -399,7 +399,7 @@ func TestIntegrationReplay(t *testing.T) {
 	// A new ID with the same text is independent. Expiring the old receipt
 	// must not delete the actual progress or touch other live receipts.
 	if _, err := db.Exec(`UPDATE question_attempts SET created_at=UTC_TIMESTAMP(6)-INTERVAL 9 DAY
-      WHERE user_id=CAST(? AS UNSIGNED) AND attempt_id=UNHEX(REPLACE(?, '-', ''))`, testSub, id); err != nil {
+      WHERE user_id=CAST(CAST(? AS CHAR) AS UNSIGNED) AND attempt_id=UNHEX(REPLACE(?, '-', ''))`, testSub, id); err != nil {
 		t.Fatal(err)
 	}
 	submit("9f8acb63-0806-4afb-b2e1-77fbba0bcc42", model, 200)

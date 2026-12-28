@@ -77,7 +77,7 @@ func TestBrowserServer(t *testing.T) {
 	}
 	host, _, err := net.SplitHostPort(cfg.Addr)
 	if err != nil || (!net.ParseIP(host).IsLoopback() && host != "localhost") {
-		t.Fatal("browser tests require loopback MariaDB")
+		t.Fatal("browser tests require loopback MySQL")
 	}
 	db, err := sql.Open("mysql", dsn)
 	if err != nil {
