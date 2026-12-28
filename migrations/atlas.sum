@@ -1,4 +1,4 @@
-h1:KozxTaLzR/1L9LnWbwsvuDX4Q62T8jfkAlQ9/LuHVZA=
+h1:QTcHRMkmnsZyTisFJwn+//m4AhKlLDaG8+V9lwa7xWM=
 202612270001_schema.sql h1:ObmAGARua9nGPXFmfsYA7nVRQNK5Of2ZgUwQzLG2D2I=
 202612270002_english.sql h1:kxEnh3jvj87IBUs3iv8HkGhk6E4vPdxx7JcIDPCns2U=
 202612270003_progress_sessions.sql h1:XiNRUjjkD6VIhDlMzWgyhZ9v8h6MC1D0bf0CjoajPGc=
@@ -10,3 +10,4 @@ h1:KozxTaLzR/1L9LnWbwsvuDX4Q62T8jfkAlQ9/LuHVZA=
 202612280900_question_attempts.sql h1:GDvlUgTTIJlkFqfVz2qpIBOUu/EK2slV6qVPshr7Nik=
 202612280901_content_presentation.sql h1:OnD/jkcXTr42ymlWjcAfu2JFhmLSdqx115TFq+gZIg8=
 202612280902_grading_cache.sql h1:2U6J+64OMw0fhU5tg6Pl5Vnxxu/9ZdPuCPFvZWJsgjY=
+202612280903_english_vocabulary_questions.sql h1:NOYqftiFjjXn096nyUQYiqVr8AdUF8VmshNXOLN0F7Q=
