@@ -1,5 +1,12 @@
 import { Activity, BookOpenText, Check, ChevronLeft, ChevronRight, X } from "lucide-react";
-import { type ComponentProps, useEffect, useId, useLayoutEffect, useRef } from "react";
+import {
+  type ComponentProps,
+  type MouseEvent,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+} from "react";
 import { Course } from "./Course";
 import "./CourseCarousel.css";
 
@@ -11,11 +18,18 @@ type CourseCarouselProps = {
   onSelect: (id: string) => void;
 };
 
+function isBackdrop({ target, currentTarget, clientX, clientY }: MouseEvent<HTMLDialogElement>) {
+  if (target !== currentTarget) return false;
+  const { left, right, top, bottom } = currentTarget.getBoundingClientRect();
+  return clientX < left || clientX >= right || clientY < top || clientY >= bottom;
+}
+
 export function CourseCarousel({ courses, subjectId, onSelect }: CourseCarouselProps) {
   const track = useRef<HTMLDivElement>(null);
   const dialog = useRef<HTMLDialogElement>(null);
   const pickerButton = useRef<HTMLButtonElement>(null);
   const selectedChoice = useRef<HTMLButtonElement>(null);
+  const backdropPressed = useRef(false);
   const animate = useRef(false);
   const settleTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const titleId = useId();
@@ -55,7 +69,7 @@ export function CourseCarousel({ courses, subjectId, onSelect }: CourseCarouselP
 
   function openPicker() {
     dialog.current?.showModal();
-    selectedChoice.current?.scrollIntoView({ inline: "center", block: "nearest" });
+    selectedChoice.current?.scrollIntoView({ block: "nearest" });
   }
 
   if (courses.length === 1) return <Course {...courses[0]} />;
@@ -121,7 +135,18 @@ export function CourseCarousel({ courses, subjectId, onSelect }: CourseCarouselP
       <dialog
         className="subject-picker"
         ref={dialog}
+        closedby="any"
         aria-labelledby={titleId}
+        onPointerDown={(event) => {
+          // Older browsers need both ends of the press to be on the backdrop.
+          if (!("closedBy" in HTMLDialogElement.prototype)) {
+            backdropPressed.current = isBackdrop(event);
+          }
+        }}
+        onPointerUp={(event) => {
+          if (backdropPressed.current && isBackdrop(event)) event.currentTarget.close();
+          backdropPressed.current = false;
+        }}
         onClose={() => pickerButton.current?.focus({ preventScroll: true })}
       >
         <div className="subject-picker-heading">
