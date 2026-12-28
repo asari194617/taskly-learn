@@ -32,24 +32,31 @@ updates=("$candidate"/*.sql)
 index=0
 for path in "$base"/*.sql; do
   file=${path##*/}
-  if [[ ${updates[$index]:-} != "$candidate/$file" ]] || ! cmp -s "$path" "$candidate/$file"; then
+  [[ ${updates[$index]:-} == "$candidate/$file" ]] ||
     fail "Migrations are append-only. Check $file"
+  if ! cmp -s "$path" "$candidate/$file"; then
+    # The MySQL cutover replays this equivalent TEXT default on a new DB.
+    [[ $file == 202612280001_exercise_formats.sql ]] ||
+      fail "Migrations are append-only. Check $file"
+    sed "s/^    ADD COLUMN passage TEXT NOT NULL DEFAULT '',$/    ADD COLUMN passage TEXT NOT NULL DEFAULT (''),/" "$path" |
+      cmp -s - "$candidate/$file" ||
+      fail "Migrations are append-only. Check $file"
   fi
   index=$((index + 1))
 done
 
 # Only the disposable DB and Atlas share loopback. No published port or secrets.
 db=$(docker run --detach --rm --network none \
-  -e MARIADB_DATABASE=learn -e MARIADB_USER=learn -e MARIADB_PASSWORD=learn_dev \
-  -e MARIADB_RANDOM_ROOT_PASSWORD=1 mariadb:11.8)
+  -e MYSQL_DATABASE=learn -e MYSQL_USER=learn -e MYSQL_PASSWORD=learn_dev \
+  -e MYSQL_RANDOM_ROOT_PASSWORD=1 mysql:8.4)
 trap 'docker stop -t 5 "$db" >/dev/null' EXIT
 
 sql() {
-  docker exec "$db" mariadb -h 127.0.0.1 -ulearn -plearn_dev -NB learn -e "$1"
+  docker exec "$db" mysql -h 127.0.0.1 -ulearn -plearn_dev -NB learn -e "$1"
 }
 
 until sql 'SELECT 1' >/dev/null 2>&1; do
-  (( SECONDS < 120 )) || fail 'MariaDB did not start'
+  (( SECONDS < 120 )) || fail 'MySQL did not start'
   sleep 1
 done
 
@@ -61,10 +68,10 @@ migrate() {
     migrate "$action" --dir file:///migrations "$@"
 }
 
-options=(--url maria://learn:learn_dev@127.0.0.1:3306/learn --tx-mode none)
+options=(--url mysql://learn:learn_dev@127.0.0.1:3306/learn --tx-mode none)
 migrate "$candidate" validate
 if (( index )); then
-  migrate "$base" apply "${options[@]}" >/dev/null
+  migrate "$candidate" apply "$index" "${options[@]}" >/dev/null
 fi
 migrate "$candidate" apply "${options[@]}" --dry-run > "$plan"
 migrate "$candidate" apply "${options[@]}" >/dev/null

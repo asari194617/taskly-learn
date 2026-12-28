@@ -43,7 +43,7 @@ func TestIntegrationProgress(t *testing.T) {
 	}
 	defer func() {
 		for _, sub := range []string{first, second} {
-			if _, err := db.Exec("DELETE FROM question_progress WHERE user_id = CAST(? AS UNSIGNED)", sub); err != nil {
+			if _, err := db.Exec("DELETE FROM question_progress WHERE user_id = CAST(CAST(? AS CHAR) AS UNSIGNED)", sub); err != nil {
 				t.Error(err)
 			}
 		}
@@ -101,7 +101,7 @@ func TestIntegrationProgress(t *testing.T) {
 
 	t.Run("failed daily increment rolls back the latest verdict", func(t *testing.T) {
 		const maxCount = 4294967295
-		if _, err := db.ExecContext(ctx, "UPDATE question_daily SET attempt_count = ? WHERE user_id = CAST(? AS UNSIGNED)", maxCount, second); err != nil {
+		if _, err := db.ExecContext(ctx, "UPDATE question_daily SET attempt_count = ? WHERE user_id = CAST(CAST(? AS CHAR) AS UNSIGNED)", maxCount, second); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := s.Record(ctx, second, q, store.Attempt{Correct: false}, day); err == nil {
@@ -142,7 +142,7 @@ func TestIntegrationConcurrentAttempt(t *testing.T) {
 	if progress, err := s.Progress(ctx, secondSub); err != nil || len(progress) != 0 {
 		t.Fatal("expected unused test account", err)
 	}
-	defer db.Exec("DELETE FROM question_progress WHERE user_id=CAST(? AS UNSIGNED)", secondSub)
+	defer db.Exec("DELETE FROM question_progress WHERE user_id=CAST(CAST(? AS CHAR) AS UNSIGNED)", secondSub)
 	const devices = 12
 	type result struct {
 		receipt store.Receipt
@@ -178,7 +178,7 @@ func TestIntegrationConcurrentAttempt(t *testing.T) {
 		}
 	}
 	// Force a failure *after* inserting a new receipt, then retry it.
-	if _, err := db.Exec("UPDATE question_daily SET attempt_count=4294967295 WHERE user_id=CAST(? AS UNSIGNED)", secondSub); err != nil {
+	if _, err := db.Exec("UPDATE question_daily SET attempt_count=4294967295 WHERE user_id=CAST(CAST(? AS CHAR) AS UNSIGNED)", secondSub); err != nil {
 		t.Fatal(err)
 	}
 	b := store.Attempt{ID: "5f2d763b-2cb0-4eed-a983-f35ef6853944", Method: "reject"}
