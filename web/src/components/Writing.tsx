@@ -9,7 +9,6 @@ import {
   Lightbulb,
   LoaderCircle,
   RotateCcw,
-  X,
 } from "lucide-react";
 import Image from "next/image";
 import { Fragment, useEffect, useId, useRef, useState } from "react";
@@ -22,6 +21,7 @@ import {
 } from "../lib/learn";
 import { modelAnswerDifferences } from "../lib/modelAnswer";
 import { Mascot } from "./Mascot";
+import { PracticeProgress } from "./PracticeProgress";
 import { VocabularyText } from "./VocabularyText";
 import "./Writing.css";
 
@@ -34,8 +34,7 @@ export type WritingResult = {
 
 type WritingProps = {
   unit: string;
-  index: number;
-  total: number;
+  progress: { correct: number; total: number };
   prompt: string;
   hint: string;
   format?: ExerciseFormat | "choice";
@@ -131,8 +130,7 @@ function Feedback({
 
 export function Writing({
   unit,
-  index,
-  total,
+  progress,
   prompt,
   hint,
   format = "writing",
@@ -244,15 +242,7 @@ export function Writing({
 
   return (
     <div className="writing">
-      <div className="writing-progress">
-        <button type="button" onClick={onClose} aria-label="演習を閉じる">
-          <X aria-hidden />
-        </button>
-        <progress aria-label="現在の問題" value={index + 1} max={total} />
-        <span>
-          {index + 1} / {total}
-        </span>
-      </div>
+      <PracticeProgress {...progress} onClose={onClose} />
       <p className="writing-unit">{unit}</p>
       <h1 ref={heading} tabIndex={-1}>
         {headings[format]}

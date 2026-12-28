@@ -72,6 +72,7 @@
 .writing-progress span {
   font-size: 18px;
   font-weight: 900;
+  white-space: nowrap;
 }
 .writing-unit {
   color: var(--teal);

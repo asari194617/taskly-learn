@@ -395,11 +395,15 @@ describe("vocabulary in practice", () => {
   it("reviews missed translations before showing the first exercise", async () => {
     const { user } = await open({ subjects: [readingSubject] });
     await user.click(button("学習をはじめる"));
+    const progress = () => screen.getByRole("progressbar", { name: "演習の進捗" });
+    expect(progress()).toHaveAttribute("max", "3");
+    expect(progress()).toHaveAttribute("value", "0");
     expect(screen.getByRole("heading", { name: "chamber" })).toHaveFocus();
     expect(screen.queryByRole("button", { name: /問題へ進む/ })).not.toBeInTheDocument();
     expect(screen.queryByRole("radio")).not.toBeInTheDocument();
     await user.click(button("電源が切れる"));
     expect(screen.getByRole("heading", { name: "switch off" })).toHaveFocus();
+    expect(progress()).toHaveAttribute("value", "0");
     await user.click(button("電源が切れる"));
     expect(screen.getByRole("heading", { name: "間違えた単語の訳" })).toHaveFocus();
     expect(screen.getByText("2問中 1問正解")).toBeVisible();
@@ -409,9 +413,12 @@ describe("vocabulary in practice", () => {
     await user.click(button("間違えた単語を復習する"));
     expect(screen.getByRole("heading", { name: "chamber" })).toHaveFocus();
     await user.click(button("槽"));
-    expect(screen.getByRole("heading", { name: "全2問正解" })).toHaveFocus();
+    expect(screen.getByRole("heading", { name: "単語の確認が完了しました" })).toHaveFocus();
+    expect(progress()).toHaveAttribute("value", "2");
     await user.click(button("問題へ進む"));
     expect(screen.getByRole("heading", { name: "技術英文の読解" })).toHaveFocus();
+    expect(progress()).toHaveAttribute("max", "3");
+    expect(progress()).toHaveAttribute("value", "2");
 
     const chamber = button("chamber");
     await user.tab();
@@ -440,7 +447,7 @@ describe("vocabulary in practice", () => {
     await user.click(button("学習をはじめる"));
     await user.click(button("槽"));
     await user.click(button("電源が切れる"));
-    expect(screen.getByRole("heading", { name: "全2問正解" })).toHaveFocus();
+    expect(screen.getByRole("heading", { name: "単語の確認が完了しました" })).toHaveFocus();
     expect(screen.queryByRole("definition")).not.toBeInTheDocument();
     expect(api).toHaveBeenCalledTimes(1);
     await user.click(button("問題へ進む"));
@@ -627,7 +634,8 @@ describe("review", () => {
     await user.click(button("復習へ進む"));
 
     expect(screen.getByText(first.prompt)).toBeVisible();
-    expect(screen.getByRole("progressbar")).toHaveAttribute("max", "1");
+    expect(screen.getByRole("progressbar")).toHaveAttribute("max", "2");
+    expect(screen.getByRole("progressbar")).toHaveAttribute("value", "1");
     expect(screen.getByRole("heading", { name: "英語で書いてみよう" })).toHaveFocus();
     expect(input()).toHaveValue("");
     await user.type(input(), "Still wrong.");
@@ -919,4 +927,31 @@ it("saves a disconnected submission locally and never reports a correct result b
   expect(await screen.findByRole("heading", { name: "学習結果" })).toBeVisible();
   expect(screen.queryByText("全1問正解")).not.toBeInTheDocument();
   expect(screen.getByText(/保留中の解答を採点します/)).toBeVisible();
+});
+
+it("credits a queued answer only when it is graded, even after advancing", async () => {
+  const { IDBFactory } = await import("fake-indexeddb");
+  vi.stubGlobal("indexedDB", new IDBFactory());
+  const online = vi.spyOn(navigator, "onLine", "get").mockReturnValue(true);
+  const { user } = await open({ account: { ...account, id: "12" } });
+  await user.click(button(/全問/));
+  await user.click(button(/Unit 1\s*基本構文\s*0 \/ 2問/));
+  online.mockReturnValue(false);
+  act(() => window.dispatchEvent(new Event("offline")));
+  await user.type(input(), graded.model);
+  await user.click(button("答え合わせ"));
+  await screen.findByText(/採点を待つ間も学習を続けられます/);
+  await user.click(button("次へ"));
+  expect(screen.getByText(extra.prompt)).toBeVisible();
+  expect(screen.getByRole("progressbar")).toHaveAttribute("value", "0");
+
+  api.mockImplementation(async (url) =>
+    String(url).endsWith("/api/check")
+      ? Response.json(graded)
+      : Response.json({ ...catalog, account: { ...account, id: "12" } }),
+  );
+  online.mockReturnValue(true);
+  act(() => window.dispatchEvent(new Event("online")));
+  expect(await screen.findByText("正解 1 / 2")).toBeVisible();
+  expect(screen.getByText(extra.prompt)).toBeVisible();
 });

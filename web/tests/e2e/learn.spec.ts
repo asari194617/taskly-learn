@@ -27,6 +27,7 @@ async function begin(page: Page) {
     await vocabularyChoices(page).getByRole("button", { name: meaning, exact: true }).click();
   }
   await proceed(page).click();
+  return vocabulary?.length ?? 0;
 }
 const guide = (page: Page) => page.getByRole("dialog", { name: "Taskly Learn の使い方" });
 
@@ -34,8 +35,9 @@ async function start(page: Page) {
   await page.goto("/");
   await dismissGuide(page);
   await button(page, "学習をはじめる").click();
-  await begin(page);
+  const words = await begin(page);
   await expect(page.getByText(first)).toBeVisible();
+  return words;
 }
 
 async function setVisualViewport(
@@ -325,11 +327,22 @@ test("the vocabulary quiz reviews missed words before the first question", async
   await expect(proceed(page)).toHaveCount(0);
   await button(page, "間違えた単語を復習する").click();
   await expect(page.getByRole("heading", { name: words[0].term, exact: true })).toBeFocused();
-  await expect(page.getByRole("progressbar")).toHaveAttribute("max", "1");
+  const progress = page.getByRole("progressbar");
+  const total = String(
+    words.length +
+      unit.questions.filter((question: { required: boolean }) => question.required).length,
+  );
+  await expect(progress).toHaveAttribute("max", total);
+  await expect(progress).toHaveAttribute("value", "12");
   await choices.getByRole("button", { name: words[0].meaning, exact: true }).click();
-  await expect(page.getByRole("heading", { name: "全13問正解" })).toBeFocused();
+  await expect(page.getByRole("heading", { name: "単語の確認が完了しました" })).toBeFocused();
+  await expect(progress).toHaveAttribute("value", "13");
+  await capture(page, "practice-progress-vocabulary", false);
   await proceed(page).click();
   await expect(page.getByRole("heading", { name: "技術英文の読解" })).toBeFocused();
+  await expect(progress).toHaveAttribute("max", total);
+  await expect(progress).toHaveAttribute("value", "13");
+  await capture(page, "practice-progress-exercise", false);
   const word = button(page, "switches off");
   await page.keyboard.press("Tab");
   await expect(word).toBeFocused();
@@ -711,7 +724,7 @@ test("wrong answers are reviewable on mobile, with length enforcement and no ove
   await button(page, "演習を閉じる").click();
   await page.goto("/practice?unit=se-2");
   await expect(page.getByText(first)).toBeVisible();
-  await expect(page.getByRole("progressbar", { name: "現在の問題" })).toHaveAttribute("max", "1");
+  await expect(page.getByRole("progressbar", { name: "演習の進捗" })).toHaveAttribute("max", "1");
   await field(page).fill("unrelated");
   await button(page, "答え合わせ").click();
   await expect(page.getByRole("heading", { name: "不正解" })).toBeFocused();
@@ -738,7 +751,9 @@ test("wrong answers are reviewable on mobile, with length enforcement and no ove
 test("completing a required unit advances the starting point and all mode includes extra problems", async ({
   page,
 }) => {
-  await start(page);
+  await page.goto("/");
+  await dismissGuide(page);
+  await button(page, "学習をはじめる").click();
   const answers = [
     model,
     "This pump appears to be broken.",
@@ -746,8 +761,14 @@ test("completing a required unit advances the starting point and all mode includ
     "This software allows us to measure vibrations.",
     "Let me check the wiring diagram.",
   ];
+  const progress = page.getByRole("progressbar");
+  await expect(progress).toHaveAttribute("value", "0");
+  const words = await begin(page);
+  const total = words + answers.length;
+  let correct = words;
+  await expect(progress).toHaveAttribute("max", String(total));
   for (const [index, answer] of answers.entries()) {
-    await expect(page.getByRole("progressbar")).toHaveAttribute("value", String(index + 1));
+    await expect(progress).toHaveAttribute("value", String(correct));
     const vocabulary = answer === "曲線";
     if (vocabulary) {
       await expect(page.getByRole("heading", { name: "選択問題" })).toBeFocused();
@@ -763,6 +784,8 @@ test("completing a required unit advances the starting point and all mode includ
     await expect(
       page.getByRole("heading", { name: vocabulary ? "不正解" : "正解！" }),
     ).toBeVisible();
+    if (!vocabulary) correct++;
+    await expect(progress).toHaveAttribute("value", String(correct));
     if (vocabulary) {
       await expect(page.locator(".writing-example")).toHaveText("軸");
       await expect(
@@ -772,14 +795,17 @@ test("completing a required unit advances the starting point and all mode includ
     }
     await button(page, index === answers.length - 1 ? "復習へ進む" : "次へ").click();
   }
-  await expect(page.getByRole("progressbar")).toHaveAttribute("max", "1");
+  await expect(progress).toHaveAttribute("max", String(total));
+  await expect(progress).toHaveAttribute("value", String(total - 1));
   await expect(page.getByText("復習", { exact: true })).toBeVisible();
+  await capture(page, "practice-progress-review", false);
   await page.getByRole("radio", { name: "軸", exact: true }).check();
   await button(page, "答え合わせ").click();
   await expect(page.getByRole("heading", { name: "正解！" })).toBeVisible();
+  await expect(progress).toHaveAttribute("value", String(total));
   await button(page, "結果を見る").click();
   await expect(page).toHaveURL("/practice/result?unit=se-1&remaining=1");
-  await expect(page.getByText("全5問正解")).toBeVisible();
+  await expect(page.getByText(`全${total}問正解`)).toBeVisible();
   await capture(page, "routing-result", false);
   await link(page, "学習に戻る").click();
   await expect(button(page, /Unit 1 基本構文 5 \/ 5問/)).toBeVisible();
@@ -787,8 +813,8 @@ test("completing a required unit advances the starting point and all mode includ
   await button(page, /全問 115問/).click();
   await expect(button(page, /Unit 1 基本構文 5 \/ 12問/)).toBeVisible();
   await button(page, /Unit 2 動詞の構文と受動態/).click();
-  await begin(page);
-  await expect(page.getByRole("progressbar")).toHaveAttribute("max", "11");
+  const allWords = await begin(page);
+  await expect(progress).toHaveAttribute("max", String(allWords + 11));
   await page.reload();
   await button(page, "演習を閉じる").click();
   await expect(button(page, /全問 115問/)).toHaveAttribute("aria-pressed", "true");
@@ -975,13 +1001,15 @@ test("continues studying offline, reopens saved material, and syncs each answer 
   context,
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await start(page);
+  const words = await start(page);
+  const progress = page.getByRole("progressbar");
   await page.waitForFunction(() => navigator.serviceWorker.controller);
   const initialUrl = page.url();
   await context.setOffline(true);
   await field(page).fill(model);
   await button(page, "答え合わせ").click();
   await expect(page.getByRole("main").getByRole("status")).toContainText("解答を端末に保存");
+  await expect(progress).toHaveAttribute("value", String(words));
   await capture(page, "learn-offline-queued");
   await button(page, "次へ").click();
   await expect(page.getByText("このポンプは故障しているようだ。")).toBeVisible();
@@ -991,6 +1019,7 @@ test("continues studying offline, reopens saved material, and syncs each answer 
   await page.reload();
   await expect(field(page)).toHaveValue("It looks like this pump is out of order.");
   await expect(page.getByRole("complementary").getByRole("status")).toContainText("解答 2 件");
+  await expect(progress).toHaveAttribute("value", String(words));
   await button(page, "演習を閉じる").click();
   await expect(page).toHaveURL("/");
   await link(page, "学習記録").click();
