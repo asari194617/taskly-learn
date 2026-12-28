@@ -406,7 +406,6 @@ describe("vocabulary in practice", () => {
     expect(progress()).toHaveAttribute("max", "3");
     expect(progress()).toHaveAttribute("value", "0");
     expect(screen.getByRole("heading", { name: "chamber" })).toHaveFocus();
-    expect(screen.queryByRole("button", { name: /問題へ進む/ })).not.toBeInTheDocument();
     expect(screen.queryByRole("radio")).not.toBeInTheDocument();
     await user.click(button("電源が切れる"));
     expect(screen.getByRole("heading", { name: "switch off" })).toHaveFocus();
@@ -420,9 +419,6 @@ describe("vocabulary in practice", () => {
     await user.click(button("間違えた単語を復習する"));
     expect(screen.getByRole("heading", { name: "chamber" })).toHaveFocus();
     await user.click(button("槽"));
-    expect(screen.getByRole("heading", { name: "単語の確認が完了しました" })).toHaveFocus();
-    expect(progress()).toHaveAttribute("value", "2");
-    await user.click(button("問題へ進む"));
     expect(screen.getByRole("heading", { name: "技術英文の読解" })).toHaveFocus();
     expect(progress()).toHaveAttribute("max", "3");
     expect(progress()).toHaveAttribute("value", "2");
@@ -449,16 +445,14 @@ describe("vocabulary in practice", () => {
     expect(screen.getByRole("heading", { name: subject.title })).toBeVisible();
   });
 
-  it("allows an all-correct quiz to finish without a missed-word list", async () => {
+  it("opens the first exercise on the final correct answer", async () => {
     const { user } = await open({ subjects: [readingSubject] });
     await user.click(button("学習をはじめる"));
     await user.click(button("槽"));
     await user.click(button("電源が切れる"));
-    expect(screen.getByRole("heading", { name: "単語の確認が完了しました" })).toHaveFocus();
-    expect(screen.queryByRole("definition")).not.toBeInTheDocument();
-    expect(api).toHaveBeenCalledTimes(1);
-    await user.click(button("問題へ進む"));
     expect(screen.getByRole("heading", { name: "技術英文の読解" })).toHaveFocus();
+    expect(screen.getByRole("progressbar", { name: "演習の進捗" })).toHaveAttribute("value", "2");
+    expect(api).toHaveBeenCalledTimes(1);
   });
 
   it("keeps the glossary in review and places the tooltip within the visible viewport", async () => {

@@ -56,6 +56,18 @@ export function VocabularyQuiz({
     ? []
     : questions.filter(({ meaning }, index) => answers[index] !== meaning);
 
+  function answer(choice: string) {
+    if (
+      index === questions.length - 1 &&
+      correctThisRound === index &&
+      choice === question?.meaning
+    ) {
+      onStart();
+      return;
+    }
+    setAnswers((current) => (current.length === index ? [...current, choice] : current));
+  }
+
   function review() {
     setQuestions(missed.map((question) => ({ ...question, choices: shuffled(question.choices) })));
     setAnswers([]);
@@ -74,15 +86,7 @@ export function VocabularyQuiz({
           <fieldset className="vocabulary-choices">
             <legend>日本語の意味を選んでください</legend>
             {question.choices.map((choice) => (
-              <button
-                key={choice}
-                type="button"
-                onClick={() =>
-                  setAnswers((current) =>
-                    current.length === index ? [...current, choice] : current,
-                  )
-                }
-              >
+              <button key={choice} type="button" onClick={() => answer(choice)}>
                 {choice}
               </button>
             ))}
@@ -91,29 +95,21 @@ export function VocabularyQuiz({
       ) : (
         <section className="vocabulary-summary">
           <h2 ref={reviewHeading} tabIndex={-1}>
-            {missed.length > 0 ? "間違えた単語の訳" : "単語の確認が完了しました"}
+            間違えた単語の訳
           </h2>
-          {missed.length > 0 && (
-            <>
-              <p>
-                {questions.length}問中 {correctThisRound}問正解
-              </p>
-              <dl className="vocabulary-list">
-                {missed.map(({ term, meaning }) => (
-                  <div key={term}>
-                    <dt lang="en">{term}</dt>
-                    <dd>{meaning}</dd>
-                  </div>
-                ))}
-              </dl>
-            </>
-          )}
-          <button
-            type="button"
-            className="writing-submit"
-            onClick={missed.length > 0 ? review : onStart}
-          >
-            {missed.length > 0 ? "間違えた単語を復習する" : "問題へ進む"}
+          <p>
+            {questions.length}問中 {correctThisRound}問正解
+          </p>
+          <dl className="vocabulary-list">
+            {missed.map(({ term, meaning }) => (
+              <div key={term}>
+                <dt lang="en">{term}</dt>
+                <dd>{meaning}</dd>
+              </div>
+            ))}
+          </dl>
+          <button type="button" className="writing-submit" onClick={review}>
+            間違えた単語を復習する
             <ArrowRight aria-hidden />
           </button>
         </section>
