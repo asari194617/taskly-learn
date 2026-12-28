@@ -60,37 +60,74 @@ async function setVisualViewport(
   );
 }
 
-test("desktop arrows switch the course, and the picker restores focus", async ({ page }) => {
+test("desktop navigation works with an additional course and restores focus", async ({ page }) => {
+  const added = {
+    id: "e2e-math",
+    title: "数学",
+    theme: "blue",
+    icon: "activity",
+    artwork: "/lesson-media/waveform.webp",
+    units: [
+      {
+        id: "e2e-arithmetic",
+        title: "整数の加法",
+        questions: [{ id: "e2e-sum", prompt: "1 + 1 は？", hint: "", required: true }],
+      },
+    ],
+  };
+  const { subjects } = await (await page.request.get("/api/catalog")).json();
+  await page.route("**/api/catalog", async (route) => {
+    const response = await route.fetch();
+    const catalog = await response.json();
+    await route.fulfill({ response, json: { ...catalog, subjects: [...catalog.subjects, added] } });
+  });
+
   await page.goto("/");
   await dismissGuide(page);
   const previous = button(page, "前の教科");
   const next = button(page, "次の教科");
   const picker = button(page, "教科");
   const dialog = page.getByRole("dialog", { name: "教科を選ぶ" });
+  const courseHeading = page.getByRole("heading", { level: 1 });
+
+  await expect(courseHeading).toHaveText(subjects[0].title);
   await expect(previous).toBeDisabled();
   await next.click();
-  await expect(page.getByRole("heading", { level: 1, name: "制御工学IB" })).toBeVisible();
-  await expect(button(page, /Unit 1 Pythonとグラフの基礎/)).toBeVisible();
-  await expect(next).toBeDisabled();
+  await expect(courseHeading).toHaveText(subjects[1].title);
+  await expect(next).toBeEnabled();
 
   await picker.click();
-  await expect(dialog.getByRole("button", { name: "制御工学IB", pressed: true })).toBeVisible();
+  await expect(
+    dialog.getByRole("button", { name: subjects[1].title, pressed: true }),
+  ).toBeVisible();
   await dialog.getByRole("heading", { name: "教科を選ぶ" }).click();
   await expect(dialog).toBeVisible();
   await page.mouse.click(8, 8);
   await expect(dialog).toBeHidden();
   await expect(picker).toBeFocused();
-  await expect(page.getByRole("heading", { level: 1, name: "制御工学IB" })).toBeVisible();
+  await expect(courseHeading).toHaveText(subjects[1].title);
 
   await picker.click();
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
   await expect(picker).toBeFocused();
+
   await picker.click();
-  await dialog.getByRole("button", { name: "科学技術英語" }).click();
+  await expect(dialog.getByRole("listitem")).toHaveCount(subjects.length + 1);
+  await capture(page, "content-subject-picker", false);
+  await dialog.getByRole("button", { name: added.title, exact: true }).click();
   await expect(picker).toBeFocused();
-  await expect(page.getByRole("heading", { level: 1, name: "科学技術英語" })).toBeVisible();
-  await expect(button(page, /Unit 1 基本構文/)).toBeVisible();
+  await expect(courseHeading).toHaveText(added.title);
+  await expect(button(page, /Unit 1 整数の加法/)).toBeVisible();
+  await expect(next).toBeDisabled();
+
+  const card = page.getByRole("region", { name: "教科カルーセル" }).locator(".course").last();
+  await expect(card).toHaveAttribute("data-theme", added.theme);
+  await expect
+    .poll(() =>
+      card.locator(".course-artwork").evaluate((image: HTMLImageElement) => image.naturalWidth),
+    )
+    .toBeGreaterThan(0);
 });
 
 test("backdrop dismissal works without native support and ignores drags", async ({ page }) => {
@@ -142,6 +179,11 @@ test.describe("touch subject carousel", () => {
   test("swiping the course updates the units and the mobile picker scrolls between choices", async ({
     page,
   }) => {
+    const { subjects } = await (await page.request.get("/api/catalog")).json();
+    const [initial, target] = subjects;
+    const unit = target.units.find((item: { questions: { required: boolean }[] }) =>
+      item.questions.some((question) => question.required),
+    );
     await page.goto("/");
     await dismissGuide(page);
     await expect(button(page, "次の教科")).toBeHidden();
@@ -157,8 +199,8 @@ test.describe("touch subject carousel", () => {
 
     const touch = await page.context().newCDPSession(page);
     await swipe(touch, [320, bounds.y + 100], [53, bounds.y + 100]);
-    await expect(page.getByRole("heading", { level: 1, name: "制御工学IB" })).toBeVisible();
-    await expect(button(page, /Unit 1 Pythonとグラフの基礎/)).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: target.title })).toBeVisible();
+    await expect(page.getByRole("button").filter({ hasText: unit.title })).toBeVisible();
 
     const picker = button(page, "教科");
     await picker.tap();
@@ -166,9 +208,9 @@ test.describe("touch subject carousel", () => {
     await page.touchscreen.tap(12, 12);
     await expect(dialog).toBeHidden();
     await expect(picker).toBeFocused();
-    await expect(page.getByRole("heading", { level: 1, name: "制御工学IB" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: target.title })).toBeVisible();
 
-    // A short device viewport makes the list overflow with the two seeded subjects.
+    // Force overflow even when the catalog contains only the two courses used here.
     await page.setViewportSize({ width: 390, height: 280 });
     await picker.tap();
     const choices = dialog.getByRole("list");
@@ -181,9 +223,9 @@ test.describe("touch subject carousel", () => {
     await swipe(touch, [195, pickerBounds.y + 24], [195, pickerBounds.y + 120]);
     await expect.poll(() => choices.evaluate((list) => list.scrollTop)).toBe(0);
     await expect(dialog).toBeVisible();
-    await dialog.getByRole("button", { name: "科学技術英語" }).tap();
+    await dialog.getByRole("button", { name: initial.title }).tap();
     await expect(dialog).toBeHidden();
-    await expect(page.getByRole("heading", { level: 1, name: "科学技術英語" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: initial.title })).toBeVisible();
   });
 });
 

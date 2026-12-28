@@ -5,7 +5,7 @@
   overflow: hidden;
 }
 
-.course[data-control] {
+.course[data-theme="blue"] {
   background: #e1edff;
 }
 
@@ -83,20 +83,20 @@
   width: min(61%, 280px);
 }
 
-.course-waveform {
+.course-artwork {
   position: absolute;
   width: 100%;
   height: auto;
 }
 
-.course[data-control] .course-mascot {
+.course[data-artwork] .course-mascot {
   position: relative;
   justify-self: end;
   margin-inline-end: 5%;
 }
 
 @container (max-width: 580px) {
-  .course-waveform {
+  .course-artwork {
     width: 110%;
   }
 
@@ -115,7 +115,7 @@
     width: 100%;
   }
 
-  .course[data-control] .course-mascot {
+  .course[data-artwork] .course-mascot {
     width: 76%;
     margin-inline-end: 0;
   }
@@ -150,7 +150,7 @@
     background: #164248;
   }
 
-  .course[data-control] {
+  .course[data-theme="blue"] {
     background: #233d5a;
   }
 

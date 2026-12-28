@@ -11,9 +11,15 @@ import {
   RotateCcw,
   X,
 } from "lucide-react";
-import Image, { type ImageProps } from "next/image";
+import Image from "next/image";
 import { Fragment, useEffect, useId, useRef, useState } from "react";
-import { answerLength, answerLimit, type ExerciseFormat, type VocabularyTerm } from "../lib/learn";
+import {
+  answerLength,
+  answerLimit,
+  type ExerciseFormat,
+  type Question,
+  type VocabularyTerm,
+} from "../lib/learn";
 import { modelAnswerDifferences } from "../lib/modelAnswer";
 import { Mascot } from "./Mascot";
 import { VocabularyText } from "./VocabularyText";
@@ -26,8 +32,6 @@ export type WritingResult = {
   explanation?: string;
 };
 
-export type ExerciseFigure = { src: ImageProps["src"]; alt: string };
-
 type WritingProps = {
   unit: string;
   index: number;
@@ -36,7 +40,7 @@ type WritingProps = {
   hint: string;
   format?: ExerciseFormat | "choice";
   passage?: string;
-  figure?: ExerciseFigure;
+  figure?: Question["figure"];
   options?: string[];
   vocabulary?: VocabularyTerm[];
   focusHeading?: boolean;

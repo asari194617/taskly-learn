@@ -94,8 +94,8 @@ func TestChoiceQuestionsIncludeOtherSubjects(t *testing.T) {
 	s, mock := mockStore(t)
 	const options = `["A","B"]`
 	mock.ExpectQuery(catalogSQL).WillReturnRows(catalogRows().
-		AddRow("science-english", "英語", "u1", "単元", "q1", "問題文", "", 1, "writing", "", "null", "null").
-		AddRow("physics", "物理", "u2", "単元", "q2", "問題文", "", 0, "reading", "Text", options, "null"))
+		AddRow("science-english", "英語", "u1", "単元", "q1", "問題文", "", 1, "writing", "", "null", "null", "teal", "book", "", false, "", "").
+		AddRow("physics", "物理", "u2", "単元", "q2", "問題文", "", 0, "reading", "Text", options, "null", "teal", "book", "", false, "", ""))
 	mock.ExpectQuery(solutionSQL).WithArgs("q2").WillReturnRows(solutionRows().
 		AddRow("問題文", "", 0, "C", "reading", "Text", options))
 	err := checkChoiceQuestions(t.Context(), s)

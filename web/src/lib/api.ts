@@ -12,6 +12,7 @@ import {
   type Subject,
   type VocabularyTerm,
 } from "./learn";
+import { isLessonMediaPath } from "./lesson-media";
 import { learnerEndpoint } from "./origins";
 
 export type Catalog = { subjects: Subject[]; account: Account; progress: Progress };
@@ -145,11 +146,16 @@ function isExerciseFormat(value: unknown): value is ExerciseFormat {
 }
 
 function readQuestion({ id, data }: { id: string; data: Record<string, unknown> }): Question {
-  const { prompt, hint, required, format, passage, options } = data;
+  const { prompt, hint, required, format, passage, options, generalChoice, figure } = data;
   if (!text(prompt) || typeof hint !== "string" || typeof required !== "boolean")
     throw new Error(invalidData);
   if (format !== undefined && !isExerciseFormat(format)) throw new Error(invalidData);
   const choice = format === "grammar" || format === "reading";
+  if (
+    generalChoice !== undefined &&
+    (typeof generalChoice !== "boolean" || (generalChoice && !choice))
+  )
+    throw new Error(invalidData);
   if ((choice || format === "translation" || passage !== undefined) && !text(passage))
     throw new Error(invalidData);
   const question = {
@@ -159,6 +165,8 @@ function readQuestion({ id, data }: { id: string; data: Record<string, unknown> 
     required,
     format,
     passage: text(passage) ? passage : undefined,
+    generalChoice,
+    figure: readFigure(figure),
   };
   if (!choice && options === undefined) return question;
   if (
@@ -173,6 +181,13 @@ function readQuestion({ id, data }: { id: string; data: Record<string, unknown> 
   )
     throw new Error(invalidData);
   return { ...question, options };
+}
+
+function readFigure(value: unknown): Question["figure"] {
+  if (value === undefined) return;
+  if (!object(value) || !isLessonMediaPath(value.src) || !text(value.alt))
+    throw new Error(invalidData);
+  return { src: value.src, alt: value.alt };
 }
 
 function readVocabulary(value: unknown): VocabularyTerm[] | undefined {
@@ -214,14 +229,21 @@ export async function catalog(signal: AbortSignal): Promise<Catalog> {
   const questionIds = new Set<string>();
   if (Array.isArray(subjects) && subjects.length === 0)
     throw new Error("現在、学習できる教材がありません。");
-  const courses = entries(subjects, new Set()).map(({ id, data }) => {
-    if (!text(data.title)) throw new Error(invalidData);
+  const courses = entries(subjects, new Set()).map(({ id, data }): Subject => {
+    const { title, theme, icon, artwork } = data;
+    if (
+      !text(title) ||
+      (theme !== undefined && theme !== "teal" && theme !== "blue") ||
+      (icon !== undefined && icon !== "book" && icon !== "activity") ||
+      (artwork !== undefined && !isLessonMediaPath(artwork))
+    )
+      throw new Error(invalidData);
     const units = entries(data.units, unitIds).map(({ id, data }) => {
       if (!text(data.title)) throw new Error(invalidData);
       const questions = entries(data.questions, questionIds).map(readQuestion);
       return { id, title: data.title, questions, vocabulary: readVocabulary(data.vocabulary) };
     });
-    return { id, title: data.title, units };
+    return { id, title, units, theme, icon, artwork };
   });
   return {
     subjects: courses,

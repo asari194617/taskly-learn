@@ -490,6 +490,14 @@ it("forwards the active account and origin to Go for grading", async () => {
   expect(headers.get("Cookie")).toBe(session);
 });
 
+it("serves lesson media as immutable assets without a session", async () => {
+  const response = await worker.fetch(open("/lesson-media/figure.webp"), bindings);
+  expect(await response.text()).toBe("asset");
+  expect(response.headers.get("Cache-Control")).toContain("immutable");
+  expect(backend).not.toHaveBeenCalled();
+  expect((await worker.fetch(open("/lesson-media/practice.html"), bindings)).status).toBe(303);
+});
+
 it("serves immutable assets from a retained deployment without a session", async () => {
   const revision = "a".repeat(40);
   const path = `/__learn/${revision}/_next/static/chunks/lesson.js`;
