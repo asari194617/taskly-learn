@@ -1,21 +1,36 @@
 import type { WritingResult } from "../components/Writing";
 import {
   type Account,
+  answerLength,
+  answerLimit,
   type ExerciseFormat,
+  exerciseFormats,
   type History,
   type Progress,
   type Question,
+  readHistory,
   type Subject,
   type VocabularyTerm,
-  answerLength,
-  answerLimit,
-  exerciseFormats,
-  readHistory,
 } from "./learn";
 import { learnerEndpoint } from "./origins";
 
 export type Catalog = { subjects: Subject[]; account: Account; progress: Progress };
 export class SessionExpired extends Error {}
+
+export class RequestFailed extends Error {
+  constructor(
+    message: string,
+    readonly status = 0,
+    readonly retryAfter = 0,
+    readonly network = false,
+  ) {
+    super(message);
+  }
+
+  get retryable() {
+    return this.network || this.status === 429 || this.status >= 500;
+  }
+}
 
 const invalidData = "受信したデータを読み取れません。もう一度お試しください。";
 const invalidAnswer = `解答は1〜${answerLimit}文字で入力してください。`;
@@ -24,6 +39,7 @@ function failure(status: number, grading: boolean) {
   if (status === 429) return "送信回数の上限です。少し待ってから再試行してください。";
   if (!grading) return "教材を読み込めませんでした。もう一度お試しください。";
   if (status === 400) return invalidAnswer;
+  if (status === 410) return "保存から時間が経ったため採点できませんでした。";
   if (status === 404) return "問題が見つかりません。ページを再読み込みしてください。";
   if (status === 503) return "採点を保留しました。少し待ってから再送してください。";
   return "採点できませんでした。もう一度送信してください。";
@@ -31,7 +47,13 @@ function failure(status: number, grading: boolean) {
 
 async function request(
   signal: AbortSignal,
-  submission?: { accountId: string; questionId: string; answer: string; attemptId?: string },
+  submission?: {
+    accountId: string;
+    questionId: string;
+    answer: string;
+    attemptId?: string;
+    answeredAt?: string;
+  },
 ) {
   const controller = new AbortController();
   const cancel = () => controller.abort();
@@ -57,23 +79,33 @@ async function request(
           questionId: submission.questionId,
           answer: submission.answer,
           attemptId: submission.attemptId,
+          answeredAt: submission.answeredAt,
         }),
       }),
     });
     if (response.ok) data = await response.json();
+    else if (response.status === 503 && submission) data = await response.json().catch(() => null);
     controller.signal.throwIfAborted();
   } catch (error) {
     if (signal.aborted) throw new Error("通信を中止しました。");
     if (controller.signal.aborted)
-      throw new Error("通信がタイムアウトしました。もう一度お試しください。");
+      throw new RequestFailed("通信がタイムアウトしました。もう一度お試しください。", 0, 0, true);
     if (error instanceof SyntaxError) throw new Error(invalidData);
-    throw new Error("通信できませんでした。接続を確認してください。");
+    throw new RequestFailed("通信できませんでした。接続を確認してください。", 0, 0, true);
   } finally {
     clearTimeout(timer);
     signal.removeEventListener("abort", cancel);
   }
   if (response.status === 401 || response.status === 403) throw new SessionExpired();
-  if (!response.ok) throw new Error(failure(response.status, Boolean(submission)));
+  if (!response.ok) {
+    const retryAfter = Number(response.headers.get("Retry-After"));
+    throw new RequestFailed(
+      failure(response.status, Boolean(submission)),
+      // The grader explicitly reports when an answer could not be evaluated or recorded.
+      object(data) && data.error === "grading_unavailable" ? 422 : response.status,
+      Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter * 1000 : 0,
+    );
+  }
   if (!object(data)) throw new Error(invalidData);
   return data;
 }
@@ -213,6 +245,7 @@ export async function check(
   answer: string,
   signal: AbortSignal,
   attemptId?: string,
+  answeredAt?: string,
 ): Promise<WritingResult & { history: History }> {
   if (!validAccountId(accountId)) throw new Error(invalidData);
   if (!validId(questionId)) throw new Error(failure(404, true));
@@ -229,6 +262,7 @@ export async function check(
     questionId,
     answer,
     attemptId,
+    answeredAt,
   });
   if (typeof correct !== "boolean" || !validMethod(method, correct) || !text(model))
     throw new Error(invalidData);

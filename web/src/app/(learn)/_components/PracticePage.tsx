@@ -1,9 +1,9 @@
 "use client";
 import Link from "next/link";
-import { controlEngineeringId, controlFigures } from "../../../lib/control-figures";
-import { learnPaths } from "../../../lib/learn-routes";
 import { VocabularyQuiz } from "../../../components/VocabularyQuiz";
 import { Writing } from "../../../components/Writing";
+import { controlEngineeringId, controlFigures } from "../../../lib/control-figures";
+import { learnPaths } from "../../../lib/learn-routes";
 import { usePractice } from "./PracticeSession";
 
 export function PracticePage() {
@@ -17,6 +17,9 @@ export function PracticePage() {
     prepared,
     begin,
     busy,
+    submittedAnswer,
+    pending,
+    retry,
     result,
     error,
     returnTo,
@@ -67,6 +70,9 @@ export function PracticePage() {
         vocabulary={question.vocabulary}
         focusHeading={prepared || index > 0 || attempt > 0}
         busy={busy}
+        submittedAnswer={submittedAnswer}
+        pending={pending}
+        onRetry={retry}
         result={result}
         error={error}
         onClose={close}

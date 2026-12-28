@@ -2,6 +2,7 @@ import { Button } from "@openameba/spindle-ui/Button";
 import { LinkButton } from "@openameba/spindle-ui/LinkButton";
 import { Table } from "@openameba/spindle-ui/Table";
 import { BookOpenCheck, CircleCheck, CircleMinus, LogOut, RefreshCw } from "lucide-react";
+import { clearOfflineForLogout } from "../../lib/offline-learn";
 import "./admin.css";
 
 export type Report = {
@@ -151,7 +152,17 @@ export function AdminDashboard({
             <BookOpenCheck aria-hidden="true" size={27} />
             Taskly Learn
           </a>
-          <form action="/auth/logout" method="post">
+          <form
+            action="/auth/logout"
+            method="post"
+            onSubmit={(event) => {
+              event.preventDefault();
+              const form = event.currentTarget;
+              void clearOfflineForLogout().then((confirmed) => {
+                if (confirmed) form.submit();
+              });
+            }}
+          >
             <Button
               type="submit"
               size="medium"

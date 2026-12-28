@@ -42,6 +42,9 @@ type WritingProps = {
   busy: boolean;
   error?: string;
   result?: WritingResult;
+  submittedAnswer?: string;
+  pending?: boolean;
+  onRetry?: () => void;
   onClose: () => void;
   onCheck: (answer: string) => void;
   onNext: () => void;
@@ -129,6 +132,9 @@ export function Writing({
   vocabulary = [],
   focusHeading = false,
   busy,
+  submittedAnswer,
+  pending = false,
+  onRetry,
   error,
   result,
   onClose,
@@ -136,7 +142,9 @@ export function Writing({
   onNext,
   nextLabel,
 }: WritingProps) {
-  const [answer, setAnswer] = useState("");
+  const [draft, setAnswer] = useState<string>();
+  const answer =
+    pending || result ? (submittedAnswer ?? draft ?? "") : (draft ?? submittedAnswer ?? "");
   const [composing, setComposing] = useState(false);
   const exercise = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
@@ -150,6 +158,7 @@ export function Writing({
   const length = answerLength(answer);
   const canSubmit =
     !busy &&
+    !pending &&
     !composing &&
     (choice ? options.includes(answer) : answer.trim().length > 0 && length <= answerLimit);
   const mood = result ? (result.correct ? "happy" : "think") : "study";
@@ -283,7 +292,11 @@ export function Writing({
               )}
             </div>
             {choice ? (
-              <fieldset className="writing-choices" aria-describedby={description} disabled={busy}>
+              <fieldset
+                className="writing-choices"
+                aria-describedby={description}
+                disabled={busy || pending}
+              >
                 <legend>あなたの解答</legend>
                 {options.map((option) => (
                   <label key={option}>
@@ -324,7 +337,7 @@ export function Writing({
                     setAnswer(composing ? currentTarget.value : limitInput(currentTarget))
                   }
                   rows={4}
-                  readOnly={busy}
+                  readOnly={busy || pending}
                 />
               </>
             )}
@@ -334,16 +347,40 @@ export function Writing({
                 {error}
               </p>
             )}
+            {pending && (
+              <div className="writing-pending">
+                <p role="status">解答を端末に保存しました。採点を待つ間も学習を続けられます。</p>
+                {onRetry && (
+                  <button className="writing-retry" type="button" onClick={onRetry}>
+                    <RotateCcw size={18} aria-hidden />
+                    同期を試す
+                  </button>
+                )}
+              </div>
+            )}
             <button
               className="writing-submit"
-              type="submit"
-              disabled={!canSubmit}
+              type={pending ? "button" : "submit"}
+              onClick={
+                pending
+                  ? (event) => {
+                      event.preventDefault();
+                      onNext();
+                    }
+                  : undefined
+              }
+              disabled={!pending && !canSubmit}
               aria-live="polite"
             >
               {busy ? (
                 <>
                   <LoaderCircle className="writing-loader" aria-hidden />
                   採点中…
+                </>
+              ) : pending ? (
+                <>
+                  {nextLabel}
+                  <ArrowRight aria-hidden />
                 </>
               ) : error ? (
                 <>

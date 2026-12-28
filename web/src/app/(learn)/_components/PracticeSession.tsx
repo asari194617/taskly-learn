@@ -1,7 +1,8 @@
 "use client";
 import { useRouter, useSearchParams } from "next/navigation";
 import { createContext, type ReactNode, useContext, useEffect, useRef, useState } from "react";
-import { check, type Catalog, SessionExpired } from "../../../lib/api";
+import type { WritingResult } from "../../../components/Writing";
+import { type Catalog, check, SessionExpired } from "../../../lib/api";
 import {
   mastered,
   type Question,
@@ -11,7 +12,6 @@ import {
   wrong,
 } from "../../../lib/learn";
 import { learnPaths, studyUnits, unitTitle } from "../../../lib/learn-routes";
-import type { WritingResult } from "../../../components/Writing";
 import { useLearn } from "./LearnSession";
 
 type PracticeQuestion = Question & Pick<Unit, "vocabulary">;
@@ -81,6 +81,10 @@ type PracticeState = {
   prepared: boolean;
   begin: () => void;
   completedTotal?: number;
+  completedWithDeferred: boolean;
+  submittedAnswer?: string;
+  pending: boolean;
+  retry?: () => void;
   busy: boolean;
   result?: WritingResult;
   error: string;
@@ -109,25 +113,49 @@ export function PracticeSession({ children }: { children: ReactNode }) {
 }
 
 function PracticeRun({ children, query }: { children: ReactNode; query: string }) {
-  const { data, setSubject, setAll, setGradeBusy, updateHistory, expire } = useLearn();
+  const { data, setSubject, setAll, setGradeBusy, updateProgress, expire, disconnected, sync } =
+    useLearn();
   const router = useRouter();
   const params = new URLSearchParams(query);
   const returnTo = params.has("review") ? learnPaths.review : learnPaths.study;
   const [selection] = useState(() => selectQuestions(data, params));
   const [questions, setQuestions] = useState(() => selection?.questions ?? []);
-  const [index, setIndex] = useState(0);
-  const [prepared, setPrepared] = useState(false);
+  const [resume] = useState(() =>
+    sync.answers.findLast((answer) =>
+      questions.some((question) => question.id === answer.questionId),
+    ),
+  );
+  const [index, setIndex] = useState(() =>
+    Math.max(
+      0,
+      questions.findIndex((question) => question.id === resume?.questionId),
+    ),
+  );
+  const [prepared, setPrepared] = useState(Boolean(resume));
   const [attempt, setAttempt] = useState(0);
   const [missed, setMissed] = useState<PracticeQuestion[]>([]);
   const [completedTotal, setCompletedTotal] = useState<number>();
   const [busy, setBusy] = useState(false);
-  const [result, setResult] = useState<WritingResult>();
+  const [deferred, setDeferred] = useState(Boolean(resume));
+  const [submission, setSubmission] = useState<{ id: string; answer: string }>();
+  const [directResult, setDirectResult] = useState<WritingResult>();
   const [error, setError] = useState("");
   const request = useRef<AbortController | undefined>(undefined);
-  const pending = useRef<{ answer: string; id: string } | undefined>(undefined);
+  const direct = useRef<{ answer: string; id: string } | undefined>(undefined);
   const question = questions[index];
+  const saved = sync.answers.find((item) => item.questionId === question?.id);
+  const submitted = submission ?? saved;
+  const grade = sync.grades.find((item) => item.id === submitted?.id)?.value;
+  const result = directResult ?? grade;
+  const pending = Boolean(saved && !saved.failure && !result);
+  const waiting = pending && !disconnected && !sync.deferred;
   const lastQuestion = index + 1 === questions.length;
   const needsReview = missed.length > 0 || result?.correct === false;
+
+  useEffect(() => {
+    // Remember the queued answer when resuming this question after a reload.
+    if (saved && !submission) setSubmission({ id: saved.id, answer: saved.answer });
+  }, [saved, submission]);
 
   useEffect(() => {
     if (!selection) return;
@@ -147,29 +175,39 @@ function PracticeRun({ children, query }: { children: ReactNode; query: string }
   );
 
   async function submit(answer: string) {
-    if (!question || request.current) return;
+    if (!question || request.current || pending) return;
     const controller = new AbortController();
     request.current = controller;
-    setGradeBusy(true);
     setBusy(true);
     setError("");
     try {
-      // Keep the same ID only for an unchanged retry in this exercise.
-      // Never persist the draft or its identifier to browser storage.
-      if (pending.current?.answer !== answer) {
-        pending.current = { answer, id: crypto.randomUUID() };
+      const attempt = {
+        id: crypto.randomUUID(),
+        questionId: question.id,
+        answer,
+        answeredAt: new Date().toISOString(),
+      };
+      const saved = await sync.save(attempt);
+      if (controller.signal.aborted) return;
+      if (saved) {
+        setSubmission(saved);
+        return;
       }
+
+      // Without persistent storage, only an unchanged in-page retry can reuse the ID.
+      if (direct.current?.answer !== answer) direct.current = attempt;
+      setGradeBusy(true);
       const { history, ...value } = await check(
         data.account.id,
         question.id,
         answer,
         controller.signal,
-        pending.current.id,
+        direct.current.id,
       );
       if (controller.signal.aborted) return;
-      pending.current = undefined;
-      setResult(value);
-      updateHistory(question.id, history);
+      direct.current = undefined;
+      setDirectResult(value);
+      updateProgress({ [question.id]: history });
     } catch (error) {
       if (controller.signal.aborted) return;
       if (error instanceof SessionExpired) return expire();
@@ -198,8 +236,9 @@ function PracticeRun({ children, query }: { children: ReactNode; query: string }
   }
 
   function next() {
-    if (!selection || !question || !result || completedTotal !== undefined) return;
-    const nextMissed = result.correct ? missed : [...missed, question];
+    if (!selection || !question || (!result && !pending) || completedTotal !== undefined) return;
+    if (!result) setDeferred(true);
+    const nextMissed = result?.correct === false ? [...missed, question] : missed;
     if (!lastQuestion) {
       setMissed(nextMissed);
       setIndex(index + 1);
@@ -213,7 +252,9 @@ function PracticeRun({ children, query }: { children: ReactNode; query: string }
       router.replace(`${learnPaths.result}?${query}`);
       return;
     }
-    setResult(undefined);
+    setDirectResult(undefined);
+    setSubmission(undefined);
+    setError("");
     window.scrollTo(0, 0);
   }
 
@@ -229,9 +270,13 @@ function PracticeRun({ children, query }: { children: ReactNode; query: string }
         prepared,
         begin,
         completedTotal,
-        busy,
+        busy: busy || waiting,
         result,
-        error,
+        error: error || saved?.failure || "",
+        submittedAnswer: submitted?.answer,
+        pending: pending && !waiting,
+        retry: navigator.onLine ? sync.retry : undefined,
+        completedWithDeferred: deferred,
         returnTo,
         close,
         submit,
