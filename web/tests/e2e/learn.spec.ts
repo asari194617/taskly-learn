@@ -11,7 +11,6 @@ const link = (page: Page, name: string) => page.getByRole("link", { name, exact:
 const field = (page: Page) => page.getByRole("textbox", { name: "あなたの解答" });
 const vocabularyChoices = (page: Page) =>
   page.getByRole("group", { name: "日本語の意味を選んでください" });
-const proceed = (page: Page) => button(page, /問題へ進む$/);
 async function begin(page: Page) {
   await expect(page).toHaveURL(/\/practice\?unit=/);
   const unitId = new URL(page.url()).searchParams.get("unit");
@@ -26,7 +25,6 @@ async function begin(page: Page) {
     await expect(page.getByRole("heading", { name: term, exact: true })).toBeFocused();
     await vocabularyChoices(page).getByRole("button", { name: meaning, exact: true }).click();
   }
-  await proceed(page).click();
   return vocabulary?.length ?? 0;
 }
 const guide = (page: Page) => page.getByRole("dialog", { name: "Taskly Learn の使い方" });
@@ -305,7 +303,6 @@ test("the vocabulary quiz reviews missed words before the first question", async
   const words: { term: string; meaning: string }[] = unit.vocabulary;
   expect(words).toHaveLength(13);
   await expect(page.getByRole("heading", { name: words[0].term })).toBeFocused();
-  await expect(proceed(page)).toHaveCount(0);
   const choices = vocabularyChoices(page);
   await expect(choices.getByRole("button")).toHaveCount(3);
   await capture(page, "vocabulary-quiz", false);
@@ -324,7 +321,6 @@ test("the vocabulary quiz reviews missed words before the first question", async
   await page.setViewportSize({ width: 390, height: 520 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   await capture(page, "required-vocabulary-review", false);
-  await expect(proceed(page)).toHaveCount(0);
   await button(page, "間違えた単語を復習する").click();
   await expect(page.getByRole("heading", { name: words[0].term, exact: true })).toBeFocused();
   const progress = page.getByRole("progressbar");
@@ -334,11 +330,8 @@ test("the vocabulary quiz reviews missed words before the first question", async
   );
   await expect(progress).toHaveAttribute("max", total);
   await expect(progress).toHaveAttribute("value", "12");
-  await choices.getByRole("button", { name: words[0].meaning, exact: true }).click();
-  await expect(page.getByRole("heading", { name: "単語の確認が完了しました" })).toBeFocused();
-  await expect(progress).toHaveAttribute("value", "13");
   await capture(page, "practice-progress-vocabulary", false);
-  await proceed(page).click();
+  await choices.getByRole("button", { name: words[0].meaning, exact: true }).click();
   await expect(page.getByRole("heading", { name: "技術英文の読解" })).toBeFocused();
   await expect(progress).toHaveAttribute("max", total);
   await expect(progress).toHaveAttribute("value", "13");
