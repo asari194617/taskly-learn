@@ -1,0 +1,230 @@
+.course-carousel {
+  --course-peek: 54px;
+  --course-gap: 12px;
+  position: relative;
+}
+
+.course-track {
+  position: relative;
+  display: flex;
+  gap: var(--course-gap);
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  padding: 6px var(--course-peek);
+  scrollbar-width: none;
+  scroll-snap-type: x mandatory;
+}
+
+.course-slide {
+  display: grid;
+  flex: 0 0 100%;
+  min-width: 0;
+  scroll-snap-align: center;
+  scroll-snap-stop: always;
+}
+
+.course-slide[inert] {
+  opacity: 0.76;
+  transform: scaleY(0.93);
+}
+
+.course-picker-button,
+.course-arrow {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  color: var(--teal);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 99px;
+}
+
+.course-picker-button {
+  display: flex;
+  inset-block-start: 20px;
+  inset-inline-end: calc(var(--course-peek) + 16px);
+  gap: 6px;
+  min-height: 44px;
+  padding-inline: 12px;
+  font-size: 14px;
+}
+
+.course-arrow {
+  display: none;
+  inset-block-start: 50%;
+  translate: 0 -50%;
+  width: 44px;
+  height: 44px;
+  box-shadow: 0 2px 8px #20355022;
+}
+
+.course-arrow-prev {
+  inset-inline-start: calc(var(--course-peek) - 22px);
+}
+
+.course-arrow-next {
+  inset-inline-end: calc(var(--course-peek) - 22px);
+}
+
+.course-arrow[aria-disabled="true"] {
+  color: var(--muted);
+  box-shadow: none;
+  cursor: default;
+}
+
+.course-picker-button:hover,
+.course-arrow:not([aria-disabled="true"]):hover {
+  background: var(--mint);
+}
+
+.course-announcement {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+body:has(.subject-picker[open]) {
+  overflow: hidden;
+}
+
+.subject-picker {
+  width: min(28rem, calc(100% - 2rem));
+  max-height: calc(100dvh - 2rem);
+  padding: 0;
+  overscroll-behavior: contain;
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 24px;
+  box-shadow: 0 18px 64px #051d3460;
+}
+
+.subject-picker::backdrop {
+  background: #0b203984;
+}
+
+.subject-picker-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 14px 20px 4px;
+}
+
+.subject-picker-heading h2 {
+  font-size: 21px;
+}
+
+.subject-picker-heading button {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  color: var(--muted);
+  border-radius: 50%;
+}
+
+.subject-picker-heading button:hover {
+  background: var(--mint);
+}
+
+.subject-picker-list {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 8px 20px 22px;
+  list-style: none;
+}
+
+.subject-choice {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 64px;
+  padding: 12px 14px;
+  text-align: start;
+  overflow-wrap: anywhere;
+  border: 2px solid var(--line);
+  border-radius: 16px;
+}
+
+.subject-choice > svg {
+  color: var(--teal);
+}
+
+.subject-choice:hover,
+.subject-choice[aria-pressed="true"] {
+  border-color: var(--teal);
+  background: var(--mint);
+}
+
+@media (min-width: 831px) and (hover: hover) and (pointer: fine) {
+  .course-arrow {
+    display: grid;
+  }
+}
+
+@media (max-width: 830px) {
+  .course-carousel {
+    --course-peek: 32px;
+    --course-gap: 8px;
+    margin-inline: -16px;
+  }
+}
+
+@container (max-width: 580px) {
+  .course-carousel .course-layout {
+    padding-block-start: 60px;
+  }
+
+  .course-carousel .course-badge {
+    position: absolute;
+    inset-block-start: 20px;
+    inset-inline-start: 5cqi;
+  }
+}
+
+@media (max-width: 650px) {
+  .course-picker-button {
+    inset-inline-end: calc(var(--course-peek) + 12px);
+    inset-block-start: 15px;
+  }
+
+  .subject-picker {
+    inset: auto 0 0;
+    width: 100%;
+    max-width: none;
+    margin: 0 auto;
+    padding-block-end: env(safe-area-inset-bottom);
+    border-radius: 24px 24px 0 0;
+  }
+
+  .subject-picker-list {
+    display: flex;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scrollbar-width: none;
+    scroll-snap-type: x mandatory;
+    scroll-padding-inline: 20px;
+  }
+
+  .subject-picker-list > li {
+    flex: 0 0 min(80%, 280px);
+    min-width: 0;
+    scroll-snap-align: start;
+  }
+
+  .subject-choice {
+    grid-template-columns: minmax(0, 1fr) auto;
+    min-height: 104px;
+  }
+
+  .subject-choice > svg:first-child {
+    grid-column: 1 / -1;
+  }
+}

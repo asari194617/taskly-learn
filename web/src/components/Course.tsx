@@ -7,10 +7,10 @@ import "./Course.css";
 
 type CourseProps = {
   subject: string;
-  unit: string;
+  unit?: string;
   started: boolean;
   controlEngineering?: boolean;
-  onStart: () => void;
+  onStart?: () => void;
 };
 
 export function Course({ subject, unit, started, controlEngineering, onStart }: CourseProps) {
@@ -23,7 +23,7 @@ export function Course({ subject, unit, started, controlEngineering, onStart }: 
             演習
           </span>
           <h1>{subject}</h1>
-          <h2>{unit}</h2>
+          {unit && <h2>{unit}</h2>}
         </div>
         <div className="course-art" aria-hidden="true">
           {controlEngineering ? (
@@ -40,10 +40,12 @@ export function Course({ subject, unit, started, controlEngineering, onStart }: 
           )}
           <Mascot className="course-mascot" />
         </div>
-        <button type="button" className="action" onClick={onStart}>
-          <Play aria-hidden="true" size={19} fill="currentColor" />
-          {started ? "つづきから" : "学習をはじめる"}
-        </button>
+        {onStart && (
+          <button type="button" className="action" onClick={onStart}>
+            <Play aria-hidden="true" size={19} fill="currentColor" />
+            {started ? "つづきから" : "学習をはじめる"}
+          </button>
+        )}
       </div>
     </section>
   );
