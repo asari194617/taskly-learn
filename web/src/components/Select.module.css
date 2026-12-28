@@ -1,0 +1,96 @@
+.select {
+  position: relative;
+  width: min(11rem, 100%);
+  font-size: 15px;
+}
+
+.trigger {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  min-height: 44px;
+  padding: 6px 12px 6px 14px;
+  border: 2px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  text-align: start;
+}
+
+.trigger span {
+  overflow-wrap: anywhere;
+}
+
+.trigger svg {
+  color: var(--teal);
+}
+
+.trigger[aria-expanded="true"]:not(:focus-visible) {
+  border-color: var(--teal);
+}
+
+.trigger[aria-expanded="true"] svg {
+  transform: rotate(180deg);
+}
+
+.trigger:not(:disabled):hover {
+  background: var(--mint);
+}
+
+.select .trigger:focus-visible {
+  outline: 2px solid var(--teal);
+  outline-offset: 3px;
+}
+
+.listbox {
+  position: absolute;
+  z-index: 1;
+  top: calc(100% + 8px);
+  inset-inline-start: 0;
+  width: max-content;
+  min-width: 100%;
+  max-width: min(20rem, calc(100vw - 32px));
+  max-height: min(16rem, 40dvh);
+  overflow: auto;
+  overscroll-behavior: contain;
+  margin: 0;
+  padding: 6px;
+  background: var(--surface);
+  border: 2px solid var(--line);
+  border-radius: 16px;
+  box-shadow:
+    0 3px 0 var(--line),
+    0 12px 28px #1020301c;
+}
+
+.option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  min-height: 44px;
+  padding: 6px 10px;
+  border-radius: 9px;
+  font-weight: 500;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+
+.option[aria-selected="true"] {
+  color: var(--teal);
+  font-weight: 800;
+}
+
+.option[data-active],
+.option:hover {
+  background: var(--mint);
+}
+
+@media (forced-colors: active) {
+  .option[data-active] {
+    outline: 1px solid Highlight;
+    outline-offset: -1px;
+  }
+}

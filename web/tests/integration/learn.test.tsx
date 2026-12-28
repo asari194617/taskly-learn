@@ -602,6 +602,72 @@ describe("learning history", () => {
   });
 });
 
+it("filters both overview pages and carries the selected subject between them", async () => {
+  const physics = {
+    id: "physics",
+    title: "物理",
+    units: [
+      {
+        id: "p1",
+        title: "力学",
+        questions: [
+          { ...first, id: "p-1" },
+          { ...extra, id: "p-2" },
+        ],
+      },
+    ],
+  };
+  const { user } = await open({
+    subjects: [subject, physics],
+    progress: { "p-1": missed },
+  });
+  const select = () => screen.getByRole("combobox", { name: "科目" });
+  expect(screen.queryByRole("combobox", { name: "科目" })).not.toBeInTheDocument();
+
+  await user.click(link("復習"));
+  expect(select()).toHaveTextContent(subject.title);
+  expect(screen.getByText("復習する問題はありません。")).toBeVisible();
+  await user.click(select());
+  await user.click(screen.getByRole("option", { name: physics.title }));
+  expect(button("復習をはじめる")).toBeVisible();
+
+  await user.click(link("学習記録"));
+  expect(select()).toHaveTextContent(physics.title);
+  expect(screen.getByText("0 / 2問")).toBeVisible();
+  select().focus();
+  await user.keyboard("{Escape}{Shift}{Control>}{Home}{/Control}");
+  expect(select()).toHaveAttribute("aria-expanded", "false");
+
+  await user.keyboard("{ArrowUp}{ArrowUp}");
+  expect(screen.getByRole("option", { selected: true })).toHaveTextContent(physics.title);
+  await user.keyboard("{Escape}");
+  expect(select()).toHaveTextContent(physics.title);
+
+  await user.click(select());
+  await user.click(select());
+  expect(select()).toHaveAttribute("aria-expanded", "false");
+
+  await user.keyboard("z科学");
+  expect(select()).toHaveAttribute(
+    "aria-activedescendant",
+    screen.getByRole("option", { name: subject.title }).id,
+  );
+  await user.keyboard("{Tab}");
+  expect(select()).toHaveTextContent(subject.title);
+  expect(screen.getByText("0 / 8問")).toBeVisible();
+  await user.click(select());
+  await user.click(screen.getByRole("heading", { name: "学習記録" }));
+  expect(select()).toHaveAttribute("aria-expanded", "false");
+
+  select().focus();
+  await user.keyboard("{Enter}{End} ");
+  expect(select()).toHaveTextContent(physics.title);
+  await user.keyboard("{Home}{Enter}");
+  expect(select()).toHaveTextContent(subject.title);
+  await user.click(link("復習"));
+  expect(screen.getByText("復習する問題はありません。")).toBeVisible();
+});
+
 describe("review", () => {
   it("repeats only missed questions before showing the results for the whole session", async () => {
     const { user } = await open();

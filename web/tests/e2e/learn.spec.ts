@@ -457,6 +457,34 @@ test("the exam's two English writing units keep their own prompts and progress",
   }
 });
 
+test("review and records share the custom subject select", async ({ page }) => {
+  await page.goto("/");
+  await dismissGuide(page);
+  await link(page, "復習").click();
+  await expect(page.getByRole("heading", { name: "復習" })).toBeVisible();
+
+  const select = page.getByRole("combobox", { name: "科目" });
+  const control = page.getByRole("option", { name: "制御工学IB" });
+  await select.click();
+  await expect(select).toHaveCSS("outline-style", "none");
+  await expect(page.getByRole("option", { selected: true })).toHaveText("科学技術英語");
+  await capture(page, "course-select-review", false);
+  await control.click();
+  await expect(select).toHaveText("制御工学IB");
+
+  await link(page, "学習記録").click();
+  await expect(page.getByRole("heading", { name: "学習記録" })).toBeVisible();
+  await expect(select).toHaveText("制御工学IB");
+  await select.press("ArrowUp");
+  await expect(select).toHaveCSS("outline-style", "solid");
+  await expect(control).toHaveAttribute("aria-selected", "true");
+  await capture(page, "course-select-records", false);
+  await select.press("Home");
+  await select.press("Enter");
+  await expect(select).toHaveText("科学技術英語");
+  await expect(select).toHaveAttribute("aria-expanded", "false");
+});
+
 test("learning routes support history and unit links without replacing the document", async ({
   page,
 }) => {
