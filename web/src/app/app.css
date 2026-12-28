@@ -2,10 +2,7 @@
   padding-top: 30px;
   padding-bottom: max(64px, calc(var(--learn-bottom-nav-height, 0px) + 16px));
 }
-.home select {
-  padding: 8px 18px;
-  border: 2px solid var(--line);
-  border-radius: 12px;
+.overview-subject {
   margin-bottom: 18px;
 }
 .guide-link {
@@ -182,15 +179,10 @@
 }
 
 @media (prefers-color-scheme: dark) {
-  .home select,
   .modes,
   .totals,
   .week {
     background: var(--surface);
-  }
-
-  .home select {
-    border-color: #7396ae;
   }
 
   .modes [aria-pressed="true"] {

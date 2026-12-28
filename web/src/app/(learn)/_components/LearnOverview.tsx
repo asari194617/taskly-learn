@@ -2,6 +2,7 @@
 import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
 import { Header } from "../../../components/Header";
+import { Select } from "../../../components/Select";
 import { stats } from "../../../lib/learn";
 import { learnPaths } from "../../../lib/learn-routes";
 import { useLearn } from "./LearnSession";
@@ -26,17 +27,14 @@ export function LearnOverview({ children }: { children: ReactNode }) {
       />
       <main className="frame home">
         {tab !== "study" && data.subjects.length > 1 && (
-          <select
-            aria-label="科目"
-            value={subject.id}
-            onChange={(event) => setSubject(event.target.value)}
-          >
-            {data.subjects.map((item) => (
-              <option key={item.id} value={item.id}>
-                {item.title}
-              </option>
-            ))}
-          </select>
+          <div className="overview-subject">
+            <Select
+              label="科目"
+              options={data.subjects.map(({ id, title }) => ({ value: id, label: title }))}
+              value={subject.id}
+              onChange={setSubject}
+            />
+          </div>
         )}
         {children}
       </main>
