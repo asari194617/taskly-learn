@@ -317,10 +317,15 @@ describe("writing", () => {
     expect(button("答え合わせ")).toBeDisabled();
     fireEvent.input(field, { target: { value: `${prefix}よし` } });
     expect(field).toHaveValue(`${prefix}よし`);
+    expect(fireEvent.keyDown(field, { key: "Enter", shiftKey: true, isComposing: true })).toBe(
+      true,
+    );
     fireEvent.input(field, { target: { value: `${prefix}𠮷野` } });
     fireEvent.compositionEnd(field);
     expect(field).toHaveValue(`${prefix}𠮷`);
     expect(button("答え合わせ")).toBeEnabled();
+    expect(fireEvent.keyDown(field, { key: "Enter", shiftKey: true, keyCode: 229 })).toBe(true);
+    expect(api).toHaveBeenCalledTimes(1);
   });
 
   it("uses a new attempt for an edited draft and for an independent repetition", async () => {
@@ -355,9 +360,11 @@ describe("writing", () => {
     await user.click(input());
     await user.paste("x".repeat(501));
     expect(input()).toHaveValue("x".repeat(500));
-    await user.click(button("答え合わせ"));
+    await user.keyboard("{Shift>}{Enter}{/Shift}");
     expect(button(/採点中/)).toBeDisabled();
     expect(input()).toHaveAttribute("readonly");
+    await user.keyboard("{Shift>}{Enter}{/Shift}");
+    expect(api).toHaveBeenCalledTimes(2);
     await user.click(button("演習を閉じる"));
     expect(api.mock.calls[1][1]?.signal?.aborted).toBe(true);
     await act(async () => {

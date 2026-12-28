@@ -328,6 +328,22 @@ export function Writing({
                   autoCorrect="off"
                   spellCheck={false}
                   value={answer}
+                  onKeyDown={(event) => {
+                    if (
+                      event.key !== "Enter" ||
+                      !event.shiftKey ||
+                      event.altKey ||
+                      event.ctrlKey ||
+                      event.metaKey
+                    ) {
+                      return;
+                    }
+                    // Safari can report the IME confirmation key with isComposing already false.
+                    if (composing || event.nativeEvent.isComposing || event.keyCode === 229) return;
+
+                    event.preventDefault();
+                    if (canSubmit && !event.repeat) event.currentTarget.form?.requestSubmit();
+                  }}
                   onCompositionStart={() => setComposing(true)}
                   onCompositionEnd={({ currentTarget }) => {
                     setComposing(false);
