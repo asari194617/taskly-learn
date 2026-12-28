@@ -79,7 +79,7 @@ fi
 mv -T "$next" "$api_env"
 install -m 0644 compose.production.yaml "$base/"
 install -m 0644 deploy/{admin-sub.awk,atlas.hcl,gateway.conf,gateway.sh} "$base/deploy/"
-install -m 0755 deploy/{apply,backup,fetch}.sh "$base/deploy/"
+install -m 0755 deploy/{apply,backup,fetch,protect-memory}.sh "$base/deploy/"
 if [[ "$environment" == production ]]; then
   install -m 0644 deploy/taskly-learn.{timer,service} /etc/systemd/system/
   install -m 0644 deploy/taskly-learn-backup.{timer,service} /etc/systemd/system/
