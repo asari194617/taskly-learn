@@ -659,7 +659,7 @@ test("the first visit guide can be reopened and dismissal is remembered for each
   await expect(guide(page)).toHaveCount(0);
 });
 
-test("keyboard users can reveal hints, submit normalized English and retain progress across reloads", async ({
+test("keyboard users can reveal hints, submit with Shift+Enter and retain progress across reloads", async ({
   page,
   subject,
 }) => {
@@ -678,11 +678,14 @@ test("keyboard users can reveal hints, submit normalized English and retain prog
   });
   await answer.fill("  ");
   await expect(button(page, "答え合わせ")).toBeDisabled();
-  await answer.fill("  This   graph shows the relationship between time and temperature ");
+  await answer.press("Shift+Enter");
+  await expect(answer).toHaveValue("  ");
+  const draft = "  This   graph shows the relationship between time and temperature ";
+  await answer.fill(draft);
+  await answer.press("Enter");
+  await expect(answer).toHaveValue(`${draft}\n`);
   await capture(page, "writing");
-  await page.keyboard.press("Tab");
-  await expect(button(page, "答え合わせ")).toBeFocused();
-  await page.keyboard.press("Enter");
+  await answer.press("Shift+Enter");
   await expect(page.getByRole("heading", { name: "正解！" })).toBeFocused();
   await expect(page.locator(".writing-example")).toHaveText(model, { useInnerText: true });
   await expect(page.getByText(alternative, { exact: true })).toHaveCount(0);
