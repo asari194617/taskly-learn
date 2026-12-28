@@ -1,7 +1,7 @@
 name: taskly-learn-local
 services:
   db:
-    image: mariadb:11.8
+    image: mariadb:13.1
     environment:
       MARIADB_DATABASE: learn
       MARIADB_USER: learn

@@ -6,7 +6,7 @@ x-logging: &rotation
     max-file: "3"
 services:
   db:
-    image: mariadb:11.8
+    image: mariadb:13.1
     command:
       - --innodb-buffer-pool-size=64M
       - --max-connections=30
