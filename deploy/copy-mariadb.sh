@@ -59,7 +59,7 @@ mv -T "$temp" "$backup"
     printf "DELETE FROM \`%s\`;\n" "${tables[i]}"
   done
   source_db mariadb-dump --skip-opt --single-transaction --quick --hex-blob \
-    --complete-insert --extended-insert --skip-triggers --no-create-info \
+    --complete-insert --skip-extended-insert --skip-triggers --no-create-info \
     --default-character-set=utf8mb4 learn "${tables[@]}" |
     awk '/^INSERT INTO /'
   printf 'COMMIT;\n'
