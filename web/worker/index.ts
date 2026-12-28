@@ -455,8 +455,8 @@ async function proxy(request: Request, env: Bindings, admin: boolean, method: "G
     headers.set("Content-Type", "application/json");
   }
 
+  const endpoint = admin ? "/api/admin" : check ? "/api/check" : "/api/catalog";
   try {
-    const endpoint = admin ? "/api/admin" : check ? "/api/check" : "/api/catalog";
     const upstream = check
       ? await fetch(service + endpoint, {
           method,
@@ -467,6 +467,8 @@ async function proxy(request: Request, env: Bindings, admin: boolean, method: "G
           signal: AbortSignal.timeout(20_000),
         })
       : await originRead(endpoint, headers, 8000, 9500);
+    if (upstream.status >= 500)
+      console.warn("Taskly Learn API temporarily unavailable", endpoint, upstream.status);
     // Never publish a gateway error page, cookie or redirect via JSON APIs.
     if (
       (upstream.status >= 300 && upstream.status < 400) ||
@@ -481,6 +483,7 @@ async function proxy(request: Request, env: Bindings, admin: boolean, method: "G
     });
     return withRetryAfter(upstream, response);
   } catch {
+    console.warn("Taskly Learn API temporarily unavailable", endpoint, "no usable response");
     return failure(502, "bad_gateway");
   }
 }

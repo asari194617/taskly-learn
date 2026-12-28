@@ -63,6 +63,10 @@ verify_api() {
     jq -e '.status == "ok"' "$probe/health" >/dev/null 2>&1 || return 1
   check="anonymous catalog rejection and credentialed CORS"
   request /dev/null -H "Origin: $site" "$api/api/catalog" | credentialed 401 || return 1
+  check="catalog round trip through Worker and origin with credentialed CORS"
+  request /dev/null -H "Origin: $site" \
+    -H 'Cookie: __Secure-learn_session=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' \
+    "$api/api/catalog" | credentialed 401 || return 1
   check="credentialed grading preflight"
   request /dev/null -X OPTIONS -H "Origin: $site" \
       -H 'Access-Control-Request-Method: POST' \

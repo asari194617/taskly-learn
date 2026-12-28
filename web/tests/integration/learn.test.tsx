@@ -1,5 +1,5 @@
 import "@testing-library/jest-dom/vitest";
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { type ComponentProps, useSyncExternalStore } from "react";
@@ -229,7 +229,10 @@ describe("catalog", () => {
 
   it("distinguishes a connection failure from an unreadable response on retry", async () => {
     const user = userEvent.setup();
-    api.mockRejectedValueOnce(new TypeError("offline")).mockResolvedValueOnce(new Response("{"));
+    api
+      .mockRejectedValueOnce(new TypeError("offline"))
+      .mockRejectedValueOnce(new TypeError("offline"))
+      .mockResolvedValueOnce(new Response("{"));
     render(<Page />);
     expect(await screen.findByRole("alert")).toHaveTextContent("接続を確認してください");
     await user.click(button("再読み込み"));
@@ -298,7 +301,9 @@ describe("writing", () => {
     const { user } = await start();
     await user.click(input());
     await user.paste(graded.alternatives[0]);
-    api.mockResolvedValueOnce(Response.json({ error: "unavailable" }, { status }));
+    api.mockResolvedValueOnce(
+      Response.json({ error: status === 503 ? "grading_unavailable" : "unavailable" }, { status }),
+    );
     await user.click(button("答え合わせ"));
     expect(await screen.findByRole("alert")).toHaveTextContent(message);
     expect(input()).toHaveValue(graded.alternatives[0]);
@@ -367,7 +372,9 @@ describe("writing", () => {
     const { user } = await start();
     await user.click(input());
     await user.paste("Draft");
-    api.mockRejectedValueOnce(new TypeError("response lost"));
+    api
+      .mockRejectedValueOnce(new TypeError("response lost"))
+      .mockRejectedValueOnce(new TypeError("response lost"));
     await user.click(button("答え合わせ"));
     expect(await screen.findByRole("alert")).toHaveTextContent("通信できません");
     await user.clear(input());
@@ -384,7 +391,8 @@ describe("writing", () => {
     const attempts = api.mock.calls
       .slice(1)
       .map(([, options]) => JSON.parse(String(options?.body)));
-    expect(attempts.map((a) => a.answer)).toEqual(["Draft", "New draft", "New draft"]);
+    expect(attempts.map((a) => a.answer)).toEqual(["Draft", "Draft", "New draft", "New draft"]);
+    expect(attempts[1]).toEqual(attempts[0]);
     expect(new Set(attempts.map((a) => a.attemptId)).size).toBe(3);
   });
 
@@ -954,14 +962,20 @@ describe("tab restoration", () => {
     expect(input()).toHaveValue("");
   });
 
-  it("keeps the learner's screen usable if a background refresh fails", async () => {
+  it("keeps the draft and recovers a brief background outage without the offline notice", async () => {
     const { user } = await start();
-    api.mockResolvedValueOnce(new Response(null, { status: 503 }));
+    const refresh = Promise.withResolvers<Response>();
+    api
+      .mockResolvedValueOnce(new Response(null, { status: 503 }))
+      .mockReturnValueOnce(refresh.promise);
     await act(async () => {
       document.dispatchEvent(new Event("visibilitychange"));
     });
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     await user.type(input(), "Still editing");
+    await waitFor(() => expect(api).toHaveBeenCalledTimes(3));
+    expect(screen.queryByText(/端末に保存した教材を表示/)).not.toBeInTheDocument();
+    await act(async () => refresh.resolve(Response.json(catalog)));
     expect(input()).toHaveValue("Still editing");
   });
 
