@@ -151,7 +151,7 @@ func TestSakuraVerdictOrPermanentFailureDoesNotFallBack(t *testing.T) {
 		{"invalid verdict JSON", 200, strings.ReplaceAll(sakuraSuccess, "verdict", "wrong"), ErrPending},
 		{"duplicate verdict", 200, strings.Replace(sakuraSuccess, "correct", `incorrect\",\"verdict\":\"correct`, 1), ErrPending},
 		{"malformed envelope", 200, "not JSON", ErrPending},
-		{"too large", 200, sakuraSuccess + strings.Repeat(" ", 64<<10), ErrPending},
+		{"one byte over limit", 200, sakuraSuccess + strings.Repeat(" ", (64<<10)+1-len(sakuraSuccess)), ErrPending},
 		{"redirect", 307, "", ErrPending},
 		{"bad request", 400, "", ErrPending},
 		{"unauthorized", 401, "", ErrPending},
@@ -166,6 +166,31 @@ func TestSakuraVerdictOrPermanentFailureDoesNotFallBack(t *testing.T) {
 			ok, method, err := g.Check(t.Context(), prompt, model, nil, candidate)
 			if ok || err != tc.want || (err == nil) != (method == "ai") {
 				t.Fatalf("unexpected outcome %v, %q, %v", ok, method, err)
+			}
+		})
+	}
+}
+
+func TestProviderResponseAtSizeLimit(t *testing.T) {
+	const responseLimit = 64 << 10
+	for _, provider := range []string{"Sakura", "OpenAI"} {
+		t.Run(provider, func(t *testing.T) {
+			g := New("sakura-test", "openai-test")
+			atLimit := func(body string) http.HandlerFunc {
+				return func(w http.ResponseWriter, r *http.Request) {
+					_, _ = io.WriteString(w, body+strings.Repeat(" ", responseLimit-len(body)))
+				}
+			}
+			primary, fallback := atLimit(sakuraSuccess), unexpectedFallback(t)
+			if provider == "OpenAI" {
+				primary = func(w http.ResponseWriter, r *http.Request) {
+					w.WriteHeader(http.StatusServiceUnavailable)
+				}
+				fallback = atLimit(success)
+			}
+			serveGraders(t, g, primary, fallback)
+			if ok, method, err := g.Check(t.Context(), prompt, model, nil, candidate); !ok || method != "ai" || err != nil {
+				t.Fatalf("grade at %d bytes = %v, %q, %v", responseLimit, ok, method, err)
 			}
 		})
 	}

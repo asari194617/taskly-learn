@@ -124,7 +124,7 @@ func TestResponsesErrors(t *testing.T) {
 		{"invalid content", 200, strings.ReplaceAll(success, "{\\\"", "!\\\""), ErrPending},
 		{"partial", 200, strings.ReplaceAll(success, "completed", "incomplete"), ErrPending},
 		{"empty", 200, `{"status":"completed","output":[]}`, ErrPending},
-		{"over limit", 200, success + strings.Repeat(" ", 65536), ErrPending},
+		{"one byte over limit", 200, success + strings.Repeat(" ", (64<<10)+1-len(success)), ErrPending},
 		{"redirect", 307, success, ErrPending},
 		{"authorization", 401, "secret", ErrPending},
 		{"rate limited", 429, "secret", ErrRateLimited},
