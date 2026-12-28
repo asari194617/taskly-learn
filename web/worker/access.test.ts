@@ -25,9 +25,13 @@ function open(
 beforeEach(() => {
   assets.mockClear();
   backend.mockReset();
+  vi.useFakeTimers({ toFake: ["Date", "setTimeout"] });
   vi.stubGlobal("fetch", backend);
 });
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
 
 it.each([
   "/",
@@ -126,49 +130,69 @@ it.each([
 ])("does not serve private pages on an invalid session response (%#)", async (value) => {
   if (value instanceof Error) backend.mockRejectedValue(value);
   else backend.mockResolvedValue(value);
-  expect((await worker.fetch(open("/", "GET", { Cookie: session }), bindings)).status).toBe(503);
+  const pending = worker.fetch(open("/", "GET", { Cookie: session }), bindings);
+  await vi.runAllTimersAsync();
+  expect((await pending).status).toBe(503);
   expect(assets).not.toHaveBeenCalled();
 });
 
 it("serves the protected practice page when session validation recovers", async () => {
   backend
     .mockResolvedValueOnce(Response.json({ error: "auth_unavailable" }, { status: 503 }))
+    .mockRejectedValueOnce(new Error("connection reset"))
     .mockResolvedValueOnce(Response.json({ admin: false }));
-  const response = await worker.fetch(open("/practice", "GET", { Cookie: session }), bindings);
-  expect(response.status).toBe(200);
+  const pending = worker.fetch(open("/practice", "GET", { Cookie: session }), bindings);
+  await vi.advanceTimersByTimeAsync(300);
   expect(backend).toHaveBeenCalledTimes(2);
+  expect(assets).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(1000);
+  const response = await pending;
+  expect(response.status).toBe(200);
+  expect(backend).toHaveBeenCalledTimes(3);
   expect(assets).toHaveBeenCalledTimes(1);
 });
 
 it("returns a retry page for a document when the session check remains unavailable", async () => {
   backend.mockImplementation(async () => Response.json({}, { status: 503 }));
   const headers = { Cookie: session, Accept: "text/html" };
-  const response = await worker.fetch(open("/practice?unit=english", "GET", headers), bindings);
+  const pending = worker.fetch(open("/practice?unit=english", "GET", headers), bindings);
+  await vi.runAllTimersAsync();
+  const response = await pending;
   expect(response.status).toBe(503);
   expect(response.headers.get("Content-Type")).toContain("text/html");
   expect(response.headers.get("Retry-After")).toBe("2");
-  expect(await response.text()).toContain('<a href="">このページをもう一度開く</a>');
-  expect(backend).toHaveBeenCalledTimes(2);
+  const html = await response.text();
+  expect(html).toContain('<a href="">このページをもう一度開く</a>');
+  const nonce = response.headers.get("Content-Security-Policy")?.match(/'nonce-([\w-]+)'/)?.[1];
+  expect(nonce).toBeDefined();
+  expect(html).toContain(`<script nonce="${nonce}">`);
+  expect(backend).toHaveBeenCalledTimes(4);
   expect(assets).not.toHaveBeenCalled();
 });
 
 it("keeps a failed flight response machine-readable and requires a valid session", async () => {
   backend.mockRejectedValue(new Error("connection reset"));
-  const response = await worker.fetch(
+  const pending = worker.fetch(
     open("/practice.txt", "GET", { Cookie: session, Accept: "text/html", RSC: "1" }),
     bindings,
   );
+  await vi.runAllTimersAsync();
+  const response = await pending;
   expect(response.status).toBe(503);
   expect(await response.json()).toEqual({ error: "unavailable" });
-  expect(backend).toHaveBeenCalledTimes(2);
+  expect(backend).toHaveBeenCalledTimes(4);
   expect(assets).not.toHaveBeenCalled();
 });
 
 it("retries a transient assets error while leaving public pages independent of session checks", async () => {
-  assets.mockResolvedValueOnce(new Response(null, { status: 503 }));
-  const response = await worker.fetch(open("/login", "GET", { Accept: "text/html" }), bindings);
+  assets
+    .mockResolvedValueOnce(new Response(null, { status: 503 }))
+    .mockResolvedValueOnce(new Response(null, { status: 502 }));
+  const pending = worker.fetch(open("/login", "GET", { Accept: "text/html" }), bindings);
+  await vi.runAllTimersAsync();
+  const response = await pending;
   expect(response.status).toBe(200);
-  expect(assets).toHaveBeenCalledTimes(2);
+  expect(assets).toHaveBeenCalledTimes(3);
   expect(backend).not.toHaveBeenCalled();
 });
 
@@ -176,15 +200,19 @@ it("keeps navigation pinned when that revision's assets are temporarily unavaila
   const revision = "c".repeat(40);
   assets
     .mockRejectedValueOnce(new Error("assets"))
+    .mockResolvedValueOnce(new Response(null, { status: 503 }))
+    .mockResolvedValueOnce(new Response(null, { status: 503 }))
     .mockResolvedValueOnce(new Response(null, { status: 503 }));
-  const response = await worker.fetch(
+  const pending = worker.fetch(
     open("/login.txt", "GET", { RSC: "1", "X-Deployment-Id": revision }),
     bindings,
   );
+  await vi.runAllTimersAsync();
+  const response = await pending;
   expect(response.status).toBe(503);
   expect(await response.json()).toEqual({ error: "unavailable" });
   expect(assets.mock.calls.map(([request]) => new URL(request.url).pathname)).toEqual(
-    Array(2).fill(`/__learn/${revision}/login.txt`),
+    Array(4).fill(`/__learn/${revision}/login.txt`),
   );
 });
 

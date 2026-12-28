@@ -92,15 +92,24 @@ function transient(status: number) {
   return status === 502 || status === 503 || status === 504 || (status >= 520 && status <= 524);
 }
 
-async function retryRead(read: (retry: boolean) => Promise<Response>) {
-  try {
-    const response = await read(false);
-    if (!transient(response.status)) return response;
-    await response.body?.cancel();
-  } catch {
-    // A short connection failure can occur while the origin switches.
+const pageRetryDelays = [300, 1000, 2500];
+
+async function retryRead(
+  read: (last: boolean) => Promise<Response>,
+  delays = [300],
+  deadline = Infinity,
+) {
+  for (const delay of delays) {
+    if (Date.now() + delay >= deadline) break;
+    try {
+      const response = await read(false);
+      if (!transient(response.status) || Date.now() + delay >= deadline) return response;
+      void response.body?.cancel().catch(() => undefined);
+    } catch (error) {
+      if (Date.now() + delay >= deadline) throw error;
+    }
+    await new Promise<void>((resolve) => setTimeout(resolve, delay));
   }
-  await new Promise<void>((resolve) => setTimeout(resolve, 300));
   return read(true);
 }
 
@@ -109,21 +118,32 @@ function originRead(
   headers: Headers | undefined,
   firstTimeout: number,
   totalTimeout: number,
+  delays?: number[],
 ) {
   const deadline = Date.now() + totalTimeout;
-  return retryRead((retry) =>
-    fetch(service + path, {
-      method: "GET",
-      headers,
-      redirect: "manual",
-      cache: "no-store",
-      signal: AbortSignal.timeout(retry ? Math.max(0, deadline - Date.now()) : firstTimeout),
-    }),
+  return retryRead(
+    (last) => {
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) throw new DOMException("Origin read timed out", "TimeoutError");
+      return fetch(service + path, {
+        method: "GET",
+        headers,
+        redirect: "manual",
+        cache: "no-store",
+        signal: AbortSignal.timeout(last ? remaining : Math.min(firstTimeout, remaining)),
+      });
+    },
+    delays,
+    deadline,
   );
 }
 
-function pageUnavailable(request: Request, source: "session check" | "static assets") {
-  console.warn("Taskly Learn page temporarily unavailable", source);
+function pageUnavailable(
+  request: Request,
+  source: "session check" | "static assets",
+  status?: number,
+) {
+  console.warn("Taskly Learn page temporarily unavailable", source, status ?? "no response");
   return pageError(request, 503);
 }
 
@@ -138,6 +158,22 @@ function pageError(request: Request, status: 429 | 503) {
     return Response.json({ error: limited ? "rate_limited" : "unavailable" }, { status, headers });
   const title = limited ? "アクセスが集中しています" : "Taskly Learn に接続できませんでした";
   const authRoute = new URL(request.url).pathname.startsWith("/auth/");
+  const nonce = !limited && !authRoute && request.method === "GET" ? crypto.randomUUID() : null;
+  const retry = nonce
+    ? `<p id="reconnecting" hidden role="status">接続を確認しています。このページは自動で開き直します。</p>
+<script nonce="${nonce}">
+try {
+  // Keep the retry marker on this history entry across reloads.
+  if (!history.state?.learnRetried) {
+    history.replaceState({ ...history.state, learnRetried: true }, "");
+    document.getElementById("reconnecting").hidden = false;
+    setTimeout(() => location.reload(), 2000);
+  }
+} catch {
+  // The link below also works when history state is unavailable.
+}
+</script>`
+    : "";
 
   return new Response(
     request.method === "HEAD"
@@ -153,6 +189,7 @@ main { max-width: 36rem; margin: 10vh auto; padding: 1.5rem; line-height: 1.7; }
 </style>
 <main>
 <h1>${title}</h1>
+${retry}
 <p>少し待ってから、もう一度お試しください。</p>
 <a href="${authRoute ? "/" : ""}">${authRoute ? "学習ページに戻る" : "このページをもう一度開く"}</a>
 </main>
@@ -163,7 +200,8 @@ main { max-width: 36rem; margin: 10vh auto; padding: 1.5rem; line-height: 1.7; }
         ...headers,
         "Content-Type": "text/html; charset=utf-8",
         "Content-Security-Policy":
-          "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'",
+          "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'" +
+          (nonce ? `; script-src 'nonce-${nonce}'` : ""),
       },
     },
   );
@@ -321,12 +359,12 @@ async function authorizePage(request: Request, env: Bindings, admin: boolean) {
   const headers = goHeaders(request, env, session);
   if (!headers) return pageUnavailable(request, "session check");
   try {
-    const upstream = await originRead(sessionPath, headers, 8000, 11_000);
+    const upstream = await originRead(sessionPath, headers, 8000, 11_000, pageRetryDelays);
     if (upstream.status === 429) return authRateLimit(request, upstream);
     if (upstream.status !== 200 || !jsonType.test(upstream.headers.get("Content-Type") ?? "")) {
       await upstream.body?.cancel();
       if (upstream.status === 401) return redirect(login);
-      return pageUnavailable(request, "session check");
+      return pageUnavailable(request, "session check", upstream.status);
     }
     const data: unknown = await upstream.json();
     if (!data || typeof data !== "object" || !("admin" in data) || typeof data.admin !== "boolean")
@@ -350,7 +388,7 @@ async function web(request: Request, url: URL, env: Bindings) {
   const assets = env.ASSETS;
   if (!assets) return pageUnavailable(request, "static assets");
   const readAsset = (target: URL) =>
-    retryRead(() => assets.fetch(new Request(target, { method: request.method })));
+    retryRead(() => assets.fetch(new Request(target, { method: request.method })), pageRetryDelays);
   let file: Response | undefined;
   let flightRevision: string | undefined;
   try {
@@ -375,7 +413,7 @@ async function web(request: Request, url: URL, env: Bindings) {
     file ??= await readAsset(url);
     if (file.status >= 500) {
       await file.body?.cancel();
-      return pageUnavailable(request, "static assets");
+      return pageUnavailable(request, "static assets", file.status);
     }
   } catch {
     return pageUnavailable(request, "static assets");
