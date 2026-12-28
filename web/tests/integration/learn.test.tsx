@@ -908,3 +908,21 @@ describe("tab restoration", () => {
     expect(button(/Unit 1\s*基本構文\s*0 \/ 1問/)).toBeEnabled();
   });
 });
+
+it("saves a disconnected submission locally and never reports a correct result before grading", async () => {
+  const { IDBFactory } = await import("fake-indexeddb");
+  vi.stubGlobal("indexedDB", new IDBFactory());
+  const online = vi.spyOn(navigator, "onLine", "get").mockReturnValue(true);
+  const { user } = await start();
+  online.mockReturnValue(false);
+  act(() => window.dispatchEvent(new Event("offline")));
+  await user.type(input(), graded.model);
+  await user.click(button("答え合わせ"));
+  expect(await screen.findByText(/採点を待つ間も学習を続けられます/)).toBeVisible();
+  expect(input()).toHaveAttribute("readonly");
+  expect(api).toHaveBeenCalledTimes(1);
+  await user.click(button("結果を見る"));
+  expect(await screen.findByRole("heading", { name: "学習結果" })).toBeVisible();
+  expect(screen.queryByText("全1問正解")).not.toBeInTheDocument();
+  expect(screen.getByText(/保留中の解答を採点します/)).toBeVisible();
+});

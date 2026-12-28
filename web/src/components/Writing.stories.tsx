@@ -241,3 +241,16 @@ export const ControlEngineering: Story = {
     await expect(canvas.getByText(args.result?.explanation ?? "")).toBeVisible();
   },
 };
+
+export const PendingOffline: Story = {
+  args: { pending: true, submittedAnswer: correct.model, onRetry: fn() },
+  play: async ({ args, canvas, userEvent }) => {
+    await expect(canvas.getByRole("status")).toHaveTextContent("解答を端末に保存しました");
+    await expect(canvas.getByRole("textbox")).toHaveValue(correct.model);
+    await expect(canvas.getByRole("textbox")).toHaveAttribute("readonly");
+    await userEvent.click(canvas.getByRole("button", { name: "同期を試す" }));
+    await expect(args.onRetry).toHaveBeenCalledOnce();
+    await userEvent.click(canvas.getByRole("button", { name: "次へ" }));
+    await expect(args.onNext).toHaveBeenCalledOnce();
+  },
+};

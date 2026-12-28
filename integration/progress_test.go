@@ -212,16 +212,23 @@ func TestIntegrationAttemptPruningIsBounded(t *testing.T) {
 	const seed = `
 INSERT INTO question_attempts (user_id, question_id, attempt_id, correct, method, created_at)
 VALUES (?, ?, UNHEX(REPLACE(?, '-', '')), 1, 'exact', TIMESTAMPADD(HOUR, ?, UTC_TIMESTAMP(6)))`
+	const delayedID = "5f2d763b-2cb0-4eed-a983-f35ef6853946"
+	if _, err := db.ExecContext(ctx, seed, testSub, question, delayedID, -7*24); err != nil {
+		t.Fatal(err)
+	}
 	expired := make([]string, 17)
 	for i := range expired {
 		expired[i] = fmt.Sprintf("b78c77a1-0e30-4600-a932-%012x", i)
-		if _, err := db.ExecContext(ctx, seed, testSub, question, expired[i], -25-i); err != nil {
+		if _, err := db.ExecContext(ctx, seed, testSub, question, expired[i], -9*24-i); err != nil {
 			t.Fatal(err)
 		}
 	}
 
 	if _, err := s.Record(ctx, testSub, question, store.Attempt{ID: "5f2d763b-2cb0-4eed-a983-f35ef6853944", Method: "reject"}, day+1); err != nil {
 		t.Fatal(err)
+	}
+	if got, err := s.Replay(ctx, testSub, question, delayedID); err != nil || !got.Replayed {
+		t.Fatalf("receipt must survive the offline sync window, got %+v, %v", got, err)
 	}
 	for _, id := range expired[1:] {
 		if _, err := s.Replay(ctx, testSub, question, id); !errors.Is(err, sql.ErrNoRows) {

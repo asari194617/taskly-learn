@@ -3,6 +3,7 @@
     "includes": [
       "src/**",
       "worker/**",
+      "scripts/**",
       ".storybook/**",
       "tests/**",
       "*.ts",

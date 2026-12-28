@@ -104,7 +104,7 @@ INSERT INTO question_attempts (user_id, question_id, attempt_id, correct, method
 VALUES (?, ?, UNHEX(REPLACE(?, '-', '')), ?, ?, UTC_TIMESTAMP(6))`
 
 const pruneAttemptsSQL = `
-DELETE FROM question_attempts WHERE created_at < UTC_TIMESTAMP(6) - INTERVAL 24 HOUR
+DELETE FROM question_attempts WHERE created_at < UTC_TIMESTAMP(6) - INTERVAL 8 DAY
 ORDER BY created_at LIMIT 16`
 
 type querier interface {
