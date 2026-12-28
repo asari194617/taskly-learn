@@ -82,7 +82,11 @@ export const Checking: Story = {
 };
 
 export const Correct: Story = {
-  args: { result: correct },
+  args: {
+    result: { ...correct, method: "alternative" },
+    submittedAnswer: "This graph relates temperature to time.",
+    vocabulary: [{ term: "relationship", meaning: "関係" }],
+  },
   play: async ({ canvas, userEvent, args }) => {
     await expect(canvas.getByText("正解！")).toBeVisible();
     await expect(canvas.getByText(correct.model)).toBeVisible();
@@ -95,18 +99,33 @@ export const Correct: Story = {
 
 export const Incorrect: Story = {
   args: {
-    index: 3,
-    nextLabel: "復習へ進む",
-    result: { ...correct, correct: false, method: "ai" },
+    index: 1,
+    prompt: "予備のポンプは故障しているようだ。",
+    submittedAnswer: "It looks like the spare pomp out of order.",
+    vocabulary: [{ term: "out of order", meaning: "故障している" }],
+    result: {
+      correct: false,
+      method: "ai",
+      model: "It looks like the spare pump is out of order.",
+    },
   },
-  play: async ({ canvas, userEvent, args }) => {
+  play: async ({ canvas, canvasElement, userEvent, args }) => {
     await expect(canvas.getByText("不正解")).toBeVisible();
     await expect(canvas.getByText("AI判定")).toBeVisible();
-    await expect(canvas.getByText(correct.model)).toBeVisible();
+    await expect(canvas.getByText("pump")).toBeVisible();
+    await expect(canvasElement.querySelector(".writing-example")).toHaveTextContent(
+      args.result?.model ?? "",
+    );
+    await expect(canvas.getAllByRole("mark").map((mark) => mark.textContent)).toEqual([
+      "pump",
+      "is",
+    ]);
+    await expect(canvas.getByText("pump")).toHaveStyle({ textDecorationStyle: "dotted" });
+    await expect(canvas.queryByRole("button", { name: "out of order" })).not.toBeInTheDocument();
     await expect(canvas.queryByText("解説")).not.toBeInTheDocument();
     await expect(canvas.queryByText("別解")).not.toBeInTheDocument();
     await expect(canvas.queryByText("正解するまで解き直します。")).not.toBeInTheDocument();
-    await userEvent.click(canvas.getByRole("button", { name: "復習へ進む" }));
+    await userEvent.click(canvas.getByRole("button", { name: "次へ" }));
     await expect(args.onNext).toHaveBeenCalledOnce();
   },
 };
