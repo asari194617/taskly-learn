@@ -39,6 +39,12 @@ export const Question: Story = {
     const submit = canvas.getByRole("button", { name: "答え合わせ" });
     await expect(submit).toBeDisabled();
     const input = canvas.getByRole("textbox", { name: "あなたの解答" });
+    const unfocusedBorder = getComputedStyle(input).borderColor;
+    await userEvent.tab();
+    await expect(input).toHaveFocus();
+    const focusedStyle = getComputedStyle(input);
+    await expect(focusedStyle.outlineColor).toBe("rgba(0, 0, 0, 0)");
+    await expect(focusedStyle.borderColor).not.toBe(unfocusedBorder);
     await userEvent.type(input, "  {Enter}　");
     await expect(submit).toBeDisabled();
     await userEvent.type(input, correct.model);

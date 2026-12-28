@@ -228,6 +228,8 @@
 .writing textarea:focus {
   border-color: var(--teal);
   background: var(--surface);
+  /* Keep the outline available in forced-colors mode. */
+  outline-color: transparent;
 }
 .writing-exercise[data-keyboard] {
   min-height: var(--writing-flow-height);
