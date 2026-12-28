@@ -46,6 +46,8 @@ Linux amd64、systemd、Docker Compose v2.33.1 以降、curl 7.84 以降、git�
 
 `202612280900_question_attempts.sql` を含む版を初めて配備する前に、タイマーを停止し、配備が完了した状態で初期設定の手順1を再実行して `apply.sh` を更新する。新しい表への権限はマイグレーション適用後に付与される。更新前の API は既存の表を引き続き使用できる。
 
+`202612280902_grading_cache.sql` を含む版を初めて配備する前に、初期設定の手順1を再実行して `deploy/database.sh` を更新する。採点キャッシュへの書き込み権限はマイグレーション適用後に付与される。
+
 ## 配備完了を確認するホスト更新
 
 新しい Actions の初回実行前に配備と定期バックアップのタイマーを停止し、両サービスの終了を確認してから初期設定の手順1を再実行する。`compose.production.yaml`、`deploy/apply.sh`、`deploy/backup.sh`、本番の `taskly-learn.service` を更新し、`deployment/` を管理者所有のモード 0755 で用意する。稼働中の API はそのままにして、タイマーを再開する。
@@ -74,6 +76,7 @@ Linux amd64、systemd、Docker Compose v2.33.1 以降、curl 7.84 以降、git�
 | --- | --- |
 | `learn.question_progress`、`learn.question_daily` | INSERT、UPDATE |
 | `learn.question_attempts`（対応するマイグレーションがある場合） | INSERT、DELETE |
+| `learn.grading_cache`（対応するマイグレーションがある場合） | INSERT、UPDATE、DELETE |
 | `learn.learn_sessions` | INSERT、UPDATE、DELETE |
 
 空いている側の API を起動し、リビジョンと、ホスト内から中継トークンと送信元 IP を付けて呼ぶ `/internal/ready` の応答 `{"status":"ok"}` を確認する。ゲートウェイを graceful reload してから、同じ検査をゲートウェイ経由で繰り返す。切り替え後は旧ワーカーの処理が終わるまで41秒待って旧 API を停止し、`current` を更新する。切り替え検査に失敗した場合は旧 API に経路を戻す。公開経路 `/learn/internal/ready` は常に 404 とする。旧版への復旧時など、セッション用マイグレーションを含まないリリースに限り旧版の教材 API で検証する。旧 API が移行中も稼働できるよう、列の削除などは対応コードの配備と分ける。秘密情報を含む `private/`、DB ダンプと Atlas ログを含む `backups/` は管理者のみ参照できる。定期的にディスク使用量と復旧に必要な世代を確認する。

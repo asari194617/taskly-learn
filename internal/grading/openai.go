@@ -2,9 +2,11 @@ package grading
 
 import "encoding/json"
 
+const openAIModel = "gpt-6-luna"
+
 func openAIPayload(input string) map[string]any {
 	return map[string]any{
-		"model": "gpt-6-luna", "service_tier": "fast", "store": false, "max_output_tokens": 80,
+		"model": openAIModel, "service_tier": "fast", "store": false, "max_output_tokens": 80,
 		"reasoning":    map[string]string{"effort": "none"},
 		"instructions": instructions, "input": input,
 		"text": map[string]any{"format": map[string]any{
