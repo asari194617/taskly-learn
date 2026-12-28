@@ -7,7 +7,7 @@ const meta = {
   component: VocabularyQuiz,
   args: {
     unit: "Unit 11　期末対策｜技術英文の読解・和訳",
-    total: 5,
+    exerciseTotal: 5,
     terms: [
       { term: "chamber", meaning: "槽、装置内の空間" },
       { term: "switch off", meaning: "電源が切れる、停止する" },
@@ -38,7 +38,8 @@ export const MissedWords: Story = {
     await userEvent.click(canvas.getByRole("button", { name: "〜未満に、〜を下回って" }));
 
     await expect(canvas.getByRole("heading", { name: "間違えた単語の訳" })).toHaveFocus();
-    await expect(progress).toHaveAttribute("value", "2");
+    await expect(progress).toHaveAttribute("value", "0");
+    await expect(canvas.getByText("3語中 2語正解")).toBeVisible();
     await expect(canvas.getByText("3問中 2問正解")).toBeVisible();
     await expect(canvas.getByText("chamber")).toHaveAttribute("lang", "en");
     await expect(canvas.getByText("槽、装置内の空間")).toBeVisible();
@@ -48,7 +49,8 @@ export const MissedWords: Story = {
     await userEvent.click(review());
     await expect(canvas.getByRole("heading", { name: "chamber" })).toHaveFocus();
     await expect(progress).toHaveAttribute("max", "5");
-    await expect(progress).toHaveAttribute("value", "2");
+    await expect(progress).toHaveAttribute("value", "0");
+    await expect(canvas.getByText("3語中 2語正解")).toBeVisible();
     await userEvent.click(canvas.getByRole("button", { name: "電源が切れる、停止する" }));
     await expect(args.onStart).not.toHaveBeenCalled();
     await userEvent.click(review());

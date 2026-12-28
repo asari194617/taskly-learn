@@ -444,9 +444,9 @@ describe("vocabulary in practice", () => {
 
   it("reviews missed translations before showing the first exercise", async () => {
     const { user } = await open({ subjects: [readingSubject] });
-    await user.click(button("学習をはじめる"));
+    await user.click(button(/Unit 1\s*技術英文の読解\s*0 \/ 1問/));
     const progress = () => screen.getByRole("progressbar", { name: "演習の進捗" });
-    expect(progress()).toHaveAttribute("max", "3");
+    expect(progress()).toHaveAttribute("max", "1");
     expect(progress()).toHaveAttribute("value", "0");
     expect(screen.getByRole("heading", { name: "chamber" })).toHaveFocus();
     expect(screen.queryByRole("radio")).not.toBeInTheDocument();
@@ -455,6 +455,7 @@ describe("vocabulary in practice", () => {
     expect(progress()).toHaveAttribute("value", "0");
     await user.click(button("電源が切れる"));
     expect(screen.getByRole("heading", { name: "間違えた単語の訳" })).toHaveFocus();
+    expect(screen.getByText("2語中 1語正解")).toBeVisible();
     expect(screen.getByText("2問中 1問正解")).toBeVisible();
     expect(screen.getByText("槽", { exact: true })).toBeVisible();
     expect(screen.queryByText("switch off")).not.toBeInTheDocument();
@@ -463,8 +464,8 @@ describe("vocabulary in practice", () => {
     expect(screen.getByRole("heading", { name: "chamber" })).toHaveFocus();
     await user.click(button("槽"));
     expect(screen.getByRole("heading", { name: "技術英文の読解" })).toHaveFocus();
-    expect(progress()).toHaveAttribute("max", "3");
-    expect(progress()).toHaveAttribute("value", "2");
+    expect(progress()).toHaveAttribute("max", "1");
+    expect(progress()).toHaveAttribute("value", "0");
 
     const chamber = button("chamber");
     await user.tab();
@@ -494,7 +495,7 @@ describe("vocabulary in practice", () => {
     await user.click(button("槽"));
     await user.click(button("電源が切れる"));
     expect(screen.getByRole("heading", { name: "技術英文の読解" })).toHaveFocus();
-    expect(screen.getByRole("progressbar", { name: "演習の進捗" })).toHaveAttribute("value", "2");
+    expect(screen.getByRole("progressbar", { name: "演習の進捗" })).toHaveAttribute("value", "0");
     expect(api).toHaveBeenCalledTimes(1);
   });
 

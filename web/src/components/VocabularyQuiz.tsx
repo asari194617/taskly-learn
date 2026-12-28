@@ -27,14 +27,14 @@ function buildQuestions(terms: VocabularyTerm[]) {
 export function VocabularyQuiz({
   unit,
   terms,
-  total,
+  exerciseTotal,
   onAnswer,
   onClose,
   onStart,
 }: {
   unit: string;
   terms: VocabularyTerm[];
-  total: number;
+  exerciseTotal: number;
   onAnswer?: (correct: boolean) => void;
   onClose: () => void;
   onStart: () => void;
@@ -75,9 +75,12 @@ export function VocabularyQuiz({
 
   return (
     <div className="writing vocabulary-quiz">
-      <PracticeProgress correct={correct} total={total} onClose={onClose} />
+      <PracticeProgress correct={0} total={exerciseTotal} onClose={onClose} />
       <p className="writing-unit">{unit}</p>
       <h1>単語を確認</h1>
+      <p className="vocabulary-progress">
+        {terms.length}語中 {correct}語正解
+      </p>
       {question ? (
         <section key={question.term} className="vocabulary-question" aria-label="単語ミニ問題">
           <h2 ref={termHeading} tabIndex={-1} lang="en">

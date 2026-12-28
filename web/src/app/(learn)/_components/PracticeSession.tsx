@@ -166,13 +166,11 @@ function PracticeRun({ children, query }: { children: ReactNode; query: string }
   const waiting = pending && !disconnected && !sync.deferred;
   const lastQuestion = index + 1 === questions.length;
   const needsReview = missed.length > 0 || result?.correct === false;
-  const vocabularyTotal = selection?.preparation?.length ?? 0;
   const progress = {
     correct:
-      (prepared ? vocabularyTotal : 0) +
       [...answered.values()].filter((entry) => entry === true).length +
       (question && result?.correct && answered.get(question.id) !== true ? 1 : 0),
-    total: (selection?.questions.length ?? 0) + vocabularyTotal,
+    total: selection?.questions.length ?? 0,
   };
 
   useEffect(() => {
