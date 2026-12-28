@@ -1,3 +1,4 @@
+import { isLessonMediaPath } from "../src/lib/lesson-media";
 import type { InferEnv } from "cf/config";
 import type config from "../cloudflare.config";
 import { apiOrigin, siteOrigin } from "../src/lib/origins";
@@ -379,9 +380,10 @@ async function authorizePage(request: Request, env: Bindings, admin: boolean) {
 async function web(request: Request, url: URL, env: Bindings) {
   if (url.pathname.startsWith("/auth/")) return auth(request, url, env);
   if (request.method !== "GET" && request.method !== "HEAD") return methodNotAllowed("GET, HEAD");
-  const immutable = versionedStatic.test(url.pathname);
+  const versioned = versionedStatic.test(url.pathname);
+  const immutable = versioned || isLessonMediaPath(url.pathname);
   // The namespace also holds protected flight data. Only the Worker can request it.
-  if (url.pathname.startsWith("/__learn/") && !immutable) return failure(404, "not_found");
+  if (url.pathname.startsWith("/__learn/") && !versioned) return failure(404, "not_found");
   if (!immutable && !publicAsset(url.pathname)) {
     const denied = await authorizePage(request, env, url.pathname.startsWith("/admin"));
     if (denied) return denied;

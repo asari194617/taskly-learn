@@ -123,6 +123,8 @@ func TestIntegrationWriting(t *testing.T) {
 		store.Exercise
 		ID, Prompt, Hint string
 		Required         bool
+		GeneralChoice    bool
+		Figure           *struct{ Src, Alt string }
 	}
 	var catalog struct {
 		Account struct {
@@ -131,8 +133,8 @@ func TestIntegrationWriting(t *testing.T) {
 		}
 		Progress store.Progress
 		Subjects []struct {
-			ID, Title string
-			Units     []struct {
+			ID, Title, Theme, Icon, Artwork string
+			Units                           []struct {
 				ID, Title  string
 				Questions  []question
 				Vocabulary []store.VocabularyTerm

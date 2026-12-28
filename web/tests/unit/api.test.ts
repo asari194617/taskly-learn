@@ -33,6 +33,46 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+it("validates optional presentation metadata from the catalog", async () => {
+  const figure = { src: "/lesson-media/addition.webp", alt: "数直線" };
+  const exercise = {
+    ...question,
+    format: "reading",
+    passage: "整数の加法",
+    options: ["2", "3"],
+    generalChoice: true,
+    figure,
+  };
+  const newSubject = {
+    ...subject,
+    theme: "blue",
+    icon: "activity",
+    artwork: "/lesson-media/math.jpg",
+    units: [{ ...unit, questions: [exercise] }],
+  };
+  fetchMock.mockResolvedValueOnce(Response.json({ ...auth, subjects: [newSubject] }));
+  expect((await catalog(signal)).subjects).toEqual([newSubject]);
+
+  for (const invalidFigure of [
+    { ...figure, src: "https://example.com/addition.webp" },
+    { ...figure, src: "/lesson-media/../addition.webp" },
+    { ...figure, alt: " " },
+  ]) {
+    fetchMock.mockResolvedValueOnce(
+      Response.json({
+        ...auth,
+        subjects: [
+          {
+            ...newSubject,
+            units: [{ ...unit, questions: [{ ...exercise, figure: invalidFigure }] }],
+          },
+        ],
+      }),
+    );
+    await expect(catalog(signal)).rejects.toThrow(invalid);
+  }
+});
+
 describe("production API", () => {
   it("uses the dedicated endpoint with browser credentials for reading and grading", async () => {
     vi.stubGlobal("location", { origin: "https://learn.taskly.iy0306.com" });

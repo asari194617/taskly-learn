@@ -1,21 +1,20 @@
 import { PencilLine, Play } from "lucide-react";
 import Image from "next/image";
-import waveform from "../assets/control-engineering/waveform.webp";
+import type { SubjectAppearance } from "../lib/learn";
 import { Mascot } from "./Mascot";
 import { ScienceSketches } from "./ScienceSketches";
 import "./Course.css";
 
-type CourseProps = {
+type CourseProps = Pick<SubjectAppearance, "theme" | "artwork"> & {
   subject: string;
   unit?: string;
   started: boolean;
-  controlEngineering?: boolean;
   onStart?: () => void;
 };
 
-export function Course({ subject, unit, started, controlEngineering, onStart }: CourseProps) {
+export function Course({ subject, unit, started, theme, artwork, onStart }: CourseProps) {
   return (
-    <section className="course" data-control={controlEngineering || undefined}>
+    <section className="course" data-theme={theme} data-artwork={artwork ? true : undefined}>
       <div className="course-layout">
         <div className="course-headings">
           <span className="course-badge">
@@ -26,10 +25,10 @@ export function Course({ subject, unit, started, controlEngineering, onStart }: 
           {unit && <h2>{unit}</h2>}
         </div>
         <div className="course-art" aria-hidden="true">
-          {controlEngineering ? (
+          {artwork ? (
             <Image
-              className="course-waveform"
-              src={waveform}
+              className="course-artwork"
+              src={artwork}
               alt=""
               width={620}
               height={320}

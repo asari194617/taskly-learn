@@ -2,14 +2,12 @@
 import Link from "next/link";
 import { VocabularyQuiz } from "../../../components/VocabularyQuiz";
 import { Writing } from "../../../components/Writing";
-import { controlEngineeringId, controlFigures } from "../../../lib/control-figures";
 import { learnPaths } from "../../../lib/learn-routes";
 import { usePractice } from "./PracticeSession";
 
 export function PracticePage() {
   const {
     title,
-    subjectId,
     questions,
     index,
     attempt,
@@ -59,13 +57,9 @@ export function PracticePage() {
         total={questions.length}
         prompt={question.prompt}
         hint={question.hint}
-        format={
-          subjectId === controlEngineeringId && question.format === "reading"
-            ? "choice"
-            : question.format
-        }
+        format={question.generalChoice ? "choice" : question.format}
         passage={question.passage}
-        figure={controlFigures.get(question.id)}
+        figure={question.figure}
         options={question.options}
         vocabulary={question.vocabulary}
         focusHeading={prepared || index > 0 || attempt > 0}

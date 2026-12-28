@@ -64,7 +64,8 @@ export const ControlEngineering: Story = {
   args: {
     subject: "制御工学IB",
     unit: "Unit 1　Pythonとグラフの基礎",
-    controlEngineering: true,
+    theme: "blue",
+    artwork: "/lesson-media/waveform.webp",
   },
   play: async ({ canvas }) => {
     await expect(canvas.getByRole("heading", { level: 1, name: "制御工学IB" })).toBeVisible();

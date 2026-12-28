@@ -2,7 +2,6 @@
 import { CircleHelp, ListChecks } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
-import { controlEngineeringId } from "../../../lib/control-figures";
 import { mastered, nextUnit, stats } from "../../../lib/learn";
 import { studyUnits, unitPracticeHref, unitTitle } from "../../../lib/learn-routes";
 import { CourseCarousel } from "../../../components/CourseCarousel";
@@ -46,7 +45,9 @@ export function StudyPage() {
     return {
       id: item.id,
       subject: item.title,
-      controlEngineering: item.id === controlEngineeringId,
+      theme: item.theme,
+      icon: item.icon,
+      artwork: item.artwork,
       unit: next && unitTitle(current, next.title),
       started:
         stats(

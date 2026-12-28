@@ -1,9 +1,16 @@
 import { capture, dismissGuide, expect, test } from "./fixtures";
 
-test("control engineering supports illustrated practice, grading and review", async ({ page }) => {
+test("control engineering supports illustrated practice, grading and review", async ({
+  context,
+  page,
+}) => {
   await page.goto("/");
   await dismissGuide(page);
-  await page.getByRole("button", { name: "次の教科" }).click();
+  await page.getByRole("button", { name: "教科", exact: true }).click();
+  await page
+    .getByRole("dialog", { name: "教科を選ぶ" })
+    .getByRole("button", { name: "制御工学IB", exact: true })
+    .click();
   await expect(page.getByRole("heading", { name: "制御工学IB" })).toBeVisible();
   await expect(page.getByRole("button", { name: /必修\s*36問/ })).toHaveAttribute(
     "aria-pressed",
@@ -11,7 +18,8 @@ test("control engineering supports illustrated practice, grading and review", as
   );
   await expect(page.getByRole("button", { name: /全問\s*48問/ })).toBeVisible();
   await expect(page.getByRole("button", { name: /磁気浮上系とPD制御/ })).toBeVisible();
-  await capture(page, "control-engineering-course", false);
+  await page.waitForFunction(() => navigator.serviceWorker.controller);
+  await context.setOffline(true);
 
   await page.getByRole("button", { name: /伝達関数と1次系の応答/ }).click();
   const figure = page.getByRole("img", { name: /応答曲線 A、B、C/ });
@@ -21,7 +29,9 @@ test("control engineering supports illustrated practice, grading and review", as
     .poll(() => figure.evaluate((image) => (image as HTMLImageElement).naturalWidth))
     .toBeGreaterThan(0);
   await expect(page.getByRole("progressbar")).toHaveAttribute("max", "3");
-  await capture(page, "control-engineering-practice");
+  await context.setOffline(false);
+  await expect(page.getByRole("complementary", { name: "学習の同期" })).toHaveCount(0);
+  await capture(page, "content-illustrated-practice");
 
   await page.getByRole("radio", { name: "曲線 B", exact: true }).check();
   await page.getByRole("button", { name: "答え合わせ" }).click();

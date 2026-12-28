@@ -6,6 +6,7 @@ test.describe("guest", () => {
   test("login and logout switch both the page and API session", async ({ page, subject }) => {
     await page.goto("/");
     await expect(page).toHaveURL(/\/login$/);
+    await expect(page).toHaveTitle("Taskly Learn | 教科別の演習と復習");
     for (const path of ["/api/catalog", "/api/admin"]) {
       expect((await page.request.get(path)).status()).toBe(401);
     }

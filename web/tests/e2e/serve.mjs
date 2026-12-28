@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { createServer, request } from "node:http";
 import { extname, resolve, sep } from "node:path";
+import { isLessonMediaPath } from "../../src/lib/lesson-media.ts";
 
 const root = resolve("out");
 const types = {
@@ -9,6 +10,8 @@ const types = {
   ".html": "text/html; charset=utf-8",
   ".svg": "image/svg+xml",
   ".webp": "image/webp",
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
   ".woff2": "font/woff2",
   ".txt": "text/plain; charset=utf-8",
 };
@@ -68,6 +71,7 @@ createServer(async (req, res) => {
     if (!path.startsWith(root + sep)) return res.writeHead(404).end();
     if (
       !path.startsWith(resolve(root, "_next/static") + sep) &&
+      !isLessonMediaPath(pathname) &&
       path !== resolve(root, "login.html") &&
       path !== resolve(root, "icon.svg") &&
       path !== resolve(root, "learn-offline-sw.js")

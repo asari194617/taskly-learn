@@ -1,9 +1,10 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import { useState } from "react";
 import { expect, fn, within } from "storybook/test";
+import type { ComponentProps } from "react";
 import { CourseCarousel } from "./CourseCarousel";
 
-const courses = [
+const courses: ComponentProps<typeof CourseCarousel>["courses"] = [
   {
     id: "science-english",
     subject: "科学技術英語",
@@ -15,7 +16,9 @@ const courses = [
     id: "control-engineering-1b",
     subject: "制御工学IB",
     unit: "Unit 1　Pythonとグラフの基礎",
-    controlEngineering: true,
+    theme: "blue",
+    icon: "activity",
+    artwork: "/lesson-media/waveform.webp",
     started: false,
     onStart: fn(),
   },
