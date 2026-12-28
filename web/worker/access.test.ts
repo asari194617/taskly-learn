@@ -472,20 +472,40 @@ it("serves immutable assets from a retained deployment without a session", async
   expect(backend).not.toHaveBeenCalled();
 });
 
-it("keeps an open lesson on its deployment's flight data after checking its session", async () => {
+it.each(["/practice.txt", "/practice/__next._tree.txt"])(
+  "identifies the retained deployment that served %s after checking the session",
+  async (path) => {
+    const revision = "b".repeat(40);
+    backend.mockResolvedValue(Response.json({ admin: false }));
+    const headers = { RSC: "1", "X-Deployment-Id": revision };
+    const versioned = `/__learn/${revision}${path}`;
+    const denied = await worker.fetch(open(path, "GET", headers), bindings);
+    expect(denied.status).toBe(303);
+    const direct = await worker.fetch(open(versioned), bindings);
+    expect(direct.status).toBe(404);
+    expect(assets).not.toHaveBeenCalled();
+    const response = await worker.fetch(
+      open(path, "GET", { ...headers, Cookie: session }),
+      bindings,
+    );
+    expect(response.status).toBe(200);
+    expect(response.headers.get("Cache-Control")).toBe("private, no-store");
+    expect(response.headers.get("X-Nextjs-Deployment-Id")).toBe(revision);
+    expect(new URL(assets.mock.calls[0][0].url).pathname).toBe(versioned);
+  },
+);
+
+it("does not label fallback flight data with an unavailable deployment's ID", async () => {
   const revision = "b".repeat(40);
-  backend.mockResolvedValue(Response.json({ admin: false }));
-  const headers = { RSC: "1", "X-Deployment-Id": revision };
-  const denied = await worker.fetch(open("/practice.txt", "GET", headers), bindings);
-  expect(denied.status).toBe(303);
-  const direct = await worker.fetch(open(`/__learn/${revision}/practice.txt`), bindings);
-  expect(direct.status).toBe(404);
-  expect(assets).not.toHaveBeenCalled();
+  assets.mockResolvedValueOnce(new Response(null, { status: 404 }));
   const response = await worker.fetch(
-    open("/practice.txt", "GET", { ...headers, Cookie: session }),
+    open("/login.txt", "GET", { RSC: "1", "X-Deployment-Id": revision }),
     bindings,
   );
   expect(response.status).toBe(200);
-  expect(response.headers.get("Cache-Control")).toBe("private, no-store");
-  expect(new URL(assets.mock.calls[0][0].url).pathname).toBe(`/__learn/${revision}/practice.txt`);
+  expect(response.headers.has("X-Nextjs-Deployment-Id")).toBe(false);
+  expect(assets.mock.calls.map(([request]) => new URL(request.url).pathname)).toEqual([
+    `/__learn/${revision}/login.txt`,
+    "/login.txt",
+  ]);
 });
