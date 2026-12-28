@@ -46,21 +46,63 @@ function failure(status: number, grading: boolean) {
   return "採点できませんでした。もう一度送信してください。";
 }
 
-async function request(
+type Submission = {
+  accountId: string;
+  questionId: string;
+  answer: string;
+  attemptId?: string;
+  answeredAt?: string;
+};
+
+const retryDelay = 500;
+
+function waitToRetry(signal: AbortSignal) {
+  return new Promise<void>((resolve) => {
+    const done = () => {
+      clearTimeout(timer);
+      signal.removeEventListener("abort", done);
+      resolve();
+    };
+    const timer = setTimeout(done, retryDelay);
+    signal.addEventListener("abort", done, { once: true });
+  });
+}
+
+async function request(signal: AbortSignal, submission?: Submission) {
+  const timeout = submission ? 25_000 : 10_000;
+  const started = performance.now();
+  try {
+    return await requestOnce(signal, submission, timeout);
+  } catch (error) {
+    // Only retry fast failures. Slow failures go through the existing offline and sync paths.
+    // Reuse the original attempt ID so a lost grading response cannot count twice.
+    if (
+      signal.aborted ||
+      !navigator.onLine ||
+      (submission && !submission.attemptId) ||
+      !(error instanceof RequestFailed) ||
+      error.retryAfter > 0 ||
+      !(error.network || [502, 503, 504].includes(error.status)) ||
+      performance.now() - started > 1500
+    )
+      throw error;
+    await waitToRetry(signal);
+    if (!navigator.onLine && !signal.aborted) throw error;
+    return requestOnce(signal, submission, Math.max(0, timeout - (performance.now() - started)));
+  }
+}
+
+async function requestOnce(
   signal: AbortSignal,
-  submission?: {
-    accountId: string;
-    questionId: string;
-    answer: string;
-    attemptId?: string;
-    answeredAt?: string;
-  },
+  submission: Submission | undefined,
+  timeout: number,
 ) {
   const controller = new AbortController();
   const cancel = () => controller.abort();
   if (signal.aborted) cancel();
   signal.addEventListener("abort", cancel, { once: true });
-  const timer = setTimeout(cancel, submission ? 25_000 : 10_000);
+  if (timeout <= 0) cancel();
+  const timer = setTimeout(cancel, timeout);
 
   let response: Response;
   let data: unknown;

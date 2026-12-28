@@ -849,8 +849,8 @@ test("completing a required unit advances the starting point and all mode includ
   await expect(button(page, /Unit 1 基本構文 5 \/ 12問/)).toBeVisible();
 });
 
-test("a transient catalog outage can be retried without refreshing", async ({ page }) => {
-  await page.route("**/api/catalog", (route) => route.abort(), { times: 1 });
+test("a continued catalog outage can be retried without refreshing", async ({ page }) => {
+  await page.route("**/api/catalog", (route) => route.abort(), { times: 2 });
   await page.goto("/");
   await expect(page.getByRole("main").getByRole("alert")).toHaveText(/通信できませんでした/);
   await expect(guide(page)).toHaveCount(0);
@@ -860,7 +860,7 @@ test("a transient catalog outage can be retried without refreshing", async ({ pa
   await expect(button(page, /Unit 1 基本構文/)).toBeVisible();
 });
 
-test("retrying after a lost grading response counts one attempt", async ({ page }) => {
+test("recovering a lost grading response automatically counts one attempt", async ({ page }) => {
   await start(page);
   await field(page).fill(model);
   await page.route(
@@ -873,12 +873,11 @@ test("retrying after a lost grading response counts one attempt", async ({ page 
     },
     { times: 1 },
   );
-  await button(page, "答え合わせ").click();
-  await expect(page.getByRole("main").getByRole("status")).toContainText("解答を端末に保存");
   const retry = page.waitForResponse("**/api/check");
-  await button(page, "同期を試す").click();
+  await button(page, "答え合わせ").click();
   expect(await (await retry).json()).toMatchObject({ replayed: true, correct: true });
   await expect(page.getByRole("heading", { name: "正解！" })).toBeVisible();
+  await expect(page.getByText(/端末に保存した教材を表示/)).toHaveCount(0);
   const catalog = await (await page.request.get("/api/catalog")).json();
   const saved = catalog.progress["se-1-1"];
   expect(saved.correct).toBe(1);

@@ -198,12 +198,14 @@ describe("catalog", () => {
     await expect(catalog(signal)).rejects.toThrow(invalid);
   });
 
-  it("distinguishes empty courses from temporary outages", async () => {
+  it("distinguishes empty courses from continued temporary outages", async () => {
     fetchMock
       .mockResolvedValueOnce(Response.json({ ...auth, subjects: [] }))
+      .mockResolvedValueOnce(new Response("", { status: 503 }))
       .mockResolvedValueOnce(new Response("", { status: 503 }));
     await expect(catalog(signal)).rejects.toThrow(/教材がありません/);
     await expect(catalog(signal)).rejects.toThrow(/教材を読み込めません/);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
   });
 });
 
@@ -305,6 +307,64 @@ describe("check", () => {
 });
 
 describe("transport", () => {
+  it("recovers a catalog read after a brief gateway failure", async () => {
+    fetchMock
+      .mockResolvedValueOnce(new Response(null, { status: 502 }))
+      .mockResolvedValueOnce(Response.json({ ...auth, subjects: [subject] }));
+    await expect(catalog(signal)).resolves.toEqual({ ...auth, subjects: [subject] });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("replays a grading request with the same ID and answer after a lost response", async () => {
+    const attemptId = crypto.randomUUID();
+    const answeredAt = "2026-12-28T06:30:00Z";
+    fetchMock
+      .mockRejectedValueOnce(new TypeError("connection closed"))
+      .mockResolvedValueOnce(Response.json({ ...solution, replayed: true }));
+    await expect(
+      check(account.id, question.id, solution.model, signal, attemptId, answeredAt),
+    ).resolves.toEqual(solution);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    const [path, first] = fetchMock.mock.calls[0];
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      2,
+      path,
+      expect.objectContaining({ method: "POST", headers: first?.headers, body: first?.body }),
+    );
+    expect(JSON.parse(String(first?.body))).toMatchObject({ attemptId, answeredAt });
+  });
+
+  it("respects a server retry delay", async () => {
+    fetchMock.mockResolvedValueOnce(
+      new Response(null, { status: 503, headers: { "Retry-After": "2" } }),
+    );
+    await expect(catalog(signal)).rejects.toMatchObject({ status: 503, retryAfter: 2000 });
+    expect(fetchMock).toHaveBeenCalledOnce();
+  });
+
+  it("does not retry when the browser is offline", async () => {
+    const online = vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+    try {
+      fetchMock.mockRejectedValueOnce(new TypeError("connection closed"));
+      await expect(catalog(signal)).rejects.toMatchObject({ network: true });
+      expect(fetchMock).toHaveBeenCalledOnce();
+    } finally {
+      online.mockRestore();
+    }
+  });
+
+  it("cancels a retry before sending a second request", async () => {
+    vi.useFakeTimers();
+    const stop = new AbortController();
+    fetchMock.mockResolvedValueOnce(new Response(null, { status: 502 }));
+    const rejected = expect(catalog(stop.signal)).rejects.toThrow(/通信を中止/);
+    await vi.advanceTimersByTimeAsync(10);
+    stop.abort();
+    await rejected;
+    expect(fetchMock).toHaveBeenCalledOnce();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
   it("never exposes network or parsing diagnostics", async () => {
     fetchMock
       .mockRejectedValueOnce(new TypeError("internal host"))
