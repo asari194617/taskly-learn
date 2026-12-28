@@ -24,8 +24,8 @@ test("the admin menu opens aggregate data without exposing the origin token", as
   expect(report.subjects[0].units[0]).toEqual({
     id: "se-1",
     title: "基本構文",
-    total: 10,
-    required: 4,
+    total: 12,
+    required: 5,
   });
 
   await expect(page.getByRole("heading", { level: 1, name: "管理画面" })).toBeVisible();
@@ -35,7 +35,7 @@ test("the admin menu opens aggregate data without exposing the origin token", as
   await expect(page.getByRole("rowheader", { name: "関係代名詞" })).toBeVisible();
   const logout = page.getByRole("button", { name: "ログアウト" });
   await expect(logout).toBeVisible();
-  await expect(page.getByRole("row", { name: /合計 44問 93問/ })).toBeVisible();
+  await expect(page.getByRole("row", { name: /合計 55問 115問/ })).toBeVisible();
   await expect(page.locator('meta[name="robots"]').first()).toHaveAttribute("content", /noindex/);
   await capture(page, "admin");
 

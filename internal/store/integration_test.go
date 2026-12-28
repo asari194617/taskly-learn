@@ -61,12 +61,24 @@ func TestIntegrationStore(t *testing.T) {
 			}
 		}
 		terms += len(unit.Vocabulary)
-		if unit.ID != fmt.Sprintf("se-%d", i+1) || len(unit.Questions) != sizes[i] {
+		if unit.ID != fmt.Sprintf("se-%d", i+1) || len(unit.Questions) != sizes[i]+2 {
 			t.Fatalf("unit %d = %q, questions = %d", i+1, unit.ID, len(unit.Questions))
 		}
+		exerciseNumber := 0
 		for j, question := range unit.Questions {
-			if question.ID != fmt.Sprintf("%s-%d", unit.ID, j+1) || question.Required != (j < 4) {
-				t.Errorf("%s question %d = %q, required = %t", unit.ID, j+1, question.ID, question.Required)
+			var expectedID string
+			switch j {
+			case 2:
+				expectedID = unit.ID + "-vocab-1"
+			case 6:
+				expectedID = unit.ID + "-vocab-2"
+			default:
+				exerciseNumber++
+				expectedID = fmt.Sprintf("%s-%d", unit.ID, exerciseNumber)
+			}
+			vocabulary := j == 2 || j == 6
+			if question.ID != expectedID || question.Required != (j < 5) || question.GeneralChoice != vocabulary {
+				t.Errorf("%s question %d = %q, required = %t, generalChoice = %t", unit.ID, j+1, question.ID, question.Required, question.GeneralChoice)
 			}
 			solution, err := s.Solution(ctx, question.ID)
 			if err != nil {
@@ -87,9 +99,12 @@ func TestIntegrationStore(t *testing.T) {
 				format = "composition"
 			case 10:
 				format = "reading"
-				if j%2 == 1 {
+				if exerciseNumber%2 == 0 {
 					format = "translation"
 				}
+			}
+			if vocabulary {
+				format = "reading"
 			}
 			if question.Format != format || ((format == "grammar" || format == "reading" || format == "translation") && question.Passage == "") {
 				t.Errorf("exercise %s has wrong format or missing passage: %+v", question.ID, question.Exercise)

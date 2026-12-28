@@ -515,10 +515,10 @@ for (const width of [320, 375]) {
     await page.goto("/");
     await dismissGuide(page);
     await page.evaluate(() => document.fonts.ready.then(() => true));
-    const required = button(page, "必修 44問");
-    const all = button(page, "全問 93問");
-    await expect(required.getByText("44問")).toBeVisible();
-    await expect(all.getByText("93問")).toBeVisible();
+    const required = button(page, "必修 55問");
+    const all = button(page, "全問 115問");
+    await expect(required.getByText("55問")).toBeVisible();
+    await expect(all.getByText("115問")).toBeVisible();
     await expect(required).toHaveAttribute("aria-pressed", "true");
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
       width,
@@ -526,7 +526,7 @@ for (const width of [320, 375]) {
     await capture(page, `study-modes-${width}`, false);
     await all.click();
     await expect(all).toHaveAttribute("aria-pressed", "true");
-    await expect(button(page, /Unit 1 基本構文 0 \/ 10問/)).toBeVisible();
+    await expect(button(page, /Unit 1 基本構文 0 \/ 12問/)).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
       width,
     );
@@ -663,7 +663,7 @@ test("keyboard users can reveal hints, submit normalized English and retain prog
   // A learner with account history skips automatic display even on a fresh browser.
   await page.evaluate((id) => localStorage.removeItem(`taskly.learn.guide.seen.${id}`), subject);
   await page.reload();
-  await expect(button(page, /Unit 1 基本構文 1 \/ 4問/)).toBeVisible();
+  await expect(button(page, /Unit 1 基本構文 1 \/ 5問/)).toBeVisible();
   await expect(guide(page)).toHaveCount(0);
   await button(page, "つづきから").click();
   await begin(page);
@@ -730,7 +730,7 @@ test("wrong answers are reviewable on mobile, with length enforcement and no ove
   await page.reload();
   await expect(page.getByText("復習する問題はありません。")).toBeVisible();
   await link(page, "学習").click();
-  await expect(button(page, /Unit 1 基本構文 1 \/ 4問/)).toBeVisible();
+  await expect(button(page, /Unit 1 基本構文 1 \/ 5問/)).toBeVisible();
   await link(page, "学習記録").click();
   await expect(page.getByText("33%")).toBeVisible();
 });
@@ -742,31 +742,57 @@ test("completing a required unit advances the starting point and all mode includ
   const answers = [
     model,
     "This pump appears to be broken.",
+    "曲線",
     "This software allows us to measure vibrations.",
     "Let me check the wiring diagram.",
   ];
   for (const [index, answer] of answers.entries()) {
     await expect(page.getByRole("progressbar")).toHaveAttribute("value", String(index + 1));
-    await field(page).fill(answer);
+    const vocabulary = answer === "曲線";
+    if (vocabulary) {
+      await expect(page.getByRole("heading", { name: "選択問題" })).toBeFocused();
+      await expect(page.getByText("「axis」の日本語の意味を選んでください。")).toBeVisible();
+      await expect(field(page)).toHaveCount(0);
+      await expect(page.getByRole("radio")).toHaveCount(4);
+      await capture(page, "mixed-vocabulary-question");
+      await page.getByRole("radio", { name: answer, exact: true }).check();
+    } else {
+      await field(page).fill(answer);
+    }
     await button(page, "答え合わせ").click();
-    await expect(page.getByRole("heading", { name: "正解！" })).toBeVisible();
-    await button(page, index === answers.length - 1 ? "結果を見る" : "次へ").click();
+    await expect(
+      page.getByRole("heading", { name: vocabulary ? "不正解" : "正解！" }),
+    ).toBeVisible();
+    if (vocabulary) {
+      await expect(page.locator(".writing-example")).toHaveText("軸");
+      await expect(
+        page.getByText("横軸は horizontal axis、縦軸は vertical axis といいます。"),
+      ).toBeVisible();
+      await capture(page, "mixed-vocabulary-feedback");
+    }
+    await button(page, index === answers.length - 1 ? "復習へ進む" : "次へ").click();
   }
+  await expect(page.getByRole("progressbar")).toHaveAttribute("max", "1");
+  await expect(page.getByText("復習", { exact: true })).toBeVisible();
+  await page.getByRole("radio", { name: "軸", exact: true }).check();
+  await button(page, "答え合わせ").click();
+  await expect(page.getByRole("heading", { name: "正解！" })).toBeVisible();
+  await button(page, "結果を見る").click();
   await expect(page).toHaveURL("/practice/result?unit=se-1&remaining=1");
-  await expect(page.getByText("全4問正解")).toBeVisible();
+  await expect(page.getByText("全5問正解")).toBeVisible();
   await capture(page, "routing-result", false);
   await link(page, "学習に戻る").click();
-  await expect(button(page, /Unit 1 基本構文 4 \/ 4問/)).toBeVisible();
+  await expect(button(page, /Unit 1 基本構文 5 \/ 5問/)).toBeVisible();
   await expect(page.getByRole("heading", { name: /Unit 2/ })).toBeVisible();
-  await button(page, /全問 93問/).click();
-  await expect(button(page, /Unit 1 基本構文 4 \/ 10問/)).toBeVisible();
+  await button(page, /全問 115問/).click();
+  await expect(button(page, /Unit 1 基本構文 5 \/ 12問/)).toBeVisible();
   await button(page, /Unit 2 動詞の構文と受動態/).click();
   await begin(page);
-  await expect(page.getByRole("progressbar")).toHaveAttribute("max", "9");
+  await expect(page.getByRole("progressbar")).toHaveAttribute("max", "11");
   await page.reload();
   await button(page, "演習を閉じる").click();
-  await expect(button(page, /全問 93問/)).toHaveAttribute("aria-pressed", "true");
-  await expect(button(page, /Unit 1 基本構文 4 \/ 10問/)).toBeVisible();
+  await expect(button(page, /全問 115問/)).toHaveAttribute("aria-pressed", "true");
+  await expect(button(page, /Unit 1 基本構文 5 \/ 12問/)).toBeVisible();
 });
 
 test("a transient catalog outage can be retried without refreshing", async ({ page }) => {
@@ -776,7 +802,7 @@ test("a transient catalog outage can be retried without refreshing", async ({ pa
   await expect(guide(page)).toHaveCount(0);
   await button(page, "再読み込み").click();
   await dismissGuide(page);
-  await expect(button(page, /必修 44問/)).toHaveAttribute("aria-pressed", "true");
+  await expect(button(page, /必修 55問/)).toHaveAttribute("aria-pressed", "true");
   await expect(button(page, /Unit 1 基本構文/)).toBeVisible();
 });
 
@@ -819,7 +845,7 @@ test("rate limiting preserves the answer and an invalid response cannot award cr
   await button(page, "同期を試す").click();
   await expect(pending).toContainText("解答を端末に保存");
   await button(page, "演習を閉じる").click();
-  await expect(button(page, /Unit 1 基本構文 0 \/ 4問/)).toBeVisible();
+  await expect(button(page, /Unit 1 基本構文 0 \/ 5問/)).toBeVisible();
   await link(page, "学習記録").click();
   await expect(page.getByText("0%", { exact: true })).toBeVisible();
 });
@@ -859,7 +885,7 @@ test("the same account syncs progress between browsers despite unavailable local
     const other = await second.newPage();
     await other.goto("/");
     await dismissGuide(other);
-    await expect(button(other, /Unit 1 基本構文 0 \/ 4問/)).toBeVisible();
+    await expect(button(other, /Unit 1 基本構文 0 \/ 5問/)).toBeVisible();
     await page.addInitScript(() => {
       Object.defineProperty(window, "localStorage", {
         get() {
@@ -881,7 +907,7 @@ test("the same account syncs progress between browsers despite unavailable local
     await begin(page);
     await expect(field(page)).toBeVisible();
     await button(page, "演習を閉じる").click();
-    await expect(button(page, /Unit 1 基本構文 1 \/ 4問/)).toBeVisible();
+    await expect(button(page, /Unit 1 基本構文 1 \/ 5問/)).toBeVisible();
     await expect(guide(page)).toHaveCount(0);
 
     const refresh = Promise.withResolvers<void>();
@@ -932,7 +958,7 @@ test("switching accounts isolates progress and rejects a stale tab submission", 
   await expect(page).toHaveURL(/\/login$/);
   await page.goto("/");
   await dismissGuide(page);
-  await expect(button(page, /Unit 1 基本構文 0 \/ 4問/)).toBeVisible();
+  await expect(button(page, /Unit 1 基本構文 0 \/ 5問/)).toBeVisible();
   const other = await (await page.request.get("/api/catalog")).json();
   expect(other.account.id).toBe(otherID);
   expect(other.progress).toEqual({});
@@ -941,7 +967,7 @@ test("switching accounts isolates progress and rejects a stale tab submission", 
   await page.evaluate(() =>
     window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true })),
   );
-  await expect(button(page, /Unit 1 基本構文 1 \/ 4問/)).toBeVisible();
+  await expect(button(page, /Unit 1 基本構文 1 \/ 5問/)).toBeVisible();
 });
 
 test("continues studying offline, reopens saved material, and syncs each answer once", async ({

@@ -324,14 +324,14 @@ func TestIntegrationAdmin(t *testing.T) {
 			t.Fatal("unexpected science English curriculum")
 		}
 		for _, unit := range subject.Units {
-			if unit.ID == "" || unit.Title == "" || unit.Required != 4 || unit.Total < unit.Required {
+			if unit.ID == "" || unit.Title == "" || unit.Required != 5 || unit.Total < unit.Required {
 				t.Errorf("unexpected unit: %+v", unit)
 			}
 			total += unit.Total
 			required += unit.Required
 		}
 	}
-	if total != 93 || required != 44 {
+	if total != 115 || required != 55 {
 		t.Fatalf("got %d questions (%d required)", total, required)
 	}
 	for _, value := range []string{testSub, originToken, clientIP, "test-config", model, alternative, "Nonsense."} {
