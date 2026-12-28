@@ -42,7 +42,7 @@ Linux amd64、systemd、Docker Compose v2.30 以降、curl 7.84 以降、git、j
 2. 本番ホストで `sudo /srv/taskly-learn/deploy/protect-memory.sh` を実行する。Docker コンテナは実行中のものにその場で反映し、次回の起動には Compose の予約を使う。systemd の設定は再起動後にも適用される。
 3. ホスト内の `/healthz` が 200、正しい形式の未発行 ID での `/auth/session` が 401 を返すことと、公開側の死活確認とログインへのリダイレクトを確認する。メモリ回収が続く場合は、`sar -W`、`vmstat`、`/proc/pressure/io` と同じ時刻のセッション照会の応答時間を比較する。
 
-元の方針に戻す場合は、以前の Compose ファイルを反映し、`system.slice` と `nginx.service` の `MemoryLow` を適用前の値に戻す。稼働中のコンテナで変更した予約は `docker update --memory-reservation` で適用前の値に戻す。既存のスワップ設定も運用記録に残す。
+元の方針に戻す場合は、以前の Compose ファイルを反映し、`system.slice` と `nginx.service` の `MemoryLow` を適用前の値に戻す。コンテナの以前の予約が正の値なら `docker update --memory-reservation` で復元できる。以前の予約が 0 なら、旧 Compose ファイルでコンテナを再作成すると予約が解除される。MariaDB とゲートウェイの再作成は停止時間を確保して行う。
 
 ## 定常運用
 
