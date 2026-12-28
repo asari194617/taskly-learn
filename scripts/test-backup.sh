@@ -4,6 +4,8 @@ set -euo pipefail
 root=$(mktemp -d)
 trap 'rm -rf -- "$root"' EXIT
 sed 's|^cd /srv/taskly-learn$|cd .|' deploy/backup.sh > "$root/backup.sh"
+mkdir "$root/deploy"
+cp deploy/database.sh "$root/deploy/"
 grep -Fqx 'cd .' "$root/backup.sh"
 cd "$root"
 export REAL_GZIP
@@ -28,7 +30,7 @@ cat > bin/docker <<'STUB'
 set -eu
 echo "$*" >> calls
 [[ "$LEARN_REVISION" == "$(<current)" ]] || exit 1
-[[ "$*" == 'compose -f compose.production.yaml '*'exec -T db '*'mariadb-dump -uroot --single-transaction --databases learn' ]] || exit 1
+[[ "$*" == 'compose --env-file private/mysql/compose.env -f compose.production.yaml '*'run --rm -T --no-deps mysql mysqldump --defaults-file=/run/learn-mysql.cnf --single-transaction --no-tablespaces --set-gtid-purged=OFF --databases learn' ]] || exit 1
 if [[ ${FAIL:-} != empty ]]; then echo "DATA $STAMP"; fi
 [[ ${FAIL:-} != dump ]]
 STUB

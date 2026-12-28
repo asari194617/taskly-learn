@@ -12,6 +12,8 @@ import (
 )
 
 const sessionQuery = "SELECT encrypted_tokens FROM learn_sessions WHERE id_hash = ? AND expires_at > UTC_TIMESTAMP(6)"
+const lockSession = "SELECT encrypted_tokens FROM learn_sessions WHERE id_hash = ? FOR UPDATE"
+const deleteSession = "DELETE FROM learn_sessions WHERE id_hash = ?"
 
 func sessionID(r *http.Request) []byte {
 	c := r.CookiesNamed(sessionCookie)
@@ -83,7 +85,7 @@ func (s *Service) rotate(parent context.Context, id []byte) (credentials, error)
 	if err != nil {
 		// The provider may already have consumed the token on a network error.
 		// Invalidate it before releasing the lock instead of risking family reuse.
-		if _, deleteErr := tx.ExecContext(ctx, "DELETE FROM learn_sessions WHERE id_hash = ?", id); deleteErr != nil || tx.Commit() != nil {
+		if _, deleteErr := tx.ExecContext(ctx, deleteSession, id); deleteErr != nil || tx.Commit() != nil {
 			return credentials{}, errUnavailable
 		}
 		revokeErr := s.revoke(ctx, old.Refresh)
@@ -109,13 +111,26 @@ func (s *Service) endSession(ctx context.Context, r *http.Request) (ended bool, 
 	if id == nil {
 		return true, nil
 	}
-	// MariaDB returns the most recently rotated token pair atomically.
-	t, err := s.read(s.db.QueryRowContext(ctx, "DELETE FROM learn_sessions WHERE id_hash = ? RETURNING encrypted_tokens", id), id)
-	if errors.Is(err, ErrUnauthorized) {
+	// Use the same row lock as rotation so logout revokes the latest token.
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return false, errUnavailable
+	}
+	defer tx.Rollback()
+	var ciphertext []byte
+	err = tx.QueryRowContext(ctx, lockSession, id).Scan(&ciphertext)
+	if errors.Is(err, sql.ErrNoRows) {
 		return true, nil
 	}
 	if err != nil {
-		return false, err
+		return false, errUnavailable
+	}
+	if _, err := tx.ExecContext(ctx, deleteSession, id); err != nil || tx.Commit() != nil {
+		return false, errUnavailable
+	}
+	var t credentials
+	if !s.open(ciphertext, id, &t) {
+		return false, errUnavailable
 	}
 	return true, s.revoke(ctx, t.Refresh)
 }

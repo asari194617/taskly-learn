@@ -5,27 +5,17 @@ x-logging: &rotation
     max-size: 5m
     max-file: "3"
 services:
-  db:
-    image: mariadb:11.8
-    command:
-      - --innodb-buffer-pool-size=64M
-      - --max-connections=30
-      - --performance-schema=OFF
-      - --skip-name-resolve
-    env_file:
-      - path: ./private/db.env
-        format: raw
+  mysql:
+    image: mysql:8.4
+    profiles: [operations]
+    entrypoint: []
     volumes:
-      - data:/var/lib/mysql
+      - ./private/mysql/client.cnf:/run/learn-mysql.cnf:ro
     networks: [database]
-    restart: unless-stopped
-    mem_limit: 320m
-    mem_reservation: 128m
-    healthcheck:
-      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
-      interval: 4s
-      timeout: 4s
-      retries: 30
+    mem_limit: 128m
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
     logging: *rotation
   atlas:
     image: arigaio/atlas:1.4.8-community@sha256:cabe8ac76d58aaba8776e505e3c951adb5238cef8c4f0d91865c5ab5df70d56f
@@ -33,7 +23,7 @@ services:
     # Image sets /atlas mode 0001. Execute as an unprivileged non-owner.
     user: "65532:65532"
     env_file:
-      - path: ./private/atlas.env
+      - path: ./private/mysql/atlas.env
         format: raw
     volumes:
       - ./deploy/atlas.hcl:/atlas.hcl:ro
@@ -65,6 +55,8 @@ services:
     env_file:
       - path: ./private/api.env
         format: raw
+      - path: ./private/mysql/api.env
+        format: raw
     environment:
       LEARN_REVISION: ${LEARN_REVISION:?revision}
       LEARN_DEPLOYED_FILE: /run/taskly-learn/complete
@@ -72,7 +64,10 @@ services:
       GOMEMLIMIT: 90MiB
     ports:
       - "127.0.0.1:3072:8080"
-    networks: [database, outbound]
+    networks:
+      database: {}
+      outbound:
+        gw_priority: 1
     restart: unless-stopped
     mem_limit: 128m
     mem_reservation: 32m
@@ -107,9 +102,8 @@ services:
     mem_limit: 32m
     mem_reservation: 8m
     logging: *rotation
-volumes:
-  data:
 networks:
   database:
-    internal: true
+    external: true
+    name: ${LEARN_MYSQL_NETWORK:?set the shared MySQL network}
   outbound: {}
