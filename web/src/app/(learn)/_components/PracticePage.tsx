@@ -11,6 +11,7 @@ export function PracticePage() {
     questions,
     index,
     attempt,
+    progress,
     preparation,
     prepared,
     begin,
@@ -43,7 +44,13 @@ export function PracticePage() {
   if (preparation?.length && !prepared && !attempt && index === 0) {
     return (
       <main className="frame learn-enter">
-        <VocabularyQuiz unit={title} terms={preparation} onClose={close} onStart={begin} />
+        <VocabularyQuiz
+          unit={title}
+          terms={preparation}
+          total={progress.total}
+          onClose={close}
+          onStart={begin}
+        />
       </main>
     );
   }
@@ -53,8 +60,7 @@ export function PracticePage() {
       <Writing
         key={`${attempt}:${question.id}`}
         unit={title}
-        index={index}
-        total={questions.length}
+        progress={progress}
         prompt={question.prompt}
         hint={question.hint}
         format={question.generalChoice ? "choice" : question.format}

@@ -8,8 +8,7 @@ const meta = {
   component: Writing,
   args: {
     unit: "Unit 1　基本構文",
-    index: 0,
-    total: 4,
+    progress: { correct: 0, total: 4 },
     prompt: "このグラフは時間と温度の関係を示している。",
     hint: "「〜の関係」は the relationship between A and B を使います。",
     busy: false,
@@ -31,7 +30,10 @@ const correct = {
 
 export const Question: Story = {
   play: async ({ canvas, userEvent, args }) => {
-    await expect(canvas.getByRole("progressbar")).toHaveAttribute("value", "1");
+    await expect(canvas.getByRole("progressbar", { name: "演習の進捗" })).toHaveAttribute(
+      "value",
+      "0",
+    );
     await expect(canvas.getByText(args.hint)).not.toBeVisible();
     await userEvent.click(canvas.getByText("ヒント"));
     await expect(canvas.getByText(args.hint)).toBeVisible();
@@ -83,6 +85,7 @@ export const Checking: Story = {
 
 export const Correct: Story = {
   args: {
+    progress: { correct: 1, total: 4 },
     result: { ...correct, method: "alternative" },
     submittedAnswer: "This graph relates temperature to time.",
     vocabulary: [{ term: "relationship", meaning: "関係" }],
@@ -99,7 +102,7 @@ export const Correct: Story = {
 
 export const Incorrect: Story = {
   args: {
-    index: 1,
+    progress: { correct: 1, total: 4 },
     prompt: "予備のポンプは故障しているようだ。",
     submittedAnswer: "It looks like the spare pomp out of order.",
     vocabulary: [{ term: "out of order", meaning: "故障している" }],

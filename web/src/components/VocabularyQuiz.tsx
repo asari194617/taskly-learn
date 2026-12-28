@@ -1,8 +1,9 @@
 "use client";
 
-import { ArrowRight, X } from "lucide-react";
+import { ArrowRight } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { VocabularyTerm } from "../lib/learn";
+import { PracticeProgress } from "./PracticeProgress";
 import "./Vocabulary.css";
 import "./Writing.css";
 
@@ -26,11 +27,13 @@ function buildQuestions(terms: VocabularyTerm[]) {
 export function VocabularyQuiz({
   unit,
   terms,
+  total,
   onClose,
   onStart,
 }: {
   unit: string;
   terms: VocabularyTerm[];
+  total: number;
   onClose: () => void;
   onStart: () => void;
 }) {
@@ -40,6 +43,10 @@ export function VocabularyQuiz({
   const reviewHeading = useRef<HTMLHeadingElement>(null);
   const index = answers.length;
   const question = questions[index];
+  const correctThisRound = answers.filter(
+    (answer, index) => answer === questions[index].meaning,
+  ).length;
+  const correct = terms.length - questions.length + correctThisRound;
 
   useEffect(() => {
     (question ? termHeading : reviewHeading).current?.focus();
@@ -56,19 +63,7 @@ export function VocabularyQuiz({
 
   return (
     <div className="writing vocabulary-quiz">
-      <div className="writing-progress">
-        <button type="button" onClick={onClose} aria-label="演習を閉じる">
-          <X aria-hidden />
-        </button>
-        {question && (
-          <>
-            <progress aria-label="現在の単語" value={index + 1} max={questions.length} />
-            <span>
-              {index + 1} / {questions.length}
-            </span>
-          </>
-        )}
-      </div>
+      <PracticeProgress correct={correct} total={total} onClose={onClose} />
       <p className="writing-unit">{unit}</p>
       <h1>単語を確認</h1>
       {question ? (
@@ -96,12 +91,12 @@ export function VocabularyQuiz({
       ) : (
         <section className="vocabulary-summary">
           <h2 ref={reviewHeading} tabIndex={-1}>
-            {missed.length > 0 ? "間違えた単語の訳" : `全${terms.length}問正解`}
+            {missed.length > 0 ? "間違えた単語の訳" : "単語の確認が完了しました"}
           </h2>
           {missed.length > 0 && (
             <>
               <p>
-                {questions.length}問中 {questions.length - missed.length}問正解
+                {questions.length}問中 {correctThisRound}問正解
               </p>
               <dl className="vocabulary-list">
                 {missed.map(({ term, meaning }) => (
