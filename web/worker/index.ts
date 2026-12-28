@@ -352,6 +352,7 @@ async function web(request: Request, url: URL, env: Bindings) {
   const readAsset = (target: URL) =>
     retryRead(() => assets.fetch(new Request(target, { method: request.method })));
   let file: Response | undefined;
+  let flightRevision: string | undefined;
   try {
     const revision = request.headers.get("X-Deployment-Id");
     if (
@@ -368,6 +369,7 @@ async function web(request: Request, url: URL, env: Bindings) {
         await versioned.body?.cancel();
       } else {
         file = versioned;
+        if (versioned.ok) flightRevision = revision;
       }
     }
     file ??= await readAsset(url);
@@ -379,6 +381,8 @@ async function web(request: Request, url: URL, env: Bindings) {
     return pageUnavailable(request, "static assets");
   }
   const response = new Response(file.body, file);
+  // With deploymentId configured, the static Flight payload omits the ID Next.js checks at navigation.
+  if (flightRevision) response.headers.set("X-Nextjs-Deployment-Id", flightRevision);
   response.headers.set(
     "Cache-Control",
     immutable && file.ok ? "public, max-age=31536000, immutable" : responseHeaders["Cache-Control"],
