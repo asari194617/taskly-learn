@@ -19,16 +19,16 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     services: &database
-      mariadb:
-        image: mariadb:11.8
+      mysql:
+        image: mysql:8.4
         env:
-          MARIADB_DATABASE: learn
-          MARIADB_USER: learn
-          MARIADB_PASSWORD: learn_dev
-          MARIADB_RANDOM_ROOT_PASSWORD: "1"
+          MYSQL_DATABASE: learn
+          MYSQL_USER: learn
+          MYSQL_PASSWORD: learn_dev
+          MYSQL_RANDOM_ROOT_PASSWORD: "1"
         ports: ["3306:3306"]
         options: >-
-          --health-cmd="healthcheck.sh --connect --innodb_initialized"
+          --health-cmd="mysqladmin ping --protocol=tcp -h 127.0.0.1"
           --health-interval=3s --health-timeout=5s --health-retries=30
     steps:
       - &checkout
@@ -56,14 +56,14 @@ jobs:
         if: ${{ !cancelled() }}
         run: go test -race -skip Integration -coverprofile=go-unit.out ./...
       - &migrate
-        name: Apply the versioned schema to MariaDB
+        name: Apply the versioned schema to MySQL
         if: ${{ !cancelled() }}
         id: migrate
         working-directory: .
         run: |
           docker run --rm --network host -v "$GITHUB_WORKSPACE/migrations:/migrations:ro" \
             arigaio/atlas:1.4.8-community@sha256:cabe8ac76d58aaba8776e505e3c951adb5238cef8c4f0d91865c5ab5df70d56f \
-            migrate apply --url 'maria://learn:learn_dev@127.0.0.1:3306/learn' \
+            migrate apply --url 'mysql://learn:learn_dev@127.0.0.1:3306/learn' \
             --dir file:///migrations --tx-mode none
       - name: Go integration tests
         if: ${{ !cancelled() && steps.migrate.outcome == 'success' }}

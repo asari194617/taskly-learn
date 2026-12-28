@@ -30,7 +30,7 @@ const progressSQL = `
 SELECT p.question_id, p.last_correct, p.correct_count, d.epoch_day, d.attempt_count
 FROM question_progress AS p
 JOIN question_daily AS d ON d.user_id = p.user_id AND d.question_id = p.question_id
-WHERE p.user_id = CAST(? AS UNSIGNED)`
+WHERE p.user_id = CAST(CAST(? AS CHAR) AS UNSIGNED)`
 
 const recordSQL = `
 INSERT INTO question_progress (user_id, question_id, last_correct, correct_count)
@@ -47,7 +47,8 @@ func (s *Store) Progress(ctx context.Context, sub string) (Progress, error) {
 	if !validSubject(sub) {
 		return nil, errors.New("invalid account ID")
 	}
-	// An explicit unsigned cast avoids lossy numeric comparisons for large IDs.
+	// Keep the parameter as text until the unsigned cast. MySQL otherwise
+	// infers a signed parameter for CAST(? AS UNSIGNED) in a prepared statement.
 	return readProgress(s.db.QueryContext(ctx, progressSQL, sub))
 }
 
@@ -97,7 +98,7 @@ func ValidAttemptID(id string) bool { return attemptIDPattern.MatchString(id) }
 
 const attemptSQL = `
 SELECT correct, method FROM question_attempts
-WHERE user_id = CAST(? AS UNSIGNED) AND question_id = ? AND attempt_id = UNHEX(REPLACE(?, '-', ''))`
+WHERE user_id = CAST(CAST(? AS CHAR) AS UNSIGNED) AND question_id = ? AND attempt_id = UNHEX(REPLACE(?, '-', ''))`
 
 const insertAttemptSQL = `
 INSERT INTO question_attempts (user_id, question_id, attempt_id, correct, method, created_at)

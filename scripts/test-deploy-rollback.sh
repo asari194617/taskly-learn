@@ -21,7 +21,7 @@ run_case() (
   printf '%s\n' "$old" > current
   printf "set \$learn_api %s;\n" "$initial" > routing/active.conf
   printf 'APP_ENV=qa\nLEARN_ADMIN_EMAIL=test@example.invalid\nLEARN_SESSION_KEY=%064d\n' 1 > private/api.env
-  touch private/runtime.sql events startup
+  touch events startup
   for file in learn migrations/atlas.sum migrations/202612270003_progress_sessions.sql; do
     echo fixture > "staged/$file"
   done
@@ -47,6 +47,7 @@ run_case() (
   }
   gateway_revision=$old
   docker() {
+    if [[ "${!#}" == 'SELECT 1' ]]; then return 0; fi
     [[ ! -e deployment/complete ]] || return 1
     case "$*" in
       *' --no-deps atlas') echo atlas >> startup ;;
@@ -81,7 +82,7 @@ run_case() (
       *' stop '*)
         echo "stop ${!#}" >> events
         [[ $scenario != stop-failed ]] ;;
-      *mariadb-dump*) echo 'fixture dump' ;;
+      *mysqldump*) echo 'fixture dump' ;;
     esac
   }
   curl() {

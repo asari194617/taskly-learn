@@ -1,6 +1,6 @@
 ALTER TABLE questions
     ADD COLUMN format ENUM('writing', 'grammar', 'rewrite', 'composition', 'reading', 'translation') NOT NULL DEFAULT 'writing',
-    ADD COLUMN passage TEXT NOT NULL DEFAULT '',
+    ADD COLUMN passage TEXT NOT NULL DEFAULT (''),
     ADD COLUMN options JSON,
     ADD CONSTRAINT chk_questions_options CHECK (
         (format IN ('grammar', 'reading') AND options IS NOT NULL

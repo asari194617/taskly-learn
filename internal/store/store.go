@@ -69,7 +69,7 @@ func (s *Store) Ping(ctx context.Context) error {
 // The model-answer join hides unfinished questions. The query only selects
 // public fields and returns each question once, regardless of alternative count.
 // Send vocabulary on the first visible question only. The indexed lookup
-// depends on the unit alone, so MariaDB can reuse it across that unit's rows.
+// depends on the unit alone, so MySQL can reuse it across that unit's rows.
 const catalogSQL = `
 SELECT s.id, s.title, u.id, u.title, q.id, q.prompt, q.hint, q.required,
        q.format, q.passage, COALESCE(q.options, 'null'),

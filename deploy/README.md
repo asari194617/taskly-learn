@@ -4,14 +4,32 @@ GitHub Actions が公開した Linux amd64 バイナリと Atlas のマイグレ
 
 ## 初期設定
 
-Linux amd64、systemd、Docker Compose v2.30 以降、curl 7.84 以降、git、jq、openssl、flock、GNU tar を使用する。Nginx ゲートウェイは `127.0.0.1:3073`、2つの API は `127.0.0.1:3072` と `127.0.0.1:3074` で待ち受ける。MariaDB 11.8 は専用ネットワークのみに接続する。既存サービスの DB や Docker ボリュームを共用しない。
+Linux amd64、systemd、Docker Compose v2.33.1 以降、curl 7.84 以降、git、jq、openssl、flock、GNU tar を使用する。Nginx ゲートウェイは `127.0.0.1:3073`、2つの API は `127.0.0.1:3072` と `127.0.0.1:3074` で待ち受ける。Taskly の MySQL 8.4 上に専用の `learn` データベースとユーザーを用意する。Learn は既存の Docker ネットワークから MySQL に接続する。
 
-1. レビュー済みの `compose.production.yaml` と `deploy/` をホストへ送り、親ディレクトリで `sudo bash deploy/install.sh production` を実行する。QA は引数を `qa` にする。設定は `/srv/taskly-learn` に配置される。再実行時もセッション鍵と DB の接続情報を保持する。ホスト用スクリプト、Compose、systemd の更新はこの手順で反映する。
+1. レビュー済みの `compose.production.yaml` と `deploy/` をホストへ送り、親ディレクトリで `sudo bash deploy/install.sh production` を実行する。QA は引数を `qa` にする。設定は `/srv/taskly-learn` に配置される。再実行時もセッション鍵と DB の接続情報を保持する。初回はインストール前に `sudo deploy/provision-mysql.sh <MySQLコンテナ名> <ネットワーク名>` を実行する。本番は `infra-db-1 infra_default`、QA は `taskly-auth-qa-db-1 taskly-auth-qa_default` を指定する。ホスト用スクリプト、Compose、systemd の更新はインストール手順を再実行する。
 2. 管理者権限で `/srv/taskly-learn/private/api.env` を編集する。**本番ではタイマーを有効にする前に `LEARN_ADMIN_EMAIL` と `LEARN_ADMIN_SUB` の値を設定する。** Taskly Auth で確認済みの管理者アドレスを使い、`LEARN_ADMIN_SUB` にその利用者の数値 ID も設定する。採点用の `SAKURA_AI_ENGINE_API_KEY` と、切り替え先の `OPENAI_API_KEY` もここに設定する。Sentry と Discord の値も同じファイルで管理する。Datadog の送信先はホストの `/var/run/datadog/dsd.socket`。
 3. ホストで生成された `LEARN_ORIGIN_TOKEN` を GitHub の production 環境の同名の Secret に登録する。`LEARN_SESSION_KEY` はセッションの暗号化用にホストで生成する 64 桁の 16 進数であり、Worker や GitHub に渡さない。紛失や変更により既存セッションが使えなくなるため、ホストの秘密情報と一緒に安全に保管する。標準出力、ログ、コマンド引数に値を残さない。
 4. 本番では `api.taskly.iy0306.com` の TLS 用 server ブロックだけに `include /srv/taskly-learn/deploy/nginx.conf;` を追加する。元設定を退避し、`sudo nginx -t` が成功したら `sudo systemctl reload nginx` を実行する。
 5. 本番に限り `sudo systemctl enable --now taskly-learn.timer` を実行する。`sudo journalctl -u taskly-learn.service` と `curl -fsSi https://api.taskly.iy0306.com/learn/healthz` で、main の SHA と `X-Learn-Revision`、`X-Learn-Deployed-Revision` がすべて一致することを確認する。
 6. 初回配備が完了したら、[定期バックアップ](#定期バックアップ)を検証して本番のタイマーを有効にする。
+
+## MariaDB から共用 MySQL への切り替え
+
+1. MySQL 対応版の API を既存の MariaDB 構成で配備する。本番は配備とバックアップのタイマーを停止し、実行中のサービスが終了したことを確認する。旧 Compose、`deploy/`、`private/api.env` は管理者専用のディレクトリへ退避する。
+2. 初期設定の手順1で MySQL をプロビジョニングし、ホスト用ファイルを更新する。既存の API が MariaDB で稼働している間に、管理者として次を実行する。
+
+   ```bash
+   cd /srv/taskly-learn
+   export LEARN_REVISION=$(cat current)
+   source deploy/database.sh
+   compose run --rm -T --no-deps atlas
+   grant_api_writes
+   ```
+
+   Atlas は現リリースのスキーマと履歴を MySQL 上に再作成する。`202612280001` の `TEXT` 既定値の構文を MySQL 対応にしたため、MariaDB 側の履歴は旧 DB と移行時ダンプに保全する。
+3. Learn の両 API スロットを停止し、レビュー済みの `deploy/copy-mariadb.sh` を root で実行する。スクリプトは元 DB の全体ダンプを保存し、外部キーを有効にしたまま教材、学習記録、採点結果とセッションを1トランザクションでコピーする。両側で各テーブルの件数を確認してから MySQL の API を起動する。
+4. `source deploy/gateway.sh` の後、`compose up -d --no-deps --wait "$(read_slot)"` で稼働スロットを再作成する。ゲートウェイと公開ヘルスチェック、教材、採点とセッション、定期バックアップを確認する。本番は両タイマーを再開し、旧 MariaDB コンテナは停止してデータとダンプを保全する。
+5. 切り替えが失敗し、MySQL 側への書き込みが始まっていなければ、旧 Compose と設定を戻し、元の MariaDB で API を起動する。MySQL 側への書き込みが始まっている場合は先に MySQL 側をバックアップし、その更新の取り込みなしに旧 DB を再開しない。
 
 ## Taskly Auth への切り替え
 
@@ -59,7 +77,7 @@ Linux amd64、systemd、Docker Compose v2.30 以降、curl 7.84 以降、git、j
 本番では `taskly-learn-backup.timer` が配備の有無にかかわらず毎日 UTC 00:15、06:15、12:15、18:15 に実行される。正常時に失う可能性がある学習記録を約6時間分に抑え、発見が週末をまたぐ場合に備えて直近28回分（通常約1週間）を保持する。停止中に予定時刻を過ぎた場合はタイマー再開時に1回実行する。ホスト内での保管なので、ホスト自体を失う障害には別途外部保管が必要になる。
 
 1. 既存ホストにも初期設定の `deploy/install.sh` を再適用する。QA は `sudo /srv/taskly-learn/deploy/backup.sh`、本番は `sudo systemctl start taskly-learn-backup.service` で1回実行する。出力と `sudo journalctl -u taskly-learn-backup.service` で保存結果を確認する。
-2. `/srv/taskly-learn/backups/scheduled/<UTC日時>-<SHA>.sql.gz` は管理者のみ読める。QA で `gzip -t` による検査後、空の隔離した MariaDB 11.8 に `gzip -dc` の出力を読み込ませる。教材と学習記録の件数、Atlas 履歴をダンプ元と照合し、検証用 DB を片付ける。ダンプには認証関連のデータが含まれるため、共有やログへの出力は避ける。
+2. `/srv/taskly-learn/backups/scheduled/<UTC日時>-<SHA>.sql.gz` は管理者のみ読める。QA で `gzip -t` による検査後、空の隔離した MySQL 8.4 に `gzip -dc` の出力を読み込ませる。教材と学習記録の件数、Atlas 履歴をダンプ元と照合し、検証用 DB を片付ける。ダンプには認証関連のデータが含まれるため、共有やログへの出力は避ける。
 3. 本番で `sudo systemctl enable --now taskly-learn-backup.timer` を実行し、`systemctl list-timers taskly-learn-backup.timer` で次回の予定を確認する。復旧作業時は配備と定期バックアップの両タイマーを停止し、各サービスの終了を確認する。作業後に両方を再開する。
 
 定期処理は配備ロックを最長10分待ち、`needs-recovery` がある場合は停止する。成功したダンプを完全に展開して検査後、定期分だけを世代管理する。配備前のダンプや Atlas ログは対象外とする。失敗時はサービスのログ、ディスク空き容量と DB の状態を調べ、復旧後に手順1の単発実行で補う。手動で取得した定期分も1回に数える。
@@ -71,7 +89,7 @@ QA の仮想 CPU は AVX に対応しないため、`compose.qa.yaml` で Atlas 
 ## 障害時
 
 1. 本番では `sudo systemctl stop taskly-learn.timer taskly-learn-backup.timer` で両タイマーを止め、実行中の処理が終了したことを確認する。管理者で `/srv/taskly-learn` に移り、`needs-recovery` がある場合は対象 SHA、直前の SHA、適用前バックアップを確認する。`backups/<対象SHA>.atlas.log` で障害箇所を調べる。新しい Web の配信後は `attemptId` に対応する API を維持する。旧 API だけに戻すと新しい画面からの採点が失敗する。
-2. MariaDB の DDL は途中まで確定する場合がある。自動で逆方向の変更を行わない。対象 SHA を `LEARN_REVISION` に設定し、`docker compose -f compose.production.yaml run --rm --no-deps atlas migrate status --config=file:///atlas.hcl --env=release --dir=file:///migrations` で適用状況を調べる。QA は `-f deploy/compose.qa.yaml` を追加する。
+2. MySQL の DDL は途中まで確定する場合がある。自動で逆方向の変更を行わない。対象 SHA を `LEARN_REVISION` に設定し、`source deploy/database.sh` の後、`compose run --rm --no-deps atlas migrate status --config=file:///atlas.hcl --env=release --dir=file:///migrations` で適用状況を調べる。
 3. 修正用マイグレーションを優先する。復元が必要な場合は現状を別に保全し、退避した gzip の整合性を `gzip -t` で確認する。空の隔離 DB に展開して教材件数と Atlas 履歴を検証し、API を停止してから復旧済み DB に切り替える。部分適用された DB へそのままダンプを上書きすると新規テーブルが残る恐れがある。
-4. 中断後は `routing/active.conf`、`current`、ゲートウェイの `X-Learn-Revision` を照合する。直前の API を起動する場合は `LEARN_REVISION` に直前の SHA を指定し、`docker compose -f compose.production.yaml up -d --no-deps --wait <api または api-next>` を使う。経路を手動で戻した場合はゲートウェイの設定を `nginx -t` で検証して reload し、ゲートウェイ経由で接続とデータを確認する。
+4. 中断後は `routing/active.conf`、`current`、ゲートウェイの `X-Learn-Revision` を照合する。直前の API を起動する場合は `LEARN_REVISION` に直前の SHA を指定し、`compose up -d --no-deps --wait <api または api-next>` を使う。経路を手動で戻した場合はゲートウェイの設定を `nginx -t` で検証して reload し、ゲートウェイ経由で接続とデータを確認する。
 5. ゲートウェイと `/internal/ready`、DB の適用状況を確認し、切り替えから41秒以上待って旧スロットを停止する。稼働中のリビジョンを `current` に反映し、`needs-recovery` があれば `backups/` に移す。完了記録だけが欠けている場合も、以上が済んだことを確認してから `install -m 0644 current deployment/complete.new && mv -T deployment/complete.new deployment/complete` で復旧する。次に適用する修正版を確認し、両タイマーを再開する。

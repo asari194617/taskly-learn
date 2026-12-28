@@ -56,7 +56,7 @@ func run(ctx context.Context) error {
 	if err != nil {
 		return errors.New("invalid database configuration")
 	}
-	// /healthz checks readiness so a temporary MariaDB outage does not
+	// /healthz checks readiness so a temporary MySQL outage does not
 	// require restarting the API. Leave connections available for Atlas.
 	db := sql.OpenDB(driver)
 	defer db.Close()

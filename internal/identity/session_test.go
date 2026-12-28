@@ -25,6 +25,19 @@ func sessionRows(raw []byte) *sqlmock.Rows {
 	return sqlmock.NewRows([]string{"encrypted_tokens"}).AddRow(raw)
 }
 
+func expectSessionDeletion(m sqlmock.Sqlmock, id, raw []byte, deleteErr error) {
+	m.ExpectBegin()
+	m.ExpectQuery(regexp.QuoteMeta(lockSession)).WithArgs(id).WillReturnRows(sessionRows(raw))
+	remove := m.ExpectExec(regexp.QuoteMeta(deleteSession)).WithArgs(id)
+	if deleteErr != nil {
+		remove.WillReturnError(deleteErr)
+		m.ExpectRollback()
+		return
+	}
+	remove.WillReturnResult(sqlmock.NewResult(0, 1))
+	m.ExpectCommit()
+}
+
 func TestSessionValidation(t *testing.T) {
 	s, m := withDB(t)
 	r := httptest.NewRequest("GET", "/", nil)
@@ -78,7 +91,7 @@ func TestSessionIdentity(t *testing.T) {
 			raw := s.seal(credentials{Access: "access", Refresh: "refresh", Sub: "42", Expires: time.Now().Unix() + 60}, id)
 			m.ExpectQuery(regexp.QuoteMeta(sessionQuery)).WithArgs(id).WillReturnRows(sessionRows(raw))
 			if tc.want == ErrUnauthorized {
-				m.ExpectQuery("DELETE FROM learn_sessions .* RETURNING encrypted_tokens").WithArgs(id).WillReturnRows(sessionRows(raw))
+				expectSessionDeletion(m, id, raw, nil)
 			}
 			revoked := false
 			s.mock(t, func(w http.ResponseWriter, r *http.Request) {
@@ -116,12 +129,11 @@ func TestRejectedSessionCleanup(t *testing.T) {
 			id := sessionID(r)
 			raw := s.seal(credentials{Access: "a", Refresh: "r", Sub: "43", Expires: time.Now().Unix() + 60}, id)
 			m.ExpectQuery(regexp.QuoteMeta(sessionQuery)).WithArgs(id).WillReturnRows(sessionRows(raw))
-			remove := m.ExpectQuery("DELETE FROM learn_sessions .* RETURNING encrypted_tokens").WithArgs(id)
+			var deleteErr error
 			if tc.deleteFailed {
-				remove.WillReturnError(errors.New("private database failure"))
-			} else {
-				remove.WillReturnRows(sessionRows(raw))
+				deleteErr = errors.New("private database failure")
 			}
+			expectSessionDeletion(m, id, raw, deleteErr)
 			s.mock(t, func(w http.ResponseWriter, r *http.Request) {
 				switch r.URL.Path {
 				case "/oauth/userinfo":

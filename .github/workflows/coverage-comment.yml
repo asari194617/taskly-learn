@@ -75,7 +75,7 @@ jobs:
             const marker = '<!-- taskly-learn-coverage -->';
             const rows = [
               ['Go 単体', 'go-unit', ['statements']],
-              ['Go 結合（API・MariaDB）', 'go-integration', ['statements']],
+              ['Go 結合（API・MySQL）', 'go-integration', ['statements']],
               ['Web・Worker 単体', 'unit'],
               ['Web 結合', 'integration'],
               ['Storybook コンポーネント', 'storybook'],
