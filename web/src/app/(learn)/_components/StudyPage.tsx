@@ -5,13 +5,14 @@ import { useRef, useState } from "react";
 import { controlEngineeringId } from "../../../lib/control-figures";
 import { mastered, nextUnit, stats } from "../../../lib/learn";
 import { studyUnits, unitPracticeHref, unitTitle } from "../../../lib/learn-routes";
-import { Course } from "../../../components/Course";
+import { CourseCarousel } from "../../../components/CourseCarousel";
 import { LearnGuide } from "../../../components/LearnGuide";
 import { UnitTile } from "../../../components/UnitTile";
 import { useLearn } from "./LearnSession";
 
 export function StudyPage() {
-  const { data, active, subject, all, setAll, guideDismissed, dismissGuide } = useLearn();
+  const { data, active, subject, setSubject, all, setAll, guideDismissed, dismissGuide } =
+    useLearn();
   const { account, progress } = data;
   const router = useRouter();
   const guideButton = useRef<HTMLButtonElement>(null);
@@ -38,21 +39,28 @@ export function StudyPage() {
 
   const questions = subject.units.flatMap((unit) => unit.questions);
   const units = studyUnits(subject, all);
-  const current = nextUnit(progress, units);
-  const next = units[current];
+  const courses = data.subjects.map((item) => {
+    const itemUnits = studyUnits(item, all);
+    const current = nextUnit(progress, itemUnits);
+    const next = itemUnits[current];
+    return {
+      id: item.id,
+      subject: item.title,
+      controlEngineering: item.id === controlEngineeringId,
+      unit: next && unitTitle(current, next.title),
+      started:
+        stats(
+          progress,
+          item.units.flatMap((unit) => unit.questions),
+        ).attempts > 0,
+      onStart: next && (() => router.push(unitPracticeHref(next.id, all, true))),
+    };
+  });
 
   return (
     <div className="learn-enter">
       {active && guideOpen && <LearnGuide onDismiss={closeGuide} />}
-      {next && (
-        <Course
-          subject={subject.title}
-          controlEngineering={subject.id === controlEngineeringId}
-          unit={unitTitle(current, next.title)}
-          started={stats(progress, questions).attempts > 0}
-          onStart={() => router.push(unitPracticeHref(next.id, all, true))}
-        />
-      )}
+      <CourseCarousel courses={courses} subjectId={subject.id} onSelect={setSubject} />
       <button
         ref={guideButton}
         className="guide-link"
@@ -89,7 +97,7 @@ export function StudyPage() {
           />
         ))}
       </div>
-      {!next && <p>必修問題はありません。「全問」に切り替えてください。</p>}
+      {units.length === 0 && <p>必修問題はありません。「全問」に切り替えてください。</p>}
     </div>
   );
 }

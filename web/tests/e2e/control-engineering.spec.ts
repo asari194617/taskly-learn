@@ -3,8 +3,7 @@ import { capture, dismissGuide, expect, test } from "./fixtures";
 test("control engineering supports illustrated practice, grading and review", async ({ page }) => {
   await page.goto("/");
   await dismissGuide(page);
-  const subject = page.getByRole("combobox", { name: "科目" });
-  await subject.selectOption("ctrl-eng-1b");
+  await page.getByRole("button", { name: "次の教科" }).click();
   await expect(page.getByRole("heading", { name: "制御工学IB" })).toBeVisible();
   await expect(page.getByRole("button", { name: /必修\s*36問/ })).toHaveAttribute(
     "aria-pressed",
