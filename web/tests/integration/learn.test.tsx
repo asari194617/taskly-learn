@@ -612,7 +612,7 @@ describe("review", () => {
     api.mockResolvedValueOnce(Response.json(wrong));
     await user.click(button("答え合わせ"));
     expect(screen.getByRole("heading", { name: "不正解" })).toBeVisible();
-    expect(screen.getByText(graded.model)).toBeVisible();
+    expect(screen.getByText("模範解答").nextElementSibling).toHaveTextContent(graded.model);
     expect(screen.queryByText("解説")).not.toBeInTheDocument();
     expect(screen.queryByText(graded.explanation)).not.toBeInTheDocument();
     expect(screen.queryByText("別解")).not.toBeInTheDocument();

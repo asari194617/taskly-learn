@@ -335,6 +335,12 @@
 .writing-feedback .writing-example {
   font-size: 18px;
 }
+.writing-correction {
+  background: transparent;
+  color: inherit;
+  text-decoration: underline dotted var(--accent) 0.12em;
+  text-underline-offset: 0.2em;
+}
 @media (max-width: 520px) {
   .writing .writing-submit {
     width: 100%;

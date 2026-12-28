@@ -12,8 +12,9 @@ import {
   X,
 } from "lucide-react";
 import Image, { type ImageProps } from "next/image";
-import { useEffect, useId, useRef, useState } from "react";
+import { Fragment, useEffect, useId, useRef, useState } from "react";
 import { answerLength, answerLimit, type ExerciseFormat, type VocabularyTerm } from "../lib/learn";
+import { modelAnswerDifferences } from "../lib/modelAnswer";
 import { Mascot } from "./Mascot";
 import { VocabularyText } from "./VocabularyText";
 import "./Writing.css";
@@ -79,18 +80,21 @@ const headings: Record<NonNullable<WritingProps["format"]>, string> = {
 function Feedback({
   result,
   language,
-  vocabulary,
+  comparisonAnswer,
   showExplanation,
 }: {
   result: WritingResult;
   language: string;
-  vocabulary: VocabularyTerm[];
+  comparisonAnswer?: string;
   showExplanation: boolean;
 }) {
   const title = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     title.current?.focus();
   }, []);
+  const { model } = result;
+  const differences =
+    !result.correct && comparisonAnswer ? modelAnswerDifferences(model, comparisonAnswer) : [];
 
   return (
     <section className="writing-feedback" data-correct={result.correct}>
@@ -102,11 +106,13 @@ function Feedback({
       <dl>
         <dt>模範解答</dt>
         <dd className="writing-example" lang={language}>
-          {language === "en" ? (
-            <VocabularyText text={result.model} terms={vocabulary} />
-          ) : (
-            result.model
-          )}
+          {differences.map(({ start, end }, index) => (
+            <Fragment key={start}>
+              {model.slice(differences[index - 1]?.end ?? 0, start)}
+              <mark className="writing-correction">{model.slice(start, end)}</mark>
+            </Fragment>
+          ))}
+          {model.slice(differences.at(-1)?.end ?? 0)}
         </dd>
         {showExplanation && result.explanation && (
           <>
@@ -260,7 +266,7 @@ export function Writing({
           <Feedback
             result={result}
             language={language}
-            vocabulary={vocabulary}
+            comparisonAnswer={!choice && language === "en" ? answer : undefined}
             showExplanation={format === "choice"}
           />
           <button type="button" className="writing-submit" onClick={onNext}>
