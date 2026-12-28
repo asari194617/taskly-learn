@@ -10,7 +10,7 @@ services:
     ports:
       - "127.0.0.1:${LEARN_DB_PORT:-13306}:3306"
     volumes:
-      - data:/var/lib/mysql
+      - mysql-data:/var/lib/mysql
     healthcheck:
       test: ["CMD", "mysqladmin", "ping", "--protocol=tcp", "-h", "127.0.0.1"]
       interval: 2s
@@ -51,4 +51,4 @@ services:
       timeout: 4s
       retries: 15
 volumes:
-  data:
+  mysql-data:

@@ -56,7 +56,7 @@ DATABASE_DSN="$TEST_DATABASE_DSN" npm run test:e2e -- --headed
 
 Playwright が静的サーバーと Go API をポート 3472、3473 で起動し、終了時に停止します。認証にはテスト専用の利用者を使い、ログイン、学習、管理画面の権限、ログアウトをブラウザで確認できます。本番の Taskly アカウントや AI の API キーは不要です。画面を開かずに実行する場合は末尾の `-- --headed` を省略します。
 
-同じシェルで `web/` から次を実行すると、残りのチェックを確認できます。最後にローカルのコンテナを停止します。MySQL のボリュームは保持されます。
+同じシェルで `web/` から次を実行すると、残りのチェックを確認できます。最後にローカルのコンテナを停止します。MySQL の `mysql-data` と旧 MariaDB の `data` ボリュームは保持されます。
 
 ```sh
 npm run lint && npm run format:check && npm run typecheck
