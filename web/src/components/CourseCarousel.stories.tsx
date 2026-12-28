@@ -46,7 +46,9 @@ export const MultipleSubjects: Story = {
     const picker = canvas.getByRole("button", { name: /^教科$/ });
     await expect(canvas.getByRole("heading", { level: 1, name: courses[0].subject })).toBeVisible();
     await userEvent.click(picker);
-    const dialog = within(canvas.getByRole("dialog", { name: "教科を選ぶ" }));
+    const pickerDialog = canvas.getByRole("dialog", { name: "教科を選ぶ" });
+    await expect(pickerDialog).toHaveAttribute("closedby", "any");
+    const dialog = within(pickerDialog);
     await expect(dialog.getByRole("button", { name: courses[0].subject })).toHaveAttribute(
       "aria-pressed",
       "true",

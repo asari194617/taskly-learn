@@ -75,6 +75,14 @@ test("desktop arrows switch the course, and the picker restores focus", async ({
 
   await picker.click();
   await expect(dialog.getByRole("button", { name: "制御工学IB", pressed: true })).toBeVisible();
+  await dialog.getByRole("heading", { name: "教科を選ぶ" }).click();
+  await expect(dialog).toBeVisible();
+  await page.mouse.click(8, 8);
+  await expect(dialog).toBeHidden();
+  await expect(picker).toBeFocused();
+  await expect(page.getByRole("heading", { level: 1, name: "制御工学IB" })).toBeVisible();
+
+  await picker.click();
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
   await expect(picker).toBeFocused();
@@ -85,15 +93,44 @@ test("desktop arrows switch the course, and the picker restores focus", async ({
   await expect(button(page, /Unit 1 基本構文/)).toBeVisible();
 });
 
-async function swipe(touch: CDPSession, y: number, start: number, end: number) {
+test("backdrop dismissal works without native support and ignores drags", async ({ page }) => {
+  await page.addInitScript(() => Reflect.deleteProperty(HTMLDialogElement.prototype, "closedBy"));
+  await page.goto("/");
+  await dismissGuide(page);
+  const picker = button(page, "教科");
+  await picker.click();
+  const dialog = page.getByRole("dialog", { name: "教科を選ぶ" });
+  // Removing the attribute also turns off Chromium's native dismissal behavior.
+  await dialog.evaluate((element) => element.removeAttribute("closedby"));
+  const bounds = await dialog.boundingBox();
+  if (!bounds) throw new Error("The subject picker must be laid out");
+
+  await page.mouse.move(bounds.x + 8, bounds.y + 25);
+  await page.mouse.down();
+  await page.mouse.move(8, 8);
+  await page.mouse.up();
+  await expect(dialog).toBeVisible();
+
+  await page.mouse.click(8, 8);
+  await expect(dialog).toBeHidden();
+  await expect(picker).toBeFocused();
+});
+
+async function swipe(touch: CDPSession, start: [number, number], end: [number, number]) {
+  const [x, y] = start;
   await touch.send("Input.dispatchTouchEvent", {
     type: "touchStart",
-    touchPoints: [{ x: start, y }],
+    touchPoints: [{ x, y }],
   });
   for (let step = 1; step <= 6; step++) {
     await touch.send("Input.dispatchTouchEvent", {
       type: "touchMove",
-      touchPoints: [{ x: start + ((end - start) * step) / 6, y }],
+      touchPoints: [
+        {
+          x: x + ((end[0] - x) * step) / 6,
+          y: y + ((end[1] - y) * step) / 6,
+        },
+      ],
     });
   }
   await touch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
@@ -119,19 +156,31 @@ test.describe("touch subject carousel", () => {
     expect(preview.x + preview.width).toBeGreaterThan(bounds.x + bounds.width);
 
     const touch = await page.context().newCDPSession(page);
-    await swipe(touch, bounds.y + 100, 320, 53);
+    await swipe(touch, [320, bounds.y + 100], [53, bounds.y + 100]);
     await expect(page.getByRole("heading", { level: 1, name: "制御工学IB" })).toBeVisible();
     await expect(button(page, /Unit 1 Pythonとグラフの基礎/)).toBeVisible();
 
-    await button(page, "教科").tap();
+    const picker = button(page, "教科");
+    await picker.tap();
     const dialog = page.getByRole("dialog", { name: "教科を選ぶ" });
+    await page.touchscreen.tap(12, 12);
+    await expect(dialog).toBeHidden();
+    await expect(picker).toBeFocused();
+    await expect(page.getByRole("heading", { level: 1, name: "制御工学IB" })).toBeVisible();
+
+    // A short device viewport makes the list overflow with the two seeded subjects.
+    await page.setViewportSize({ width: 390, height: 280 });
+    await picker.tap();
     const choices = dialog.getByRole("list");
-    await expect(choices).toHaveCSS("overflow-x", "auto");
-    await expect.poll(() => choices.evaluate((list) => list.scrollLeft)).toBeGreaterThan(0);
+    await expect.poll(() => choices.evaluate((list) => list.scrollTop)).toBeGreaterThan(0);
+    expect(await choices.evaluate((list) => list.scrollWidth)).toBe(
+      await choices.evaluate((list) => list.clientWidth),
+    );
     const pickerBounds = await choices.boundingBox();
     if (!pickerBounds) throw new Error("The subject choices must be laid out");
-    await swipe(touch, pickerBounds.y + 50, 61, 302);
-    await expect.poll(() => choices.evaluate((list) => list.scrollLeft)).toBe(0);
+    await swipe(touch, [195, pickerBounds.y + 24], [195, pickerBounds.y + 120]);
+    await expect.poll(() => choices.evaluate((list) => list.scrollTop)).toBe(0);
+    await expect(dialog).toBeVisible();
     await dialog.getByRole("button", { name: "科学技術英語" }).tap();
     await expect(dialog).toBeHidden();
     await expect(page.getByRole("heading", { level: 1, name: "科学技術英語" })).toBeVisible();
