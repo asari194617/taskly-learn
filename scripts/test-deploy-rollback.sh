@@ -11,6 +11,8 @@ new=$(printf 'b%.0s' {1..40})
 # shellcheck disable=SC2329
 run_case() (
   local scenario=$1 initial=$2 replacement=$3
+  local candidate_port=3072
+  if [[ $replacement == api-next ]]; then candidate_port=3075; fi
   echo "Testing $scenario from $initial"
   mkdir "$tmp/$scenario"
   cd "$tmp/$scenario"
@@ -95,10 +97,10 @@ run_case() (
           touch seen-new
         fi
         if [[ $scenario == failed-health && -s events ]]; then return 1; fi ;;
-      */healthz)
+      *:"$candidate_port"/healthz)
         echo "$new"
         [[ $scenario != candidate-health ]] ;;
-      */internal/ready)
+      *:3073/internal/ready|*:"$candidate_port"/internal/ready)
         cat >/dev/null
         if [[ ${!#} == *:3073/* ]]; then
           case "$scenario" in

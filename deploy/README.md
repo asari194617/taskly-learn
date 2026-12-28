@@ -4,7 +4,7 @@ GitHub Actions が公開した Linux amd64 バイナリと Atlas のマイグレ
 
 ## 初期設定
 
-Linux amd64、systemd、Docker Compose v2.33.1 以降、curl 7.84 以降、git、jq、openssl、flock、GNU tar を使用する。Nginx ゲートウェイは `127.0.0.1:3073`、2つの API は `127.0.0.1:3072` と `127.0.0.1:3074` で待ち受ける。Taskly の MySQL 8.4 上に専用の `learn` データベースとユーザーを用意する。Learn は既存の Docker ネットワークから MySQL に接続する。
+Linux amd64、systemd、Docker Compose v2.33.1 以降、curl 7.84 以降、git、jq、openssl、flock、GNU tar を使用する。Nginx ゲートウェイは `127.0.0.1:3073`、2つの API は `127.0.0.1:3072` と `127.0.0.1:3075` で待ち受ける。Taskly Dagu は `127.0.0.1:3074` を使用する。Taskly の MySQL 8.4 上に専用の `learn` データベースとユーザーを用意する。Learn は既存の Docker ネットワークから MySQL に接続する。
 
 1. レビュー済みの `compose.production.yaml` と `deploy/` をホストへ送り、親ディレクトリで `sudo bash deploy/install.sh production` を実行する。QA は引数を `qa` にする。設定は `/srv/taskly-learn` に配置される。再実行時もセッション鍵と DB の接続情報を保持する。初回はインストール前に `sudo deploy/provision-mysql.sh <MySQLコンテナ名> <ネットワーク名>` を実行する。本番は `infra-db-1 infra_default`、QA は `taskly-auth-qa-db-1 taskly-auth-qa_default` を指定する。ホスト用スクリプト、Compose、systemd の更新はインストール手順を再実行する。
 2. 管理者権限で `/srv/taskly-learn/private/api.env` を編集する。**本番ではタイマーを有効にする前に `LEARN_ADMIN_EMAIL` と `LEARN_ADMIN_SUB` の値を設定する。** Taskly Auth で確認済みの管理者アドレスを使い、`LEARN_ADMIN_SUB` にその利用者の数値 ID も設定する。採点用の `SAKURA_AI_ENGINE_API_KEY` と、切り替え先の `OPENAI_API_KEY` もここに設定する。Sentry と Discord の値も同じファイルで管理する。Datadog の送信先はホストの `/var/run/datadog/dsd.socket`。

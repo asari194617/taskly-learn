@@ -39,7 +39,7 @@ if [[ -n "$previous" ]]; then
 fi
 port=3072
 if [[ "$candidate" == api-next ]]; then
-  port=3074
+  port=3075
 fi
 
 # Copy only ordinary files into a root-owned staging area. No links or device nodes.
