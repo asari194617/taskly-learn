@@ -4,6 +4,7 @@ package main
 import (
 	"context"
 	"database/sql"
+	"encoding/hex"
 	"errors"
 	"log/slog"
 	"net"
@@ -74,8 +75,11 @@ func run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	grader := grading.New(os.Getenv("SAKURA_AI_ENGINE_API_KEY"), os.Getenv("OPENAI_API_KEY"))
-	handler := api.New(store.New(db), grader, metrics, token, sessions)
+	repo := store.New(db)
+	// identity.New has already validated the session key.
+	serverSecret, _ := hex.DecodeString(os.Getenv("LEARN_SESSION_KEY"))
+	grader := grading.NewCached(os.Getenv("SAKURA_AI_ENGINE_API_KEY"), os.Getenv("OPENAI_API_KEY"), repo, serverSecret)
+	handler := api.New(repo, grader, metrics, token, sessions)
 	addr := os.Getenv("LISTEN_ADDR")
 	if addr == "" {
 		addr = ":8080"

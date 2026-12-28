@@ -2,9 +2,11 @@ package grading
 
 import "encoding/json"
 
+const sakuraModel = "gpt-oss-120b"
+
 func sakuraPayload(input string) map[string]any {
 	return map[string]any{
-		"model": "gpt-oss-120b", "max_tokens": 256, "reasoning_effort": "low", "temperature": 0,
+		"model": sakuraModel, "max_tokens": 256, "reasoning_effort": "low", "temperature": 0,
 		"messages": []map[string]string{
 			{"role": "system", "content": instructions},
 			{"role": "user", "content": input},

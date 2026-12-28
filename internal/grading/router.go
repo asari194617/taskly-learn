@@ -31,6 +31,7 @@ type provider struct {
 type Grader struct {
 	sakura, openAI provider
 	client         *http.Client
+	cache          *gradeCache
 	now            func() time.Time
 	mu             sync.Mutex
 	starts         [30]time.Time
@@ -88,14 +89,6 @@ Use uncertain if you cannot determine correctness. Return only a JSON object wit
 one field called "verdict" set to "correct", "incorrect" or "uncertain".`
 
 func (g *Grader) assess(ctx context.Context, prompt string, references []string, answer string, japanese bool) (bool, string, error) {
-	ctx, cancel := context.WithTimeout(ctx, g.client.Timeout)
-	defer cancel()
-
-	primaryTimeout := g.client.Timeout
-	if g.openAI.key != "" {
-		primaryTimeout /= 2
-	}
-	primary, stopPrimary := context.WithTimeout(ctx, primaryTimeout)
 	language := "English"
 	if japanese {
 		language = "Japanese"
@@ -103,12 +96,34 @@ func (g *Grader) assess(ctx context.Context, prompt string, references []string,
 	input, _ := json.Marshal(map[string]any{
 		"prompt": prompt, "references": references, "answer": answer, "answer_language": language,
 	})
-	ok, method, err := g.request(primary, &g.sakura, string(input))
+	if g.cache == nil {
+		return g.assessWithProviders(ctx, string(input))
+	}
+	key := g.cache.fingerprint(input)
+	if correct, found := g.cache.lookup(ctx, key); found {
+		return correct, "ai", nil
+	}
+	correct, method, err := g.assessWithProviders(ctx, string(input))
+	if err == nil {
+		g.cache.save(ctx, key, correct)
+	}
+	return correct, method, err
+}
+
+func (g *Grader) assessWithProviders(ctx context.Context, input string) (bool, string, error) {
+	ctx, cancel := context.WithTimeout(ctx, g.client.Timeout)
+	defer cancel()
+	primaryTimeout := g.client.Timeout
+	if g.openAI.key != "" {
+		primaryTimeout /= 2
+	}
+	primary, stopPrimary := context.WithTimeout(ctx, primaryTimeout)
+	ok, method, err := g.request(primary, &g.sakura, input)
 	stopPrimary()
 
 	// Only an upstream failure permits sending the same answer to a second provider.
 	if (err == errProviderRateLimited || err == errProviderUnavailable) && g.openAI.key != "" && ctx.Err() == nil {
-		ok, method, err = g.request(ctx, &g.openAI, string(input))
+		ok, method, err = g.request(ctx, &g.openAI, input)
 	}
 	switch err {
 	case errProviderRateLimited:

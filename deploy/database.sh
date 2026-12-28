@@ -26,6 +26,11 @@ SQL
 GRANT INSERT, DELETE ON learn.question_attempts TO 'learn_api'@'%';
 SQL
   fi
+  if [[ -f "releases/$LEARN_REVISION/migrations/202612280902_grading_cache.sql" ]]; then
+    learn_mysql --batch <<'SQL'
+GRANT INSERT, UPDATE, DELETE ON learn.grading_cache TO 'learn_api'@'%';
+SQL
+  fi
 }
 
 write_backup() (
