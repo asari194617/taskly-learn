@@ -76,6 +76,7 @@ type PracticeState = {
   questions: PracticeQuestion[];
   index: number;
   attempt: number;
+  progress: { correct: number; total: number };
   preparation?: VocabularyTerm[];
   prepared: boolean;
   begin: () => void;
@@ -133,6 +134,16 @@ function PracticeRun({ children, query }: { children: ReactNode; query: string }
   const [prepared, setPrepared] = useState(Boolean(resume));
   const [attempt, setAttempt] = useState(0);
   const [missed, setMissed] = useState<PracticeQuestion[]>([]);
+  // Keep one entry per question across rounds. Answers awaiting a grade keep their submission ID.
+  const [answered, setAnswered] = useState(() => {
+    const entries = new Map<string, true | string>();
+    for (const question of questions.slice(0, index)) {
+      const pending = sync.answers.find((answer) => answer.questionId === question.id);
+      if (pending) entries.set(question.id, pending.id);
+      else if (mastered(data.progress, question)) entries.set(question.id, true);
+    }
+    return entries;
+  });
   const [completedTotal, setCompletedTotal] = useState<number>();
   const [busy, setBusy] = useState(false);
   const [deferred, setDeferred] = useState(Boolean(resume));
@@ -150,6 +161,28 @@ function PracticeRun({ children, query }: { children: ReactNode; query: string }
   const waiting = pending && !disconnected && !sync.deferred;
   const lastQuestion = index + 1 === questions.length;
   const needsReview = missed.length > 0 || result?.correct === false;
+  const vocabularyTotal = selection?.preparation?.length ?? 0;
+  const progress = {
+    correct:
+      (prepared ? vocabularyTotal : 0) +
+      [...answered.values()].filter((entry) => entry === true).length +
+      (question && result?.correct && answered.get(question.id) !== true ? 1 : 0),
+    total: (selection?.questions.length ?? 0) + vocabularyTotal,
+  };
+
+  useEffect(() => {
+    // A queued answer may be graded after the learner has moved to another question.
+    let updated: Map<string, true | string> | undefined;
+    for (const [questionId, entry] of answered) {
+      if (entry === true) continue;
+      const grade = sync.grades.find((grade) => grade.id === entry);
+      if (!grade) continue;
+      updated ??= new Map(answered);
+      if (grade.value.correct) updated.set(questionId, true);
+      else updated.delete(questionId);
+    }
+    if (updated) setAnswered(updated);
+  }, [answered, sync.grades]);
 
   useEffect(() => {
     // Remember the queued answer when resuming this question after a reload.
@@ -237,6 +270,8 @@ function PracticeRun({ children, query }: { children: ReactNode; query: string }
   function next() {
     if (!selection || !question || (!result && !pending) || completedTotal !== undefined) return;
     if (!result) setDeferred(true);
+    const entry = result ? result.correct : submitted?.id;
+    if (entry) setAnswered((current) => new Map(current).set(question.id, entry));
     const nextMissed = result?.correct === false ? [...missed, question] : missed;
     if (!lastQuestion) {
       setMissed(nextMissed);
@@ -247,7 +282,7 @@ function PracticeRun({ children, query }: { children: ReactNode; query: string }
       setIndex(0);
       setAttempt(attempt + 1);
     } else {
-      setCompletedTotal(selection.questions.length);
+      setCompletedTotal(progress.total);
       router.replace(`${learnPaths.result}?${query}`);
       return;
     }
@@ -264,6 +299,7 @@ function PracticeRun({ children, query }: { children: ReactNode; query: string }
         questions,
         index,
         attempt,
+        progress,
         preparation: selection?.preparation,
         prepared,
         begin,
