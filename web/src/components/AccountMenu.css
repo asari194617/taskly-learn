@@ -67,6 +67,10 @@
   color: var(--teal);
   background: var(--mint);
 }
+.learn-account-sound-state {
+  margin-inline-start: auto;
+  font-size: 0.85em;
+}
 @media (max-width: 960px) {
   .learn-account-trigger {
     width: 44px;

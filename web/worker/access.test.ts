@@ -498,6 +498,14 @@ it("serves lesson media as immutable assets without a session", async () => {
   expect((await worker.fetch(open("/lesson-media/practice.html"), bindings)).status).toBe(303);
 });
 
+it("serves the bundled sound effects as immutable assets without a session", async () => {
+  const response = await worker.fetch(open("/learn-sounds/start-v1.mp3"), bindings);
+  expect(await response.text()).toBe("asset");
+  expect(response.headers.get("Cache-Control")).toContain("immutable");
+  expect(backend).not.toHaveBeenCalled();
+  expect((await worker.fetch(open("/learn-sounds/other.mp3"), bindings)).status).toBe(303);
+});
+
 it("serves immutable assets from a retained deployment without a session", async () => {
   const revision = "a".repeat(40);
   const path = `/__learn/${revision}/_next/static/chunks/lesson.js`;
