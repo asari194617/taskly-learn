@@ -574,10 +574,7 @@ describe("learning history", () => {
       ],
     };
     const { user } = await open({ subjects: [subject, physics] });
-    await user.selectOptions(
-      screen.getByRole("combobox"),
-      screen.getByRole("option", { name: physics.title }),
-    );
+    await user.click(button("次の教科"));
     expect(screen.getByRole("heading", { name: physics.title })).toBeVisible();
     await user.click(button(/Unit 1\s*力学/));
     expect(screen.getByText(physics.units[0].questions[0].prompt)).toBeVisible();
@@ -600,10 +597,7 @@ describe("learning history", () => {
     await user.click(button("つづきから"));
     expect(screen.getByText(physics.units[0].questions[0].prompt)).toBeVisible();
     await user.click(button("演習を閉じる"));
-    await user.selectOptions(
-      screen.getByRole("combobox"),
-      screen.getByRole("option", { name: subject.title }),
-    );
+    await user.click(button("前の教科"));
     expect(button(/Unit 1\s*基本構文\s*0 \/ 1問/)).toBeEnabled();
   });
 });

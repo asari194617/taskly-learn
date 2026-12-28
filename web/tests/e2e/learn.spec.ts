@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import type { CDPSession, Page } from "@playwright/test";
 import type { Subject } from "../../src/lib/learn";
 import { capture, dismissGuide, expect, test, identify, uniqueSubject } from "./fixtures";
 
@@ -59,6 +59,84 @@ async function setVisualViewport(
     { height, offsetTop, innerHeight, event },
   );
 }
+
+test("desktop arrows switch the course, and the picker restores focus", async ({ page }) => {
+  await page.goto("/");
+  await dismissGuide(page);
+  const previous = button(page, "前の教科");
+  const next = button(page, "次の教科");
+  const picker = button(page, "教科");
+  const dialog = page.getByRole("dialog", { name: "教科を選ぶ" });
+  await expect(previous).toBeDisabled();
+  await next.click();
+  await expect(page.getByRole("heading", { level: 1, name: "制御工学IB" })).toBeVisible();
+  await expect(button(page, /Unit 1 Pythonとグラフの基礎/)).toBeVisible();
+  await expect(next).toBeDisabled();
+
+  await picker.click();
+  await expect(dialog.getByRole("button", { name: "制御工学IB", pressed: true })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  await expect(picker).toBeFocused();
+  await picker.click();
+  await dialog.getByRole("button", { name: "科学技術英語" }).click();
+  await expect(picker).toBeFocused();
+  await expect(page.getByRole("heading", { level: 1, name: "科学技術英語" })).toBeVisible();
+  await expect(button(page, /Unit 1 基本構文/)).toBeVisible();
+});
+
+async function swipe(touch: CDPSession, y: number, start: number, end: number) {
+  await touch.send("Input.dispatchTouchEvent", {
+    type: "touchStart",
+    touchPoints: [{ x: start, y }],
+  });
+  for (let step = 1; step <= 6; step++) {
+    await touch.send("Input.dispatchTouchEvent", {
+      type: "touchMove",
+      touchPoints: [{ x: start + ((end - start) * step) / 6, y }],
+    });
+  }
+  await touch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+}
+
+test.describe("touch subject carousel", () => {
+  test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
+
+  test("swiping the course updates the units and the mobile picker scrolls between choices", async ({
+    page,
+  }) => {
+    await page.goto("/");
+    await dismissGuide(page);
+    await expect(button(page, "次の教科")).toBeHidden();
+    await expect(button(page, "前の教科")).toBeHidden();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+    const track = page.locator(".course-track");
+    const alternate = track.locator(".course-slide").nth(1);
+    const bounds = await track.boundingBox();
+    const preview = await alternate.boundingBox();
+    if (!bounds || !preview) throw new Error("The course and its neighbor must be laid out");
+    expect(preview.x).toBeLessThan(bounds.x + bounds.width);
+    expect(preview.x + preview.width).toBeGreaterThan(bounds.x + bounds.width);
+
+    const touch = await page.context().newCDPSession(page);
+    await swipe(touch, bounds.y + 100, 320, 53);
+    await expect(page.getByRole("heading", { level: 1, name: "制御工学IB" })).toBeVisible();
+    await expect(button(page, /Unit 1 Pythonとグラフの基礎/)).toBeVisible();
+
+    await button(page, "教科").tap();
+    const dialog = page.getByRole("dialog", { name: "教科を選ぶ" });
+    const choices = dialog.getByRole("list");
+    await expect(choices).toHaveCSS("overflow-x", "auto");
+    await expect.poll(() => choices.evaluate((list) => list.scrollLeft)).toBeGreaterThan(0);
+    const pickerBounds = await choices.boundingBox();
+    if (!pickerBounds) throw new Error("The subject choices must be laid out");
+    await swipe(touch, pickerBounds.y + 50, 61, 302);
+    await expect.poll(() => choices.evaluate((list) => list.scrollLeft)).toBe(0);
+    await dialog.getByRole("button", { name: "科学技術英語" }).tap();
+    await expect(dialog).toBeHidden();
+    await expect(page.getByRole("heading", { level: 1, name: "科学技術英語" })).toBeVisible();
+  });
+});
 
 test("the mobile keyboard leaves the prompt visible while typing", async ({ page }) => {
   await page.setViewportSize({ width: 402, height: 714 });

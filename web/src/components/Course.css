@@ -5,6 +5,10 @@
   overflow: hidden;
 }
 
+.course[data-control] {
+  background: #e1edff;
+}
+
 .course-layout {
   position: relative;
   isolation: isolate;
@@ -144,6 +148,10 @@
 @media (prefers-color-scheme: dark) {
   .course {
     background: #164248;
+  }
+
+  .course[data-control] {
+    background: #233d5a;
   }
 
   .course-layout::before {

@@ -20,7 +20,7 @@ export function LearnOverview({ children }: { children: ReactNode }) {
     <>
       <Header account={data.account} tab={tab} days={days} />
       <main className="frame home">
-        {data.subjects.length > 1 && (
+        {tab !== "study" && data.subjects.length > 1 && (
           <select
             aria-label="科目"
             value={subject.id}
