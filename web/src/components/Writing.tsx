@@ -45,6 +45,7 @@ type WritingProps = {
   onClose: () => void;
   onCheck: (answer: string) => void;
   onNext: () => void;
+  nextLabel: string;
 };
 
 // Native maxlength counts UTF-16 units. Trim only the excess before the caret
@@ -95,6 +96,7 @@ function Feedback({
         {result.correct ? "正解！" : "不正解"}
         {result.method === "ai" && <small>AI判定</small>}
       </h2>
+      {!result.correct && <p>正解するまで解き直します。</p>}
       <dl>
         <dt>模範解答</dt>
         <dd className="writing-example" lang={language}>
@@ -133,6 +135,7 @@ export function Writing({
   onClose,
   onCheck,
   onNext,
+  nextLabel,
 }: WritingProps) {
   const [answer, setAnswer] = useState("");
   const [composing, setComposing] = useState(false);
@@ -253,7 +256,7 @@ export function Writing({
             showExplanation={format === "choice"}
           />
           <button type="button" className="writing-submit" onClick={onNext}>
-            {index + 1 === total ? "結果を見る" : "次へ"}
+            {nextLabel}
             <ArrowRight aria-hidden />
           </button>
         </>

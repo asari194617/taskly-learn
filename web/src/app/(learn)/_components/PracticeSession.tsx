@@ -2,7 +2,14 @@
 import { useRouter, useSearchParams } from "next/navigation";
 import { createContext, type ReactNode, useContext, useEffect, useRef, useState } from "react";
 import { check, type Catalog, SessionExpired } from "../../../lib/api";
-import { mastered, type Question, type Unit, type VocabularyTerm, wrong } from "../../../lib/learn";
+import {
+  mastered,
+  type Question,
+  type Subject,
+  type Unit,
+  type VocabularyTerm,
+  wrong,
+} from "../../../lib/learn";
 import { learnPaths, studyUnits, unitTitle } from "../../../lib/learn-routes";
 import type { WritingResult } from "../../../components/Writing";
 import { useLearn } from "./LearnSession";
@@ -20,6 +27,10 @@ function practiceQuestions(unit: Unit): PracticeQuestion[] {
   return unit.questions.map((question) => ({ ...question, vocabulary: unit.vocabulary }));
 }
 
+function reviewQuestions(subject: Subject, progress: Catalog["progress"]) {
+  return subject.units.flatMap(practiceQuestions).filter((question) => wrong(progress, question));
+}
+
 function selectQuestions(
   { subjects, progress }: Catalog,
   params: URLSearchParams,
@@ -34,6 +45,10 @@ function selectQuestions(
     const index = units.findIndex((unit) => unit.id === unitId);
     const unit = units[index];
     if (!unit) return;
+    const review = reviewQuestions(subject, progress);
+    if (review.length) {
+      return { title: "復習", subject: subject.id, all, questions: review };
+    }
     const questions = practiceQuestions(unit);
     const remaining =
       params.get("remaining") === "1" ? questions.filter((q) => !mastered(progress, q)) : [];
@@ -51,12 +66,10 @@ function selectQuestions(
     return {
       title: "復習",
       subject: subject.id,
-      questions: subject.units.flatMap(practiceQuestions).filter((q) => wrong(progress, q)),
+      questions: reviewQuestions(subject, progress),
     };
   }
 }
-
-type Summary = { total: number; missed: PracticeQuestion[] };
 
 type PracticeState = {
   title: string;
@@ -67,7 +80,7 @@ type PracticeState = {
   preparation?: VocabularyTerm[];
   prepared: boolean;
   begin: () => void;
-  summary?: Summary;
+  completedTotal?: number;
   busy: boolean;
   result?: WritingResult;
   error: string;
@@ -75,7 +88,7 @@ type PracticeState = {
   close: () => void;
   submit: (answer: string) => Promise<void>;
   next: () => void;
-  retry: () => void;
+  nextLabel: string;
 };
 
 const PracticeContext = createContext<PracticeState | null>(null);
@@ -106,13 +119,15 @@ function PracticeRun({ children, query }: { children: ReactNode; query: string }
   const [prepared, setPrepared] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [missed, setMissed] = useState<PracticeQuestion[]>([]);
-  const [summary, setSummary] = useState<Summary>();
+  const [completedTotal, setCompletedTotal] = useState<number>();
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<WritingResult>();
   const [error, setError] = useState("");
   const request = useRef<AbortController | undefined>(undefined);
   const pending = useRef<{ answer: string; id: string } | undefined>(undefined);
   const question = questions[index];
+  const lastQuestion = index + 1 === questions.length;
+  const needsReview = missed.length > 0 || result?.correct === false;
 
   useEffect(() => {
     if (!selection) return;
@@ -183,27 +198,23 @@ function PracticeRun({ children, query }: { children: ReactNode; query: string }
   }
 
   function next() {
-    if (!question || !result) return;
+    if (!selection || !question || !result || completedTotal !== undefined) return;
     const nextMissed = result.correct ? missed : [...missed, question];
-    if (index + 1 === questions.length) {
-      setSummary({ total: questions.length, missed: nextMissed });
+    if (!lastQuestion) {
+      setMissed(nextMissed);
+      setIndex(index + 1);
+    } else if (nextMissed.length > 0) {
+      setQuestions(nextMissed);
+      setMissed([]);
+      setIndex(0);
+      setAttempt(attempt + 1);
+    } else {
+      setCompletedTotal(selection.questions.length);
       router.replace(`${learnPaths.result}?${query}`);
       return;
     }
-    setMissed(nextMissed);
     setResult(undefined);
-    setIndex(index + 1);
     window.scrollTo(0, 0);
-  }
-
-  function retry() {
-    if (!summary?.missed.length) return;
-    setQuestions(summary.missed);
-    setIndex(0);
-    setResult(undefined);
-    setAttempt(attempt + 1);
-    setMissed([]);
-    router.replace(`${learnPaths.practice}?${query}`);
   }
 
   return (
@@ -217,7 +228,7 @@ function PracticeRun({ children, query }: { children: ReactNode; query: string }
         preparation: selection?.preparation,
         prepared,
         begin,
-        summary,
+        completedTotal,
         busy,
         result,
         error,
@@ -225,7 +236,7 @@ function PracticeRun({ children, query }: { children: ReactNode; query: string }
         close,
         submit,
         next,
-        retry,
+        nextLabel: lastQuestion ? (needsReview ? "復習へ進む" : "結果を見る") : "次へ",
       }}
     >
       {children}

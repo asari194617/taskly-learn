@@ -19,6 +19,7 @@ export function ReviewPage() {
       {count ? (
         <>
           <strong>前回間違えた問題　{count}問</strong>
+          <p>すべて正解するまで、間違えた問題を解き直します。</p>
           <button
             className="action"
             type="button"

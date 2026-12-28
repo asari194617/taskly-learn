@@ -39,7 +39,17 @@ export const MissedWords: Story = {
     await expect(canvas.getByText("槽、装置内の空間")).toBeVisible();
     await expect(canvas.queryByText("switch off")).not.toBeInTheDocument();
     await expect(args.onStart).not.toHaveBeenCalled();
-    await userEvent.click(canvas.getByRole("button", { name: "訳を確認して問題へ進む" }));
+    const review = () => canvas.getByRole("button", { name: "間違えた単語を復習する" });
+    await userEvent.click(review());
+    await expect(canvas.getByRole("heading", { name: "chamber" })).toHaveFocus();
+    await expect(canvas.getByRole("progressbar")).toHaveAttribute("max", "1");
+    await userEvent.click(canvas.getByRole("button", { name: "電源が切れる、停止する" }));
+    await expect(canvas.queryByRole("button", { name: "問題へ進む" })).not.toBeInTheDocument();
+    await expect(args.onStart).not.toHaveBeenCalled();
+    await userEvent.click(review());
+    await userEvent.click(canvas.getByRole("button", { name: "槽、装置内の空間" }));
+    await expect(canvas.getByRole("heading", { name: "全3問正解" })).toHaveFocus();
+    await userEvent.click(canvas.getByRole("button", { name: "問題へ進む" }));
     await expect(args.onStart).toHaveBeenCalledOnce();
   },
 };

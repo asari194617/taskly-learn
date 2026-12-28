@@ -34,7 +34,7 @@ export function VocabularyQuiz({
   onClose: () => void;
   onStart: () => void;
 }) {
-  const [questions] = useState(() => buildQuestions(terms));
+  const [questions, setQuestions] = useState(() => buildQuestions(terms));
   const [answers, setAnswers] = useState<string[]>([]);
   const termHeading = useRef<HTMLHeadingElement>(null);
   const reviewHeading = useRef<HTMLHeadingElement>(null);
@@ -45,7 +45,14 @@ export function VocabularyQuiz({
     (question ? termHeading : reviewHeading).current?.focus();
   }, [question]);
 
-  const missed = questions.filter(({ meaning }, position) => answers[position] !== meaning);
+  const missed = question
+    ? []
+    : questions.filter(({ meaning }, index) => answers[index] !== meaning);
+
+  function review() {
+    setQuestions(missed.map((question) => ({ ...question, choices: shuffled(question.choices) })));
+    setAnswers([]);
+  }
 
   return (
     <div className="writing vocabulary-quiz">
@@ -89,7 +96,7 @@ export function VocabularyQuiz({
       ) : (
         <section className="vocabulary-summary">
           <h2 ref={reviewHeading} tabIndex={-1}>
-            {missed.length > 0 ? "間違えた単語の訳" : `全${questions.length}問正解`}
+            {missed.length > 0 ? "間違えた単語の訳" : `全${terms.length}問正解`}
           </h2>
           {missed.length > 0 && (
             <>
@@ -106,8 +113,12 @@ export function VocabularyQuiz({
               </dl>
             </>
           )}
-          <button type="button" className="writing-submit" onClick={onStart}>
-            {missed.length > 0 ? "訳を確認して問題へ進む" : "問題へ進む"}
+          <button
+            type="button"
+            className="writing-submit"
+            onClick={missed.length > 0 ? review : onStart}
+          >
+            {missed.length > 0 ? "間違えた単語を復習する" : "問題へ進む"}
             <ArrowRight aria-hidden />
           </button>
         </section>
