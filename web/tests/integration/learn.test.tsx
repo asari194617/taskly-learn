@@ -336,8 +336,7 @@ describe("writing", () => {
     api.mockResolvedValueOnce(Response.json(wrong));
     await user.click(button("もう一度送信"));
     expect(await screen.findByRole("heading", { name: "不正解" })).toBeVisible();
-    await user.click(button("結果を見る"));
-    await user.click(button(/間違えた問題/));
+    await user.click(button("復習へ進む"));
     await user.click(input());
     await user.paste("New draft");
     api.mockResolvedValueOnce(Response.json(wrong));
@@ -407,7 +406,11 @@ describe("vocabulary in practice", () => {
     expect(screen.getByText("槽", { exact: true })).toBeVisible();
     expect(screen.queryByText("switch off")).not.toBeInTheDocument();
     expect(screen.queryByRole("radio")).not.toBeInTheDocument();
-    await user.click(button("訳を確認して問題へ進む"));
+    await user.click(button("間違えた単語を復習する"));
+    expect(screen.getByRole("heading", { name: "chamber" })).toHaveFocus();
+    await user.click(button("槽"));
+    expect(screen.getByRole("heading", { name: "全2問正解" })).toHaveFocus();
+    await user.click(button("問題へ進む"));
     expect(screen.getByRole("heading", { name: "技術英文の読解" })).toHaveFocus();
 
     const chamber = button("chamber");
@@ -551,7 +554,7 @@ describe("learning history", () => {
     expect(screen.getByText("AI判定")).toBeVisible();
     expect(screen.queryByText("別解")).not.toBeInTheDocument();
     await user.click(button("結果を見る"));
-    expect(screen.getByText("2問中 2問正解")).toBeVisible();
+    expect(screen.getByText("全2問正解")).toBeVisible();
     await user.click(link("学習に戻る"));
     expect(button(/Unit 1\s*基本構文\s*2 \/ 2問/)).toBeEnabled();
     await user.click(button(/必修/));
@@ -606,13 +609,13 @@ describe("learning history", () => {
 });
 
 describe("review", () => {
-  it("retries a missed question from the results and removes it from review on success", async () => {
-    const { user } = await start();
-    await user.click(input());
-    await user.paste("No.");
-    api.mockResolvedValueOnce(
-      Response.json({ ...graded, history: missed, correct: false, method: "reject" }),
-    );
+  it("repeats only missed questions before showing the results for the whole session", async () => {
+    const { user } = await open();
+    await user.click(button(/全問/));
+    await user.click(button(/Unit 1\s*基本構文\s*0 \/ 2問/));
+    const wrong = { ...graded, history: missed, correct: false, method: "reject" };
+    await user.type(input(), "No.");
+    api.mockResolvedValueOnce(Response.json(wrong));
     await user.click(button("答え合わせ"));
     expect(screen.getByRole("heading", { name: "不正解" })).toBeVisible();
     expect(screen.getByText(graded.model)).toBeVisible();
@@ -620,24 +623,54 @@ describe("review", () => {
     expect(screen.queryByText(graded.explanation)).not.toBeInTheDocument();
     expect(screen.queryByText("別解")).not.toBeInTheDocument();
     expect(screen.queryByText(graded.alternatives[0])).not.toBeInTheDocument();
-    await user.click(button("結果を見る"));
-    expect(screen.getByText("1問中 0問正解")).toBeVisible();
-    await user.click(button("間違えた問題を解き直す"));
+    await user.click(button("次へ"));
+
+    expect(screen.getByText(extra.prompt)).toBeVisible();
+    await user.type(input(), "Water absorbs heat.");
+    api.mockResolvedValueOnce(Response.json({ ...graded, model: "Water absorbs heat." }));
+    await user.click(button("答え合わせ"));
+    expect(screen.queryByRole("button", { name: "結果を見る" })).not.toBeInTheDocument();
+    await user.click(button("復習へ進む"));
+
     expect(screen.getByText(first.prompt)).toBeVisible();
+    expect(screen.getByRole("progressbar")).toHaveAttribute("max", "1");
     expect(screen.getByRole("heading", { name: "英語で書いてみよう" })).toHaveFocus();
     expect(input()).toHaveValue("");
-    await user.click(input());
-    await user.paste(graded.model);
+    await user.type(input(), "Still wrong.");
+    api.mockResolvedValueOnce(
+      Response.json({ ...wrong, history: { ...missed, daily: { [today()]: 2 } } }),
+    );
+    await user.click(button("答え合わせ"));
+    expect(screen.queryByRole("button", { name: "結果を見る" })).not.toBeInTheDocument();
+    await user.click(button("復習へ進む"));
+
+    expect(screen.getByText(first.prompt)).toBeVisible();
+    expect(input()).toHaveValue("");
+    await user.type(input(), graded.model);
+    api.mockResolvedValueOnce(
+      Response.json({ ...graded, history: { ...corrected, daily: { [today()]: 3 } } }),
+    );
+    await user.click(button("答え合わせ"));
+    await user.click(button("結果を見る"));
+    expect(screen.getByText("全2問正解")).toBeVisible();
+    await user.click(link("学習に戻る"));
+    await user.click(link("復習"));
+    expect(screen.getByText("復習する問題はありません。")).toBeVisible();
+  });
+
+  it("uses existing misses before opening another unit in the same subject", async () => {
+    const { user } = await open({ progress: { [extra.id]: missed } });
+    await user.click(button(/Unit 2\s*動詞の構文と受動態/));
+    expect(screen.getByText("復習", { exact: true })).toBeVisible();
+    expect(screen.getByText(extra.prompt)).toBeVisible();
+    expect(screen.getByRole("progressbar")).toHaveAttribute("max", "1");
+    await user.type(input(), "Water absorbs heat.");
     api.mockResolvedValueOnce(Response.json({ ...graded, history: corrected }));
     await user.click(button("答え合わせ"));
     await user.click(button("結果を見る"));
-    expect(screen.getByText("1問中 1問正解")).toBeVisible();
-    expect(
-      screen.queryByRole("button", { name: "間違えた問題を解き直す" }),
-    ).not.toBeInTheDocument();
-
     await user.click(link("学習に戻る"));
-    expect(screen.getByTitle("連続学習日数")).toHaveTextContent("1日");
+    await user.click(button(/Unit 2\s*動詞の構文と受動態/));
+    expect(screen.getByText(subject.units[1].questions[0].prompt)).toBeVisible();
   });
 });
 

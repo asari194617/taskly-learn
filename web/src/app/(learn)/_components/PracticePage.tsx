@@ -23,6 +23,7 @@ export function PracticePage() {
     close,
     submit,
     next,
+    nextLabel,
   } = usePractice();
   const question = questions[index];
   if (!question) {
@@ -71,6 +72,7 @@ export function PracticePage() {
         onClose={close}
         onCheck={submit}
         onNext={next}
+        nextLabel={nextLabel}
       />
       {!question.options && (
         <p className="privacy">

@@ -17,6 +17,7 @@ const meta = {
     onClose: fn(),
     onCheck: fn(),
     onNext: fn(),
+    nextLabel: "次へ",
   },
 } satisfies Meta<typeof Writing>;
 
@@ -90,6 +91,7 @@ export const Correct: Story = {
 export const Incorrect: Story = {
   args: {
     index: 3,
+    nextLabel: "復習へ進む",
     result: { ...correct, correct: false, method: "ai" },
   },
   play: async ({ canvas, userEvent, args }) => {
@@ -98,7 +100,8 @@ export const Incorrect: Story = {
     await expect(canvas.getByText(correct.model)).toBeVisible();
     await expect(canvas.queryByText("解説")).not.toBeInTheDocument();
     await expect(canvas.queryByText("別解")).not.toBeInTheDocument();
-    await userEvent.click(canvas.getByRole("button", { name: "結果を見る" }));
+    await expect(canvas.getByText("正解するまで解き直します。")).toBeVisible();
+    await userEvent.click(canvas.getByRole("button", { name: "復習へ進む" }));
     await expect(args.onNext).toHaveBeenCalledOnce();
   },
 };
