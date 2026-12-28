@@ -1,3 +1,7 @@
+.writing .vocabulary-progress {
+  color: var(--muted);
+}
+
 .vocabulary-question,
 .vocabulary-summary {
   margin-top: 22px;

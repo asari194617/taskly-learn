@@ -48,7 +48,7 @@ export function PracticePage() {
         <VocabularyQuiz
           unit={title}
           terms={preparation}
-          total={progress.total}
+          exerciseTotal={progress.total}
           onAnswer={(correct) => {
             prepareSoundEffects();
             void playSoundEffect(correct ? "correct" : "incorrect");
