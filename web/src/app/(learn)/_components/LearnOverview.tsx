@@ -1,13 +1,13 @@
 "use client";
 import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
+import { Header } from "../../../components/Header";
 import { stats } from "../../../lib/learn";
 import { learnPaths } from "../../../lib/learn-routes";
-import { Header } from "../../../components/Header";
 import { useLearn } from "./LearnSession";
 
 export function LearnOverview({ children }: { children: ReactNode }) {
-  const { data, subject, setSubject } = useLearn();
+  const { data, subject, setSubject, logout, disconnected } = useLearn();
   const path = usePathname();
   const days = stats(
     data.progress,
@@ -18,7 +18,12 @@ export function LearnOverview({ children }: { children: ReactNode }) {
 
   return (
     <>
-      <Header account={data.account} tab={tab} days={days} />
+      <Header
+        account={{ ...data.account, admin: !disconnected && data.account.admin }}
+        tab={tab}
+        days={days}
+        onLogout={logout}
+      />
       <main className="frame home">
         {tab !== "study" && data.subjects.length > 1 && (
           <select

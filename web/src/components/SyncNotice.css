@@ -1,0 +1,30 @@
+.learn-sync {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: min(calc(100% - 32px), 680px);
+  margin: 12px auto 0;
+  padding: 10px 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  color: var(--ink);
+  font-size: 14px;
+}
+
+.learn-sync > svg {
+  flex: none;
+  width: 20px;
+  color: var(--teal);
+}
+
+.learn-sync p {
+  flex: 1;
+  margin: 0;
+}
+
+.learn-sync button {
+  flex: none;
+  padding: 8px 4px;
+  color: var(--teal);
+  text-decoration: underline;
+}

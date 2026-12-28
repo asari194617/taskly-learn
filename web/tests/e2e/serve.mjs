@@ -69,7 +69,8 @@ createServer(async (req, res) => {
     if (
       !path.startsWith(resolve(root, "_next/static") + sep) &&
       path !== resolve(root, "login.html") &&
-      path !== resolve(root, "icon.svg")
+      path !== resolve(root, "icon.svg") &&
+      path !== resolve(root, "learn-offline-sw.js")
     ) {
       const admin = path.startsWith(resolve(root, "admin"));
       const session = await fetch(`${api}/auth/session`, { headers: upstreamHeaders(req) });

@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"regexp"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -21,6 +22,7 @@ var questionID = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
 
 type submission struct {
 	questionID, answer, attemptID string
+	answeredAt                    time.Time
 }
 
 func readAnswer(w http.ResponseWriter, r *http.Request) (submission, bool) {
@@ -40,11 +42,11 @@ func readAnswer(w http.ResponseWriter, r *http.Request) (submission, bool) {
 	if token, err := dec.Token(); err != nil || token != json.Delim('{') {
 		return submission{}, false
 	}
-	fields := make(map[string]string, 3)
+	fields := make(map[string]string, 4)
 	for dec.More() {
 		key, err := dec.Token()
 		name, ok := key.(string)
-		if err != nil || !ok || (name != "questionId" && name != "answer" && name != "attemptId") {
+		if err != nil || !ok || (name != "questionId" && name != "answer" && name != "attemptId" && name != "answeredAt") {
 			return submission{}, false
 		}
 		if _, exists := fields[name]; exists {
@@ -75,5 +77,13 @@ func readAnswer(w http.ResponseWriter, r *http.Request) (submission, bool) {
 	if attemptID, supplied := fields["attemptId"]; supplied && !store.ValidAttemptID(attemptID) {
 		return submission{}, false
 	}
-	return submission{id, strings.TrimSpace(answer), fields["attemptId"]}, true
+	input := submission{questionID: id, answer: strings.TrimSpace(answer), attemptID: fields["attemptId"]}
+	if value, supplied := fields["answeredAt"]; supplied {
+		timestamp, err := time.Parse(time.RFC3339Nano, value)
+		if err != nil || timestamp.IsZero() || input.attemptID == "" {
+			return submission{}, false
+		}
+		input.answeredAt = timestamp
+	}
+	return input, true
 }

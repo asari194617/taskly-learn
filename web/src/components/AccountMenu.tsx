@@ -3,7 +3,13 @@ import { useEffect, useId, useRef, useState } from "react";
 import type { Account } from "../lib/learn";
 import "./AccountMenu.css";
 
-export function AccountMenu({ account }: { account: Account }) {
+export function AccountMenu({
+  account,
+  onLogout,
+}: {
+  account: Account;
+  onLogout?: () => Promise<boolean>;
+}) {
   const [open, setOpen] = useState(false);
   const container = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -56,7 +62,20 @@ export function AccountMenu({ account }: { account: Account }) {
             管理画面
           </a>
         )}
-        <form action="/auth/logout" method="post">
+        <form
+          action="/auth/logout"
+          method="post"
+          onSubmit={
+            onLogout &&
+            ((event) => {
+              event.preventDefault();
+              const form = event.currentTarget;
+              void onLogout().then((confirmed) => {
+                if (confirmed) form.submit();
+              });
+            })
+          }
+        >
           <button type="submit">
             <LogOut size={19} aria-hidden="true" />
             ログアウト

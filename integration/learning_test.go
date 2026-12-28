@@ -396,7 +396,7 @@ func TestIntegrationReplay(t *testing.T) {
 
 	// A new ID with the same text is independent. Expiring the old receipt
 	// must not delete the actual progress or touch other live receipts.
-	if _, err := db.Exec(`UPDATE question_attempts SET created_at=UTC_TIMESTAMP(6)-INTERVAL 25 HOUR
+	if _, err := db.Exec(`UPDATE question_attempts SET created_at=UTC_TIMESTAMP(6)-INTERVAL 9 DAY
       WHERE user_id=CAST(? AS UNSIGNED) AND attempt_id=UNHEX(REPLACE(?, '-', ''))`, testSub, id); err != nil {
 		t.Fatal(err)
 	}

@@ -346,6 +346,7 @@ function publicAsset(path: string) {
       "/robots.txt",
       "/favicon.ico",
       "/social-preview.png",
+      "/learn-offline-sw.js",
     ].includes(path) ||
     /^\/login\/__next\.[\w.-]+\.txt$/.test(path) ||
     /^\/_next\/static\/[\w./~-]+\.(?:js|css|woff2|svg|webp|png)$/.test(path)
@@ -518,6 +519,7 @@ export default {
     if (cors) {
       response.headers.set("Access-Control-Allow-Origin", siteOrigin);
       response.headers.set("Access-Control-Allow-Credentials", "true");
+      response.headers.set("Access-Control-Expose-Headers", "Retry-After");
     }
     return response;
   },

@@ -101,6 +101,17 @@ func (h *handler) check(w http.ResponseWriter, r *http.Request, sub string) bool
 		return failure(w, http.StatusBadRequest, "invalid_input")
 	}
 	id, answer := input.questionID, input.answer
+	now := time.Now()
+	day := jstDay(now)
+	if !input.answeredAt.IsZero() {
+		// Keep the study date through a brief outage, with bounded clock skew and replay age.
+		if input.answeredAt.After(now.Add(5 * time.Minute)) {
+			return failure(w, http.StatusBadRequest, "invalid_answer_time")
+		}
+		if input.answeredAt.Before(now) {
+			day = jstDay(input.answeredAt)
+		}
+	}
 	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
 	defer cancel()
 	solution, err := h.repo.Solution(ctx, id)
@@ -124,6 +135,12 @@ func (h *handler) check(w http.ResponseWriter, r *http.Request, sub string) bool
 			h.reportFailure(r, "progress_failed")
 			return failure(w, http.StatusServiceUnavailable, "progress_unavailable")
 		}
+	}
+
+	// Even a delayed retry can recover a grade that already committed. Only new
+	// evaluations are limited to the offline submission window.
+	if !input.answeredAt.IsZero() && input.answeredAt.Before(now.Add(-7*24*time.Hour)) {
+		return failure(w, http.StatusGone, "answer_expired")
 	}
 
 	start := time.Now()
@@ -160,7 +177,7 @@ func (h *handler) check(w http.ResponseWriter, r *http.Request, sub string) bool
 	duration := time.Since(start)
 	saveCtx, done := context.WithTimeout(r.Context(), 3*time.Second)
 	attempt := store.Attempt{ID: input.attemptID, Correct: correct, Method: method}
-	receipt, err := h.repo.Record(saveCtx, sub, id, attempt, jstDay(time.Now()))
+	receipt, err := h.repo.Record(saveCtx, sub, id, attempt, day)
 	done()
 	if err != nil {
 		h.reportFailure(r, "record_failed")

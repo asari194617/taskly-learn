@@ -703,10 +703,9 @@ test("retrying after a lost grading response counts one attempt", async ({ page 
     { times: 1 },
   );
   await button(page, "答え合わせ").click();
-  await expect(page.getByRole("main").getByRole("alert")).toContainText("通信できませんでした");
-  await capture(page, "retry-after-response-loss");
+  await expect(page.getByRole("main").getByRole("status")).toContainText("解答を端末に保存");
   const retry = page.waitForResponse("**/api/check");
-  await button(page, "もう一度送信").click();
+  await button(page, "同期を試す").click();
   expect(await (await retry).json()).toMatchObject({ replayed: true, correct: true });
   await expect(page.getByRole("heading", { name: "正解！" })).toBeVisible();
   const catalog = await (await page.request.get("/api/catalog")).json();
@@ -722,14 +721,12 @@ test("rate limiting preserves the answer and an invalid response cannot award cr
   await field(page).fill(model);
   await page.route("**/api/check", (route) => route.fulfill({ status: 429 }), { times: 1 });
   await button(page, "答え合わせ").click();
-  const warning = page.getByRole("main").getByRole("alert");
-  await expect(warning).toContainText("送信回数の上限");
+  const pending = page.getByRole("main").getByRole("status");
+  await expect(pending).toContainText("解答を端末に保存");
   await expect(field(page)).toHaveValue(model);
-  await page.route("**/api/check", (route) => route.fulfill({ json: { correct: true } }), {
-    times: 1,
-  });
-  await button(page, "もう一度送信").click();
-  await expect(warning).toContainText("受信したデータを読み取れません");
+  await page.route("**/api/check", (route) => route.fulfill({ json: { correct: true } }));
+  await button(page, "同期を試す").click();
+  await expect(pending).toContainText("解答を端末に保存");
   await button(page, "演習を閉じる").click();
   await expect(button(page, /Unit 1 基本構文 0 \/ 4問/)).toBeVisible();
   await link(page, "学習記録").click();
@@ -854,4 +851,50 @@ test("switching accounts isolates progress and rejects a stale tab submission", 
     window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true })),
   );
   await expect(button(page, /Unit 1 基本構文 1 \/ 4問/)).toBeVisible();
+});
+
+test("continues studying offline, reopens saved material, and syncs each answer once", async ({
+  page,
+  context,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await start(page);
+  await page.waitForFunction(() => navigator.serviceWorker.controller);
+  const initialUrl = page.url();
+  await context.setOffline(true);
+  await field(page).fill(model);
+  await button(page, "答え合わせ").click();
+  await expect(page.getByRole("main").getByRole("status")).toContainText("解答を端末に保存");
+  await capture(page, "learn-offline-queued");
+  await button(page, "次へ").click();
+  await expect(page.getByText("このポンプは故障しているようだ。")).toBeVisible();
+  await field(page).fill("It looks like this pump is out of order.");
+  await button(page, "答え合わせ").click();
+  await expect(page.getByRole("complementary").getByRole("status")).toContainText("解答 2 件");
+  await page.reload();
+  await expect(field(page)).toHaveValue("It looks like this pump is out of order.");
+  await expect(page.getByRole("complementary").getByRole("status")).toContainText("解答 2 件");
+  await button(page, "演習を閉じる").click();
+  await expect(page).toHaveURL("/");
+  await link(page, "学習記録").click();
+  await expect(page.getByRole("heading", { name: "学習記録" })).toBeVisible();
+  await expect(page.getByText("0%", { exact: true })).toBeVisible();
+  const fresh = await context.newPage();
+  await fresh.goto(initialUrl);
+  await expect(fresh.getByRole("main").getByRole("alert")).toContainText("オンライン");
+  await fresh.close();
+
+  await context.setOffline(false);
+  await expect
+    .poll(async () => {
+      const { progress } = await (await page.request.get("/api/catalog")).json();
+      return Object.fromEntries(
+        Object.entries(progress).map(([id, entry]) => [
+          id,
+          Object.values((entry as { daily: Record<string, number> }).daily),
+        ]),
+      );
+    })
+    .toEqual({ "se-1-1": [1], "se-1-2": [1] });
+  await expect(page.getByRole("complementary", { name: "学習の同期" })).toHaveCount(0);
 });
