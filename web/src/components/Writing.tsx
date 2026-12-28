@@ -96,7 +96,6 @@ function Feedback({
         {result.correct ? "正解！" : "不正解"}
         {result.method === "ai" && <small>AI判定</small>}
       </h2>
-      {!result.correct && <p>正解するまで解き直します。</p>}
       <dl>
         <dt>模範解答</dt>
         <dd className="writing-example" lang={language}>

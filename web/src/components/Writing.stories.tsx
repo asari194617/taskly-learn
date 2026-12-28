@@ -106,7 +106,7 @@ export const Incorrect: Story = {
     await expect(canvas.getByText(correct.model)).toBeVisible();
     await expect(canvas.queryByText("解説")).not.toBeInTheDocument();
     await expect(canvas.queryByText("別解")).not.toBeInTheDocument();
-    await expect(canvas.getByText("正解するまで解き直します。")).toBeVisible();
+    await expect(canvas.queryByText("正解するまで解き直します。")).not.toBeInTheDocument();
     await userEvent.click(canvas.getByRole("button", { name: "復習へ進む" }));
     await expect(args.onNext).toHaveBeenCalledOnce();
   },
