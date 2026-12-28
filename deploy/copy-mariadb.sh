@@ -36,19 +36,13 @@ for engine in source target; do
   fi
   [[ $observed == "$expected" ]] || { echo "Unexpected tables on $engine." >&2; exit 1; }
 done
-history='SELECT version, applied, total FROM atlas_schema_revisions WHERE error IS NULL ORDER BY version;'
+history="SELECT version, applied, total, COALESCE(error, '') = '' FROM atlas_schema_revisions ORDER BY version;"
 source_history=$(source_db mariadb -NB learn -e "$history")
 target_history=$(learn_mysql -NB -e "$history")
 [[ -n $source_history && $source_history == "$target_history" ]] ||
   { echo 'Atlas versions differ. Replay the source release on MySQL first.' >&2; exit 1; }
-for engine in source target; do
-  partial='SELECT COUNT(*) FROM atlas_schema_revisions WHERE error IS NOT NULL OR applied <> total;'
-  if [[ $engine == source ]]; then
-    [[ $(source_db mariadb -NB learn -e "$partial") == 0 ]]
-  else
-    [[ $(learn_mysql -NB -e "$partial") == 0 ]]
-  fi
-done
+awk -F '\t' '$2 != $3 || $4 != 1 { exit 1 }' <<<"$source_history" ||
+  { echo 'Atlas has incomplete migrations.' >&2; exit 1; }
 
 backup="backups/mariadb-cutover-$(date -u +%Y%m%d%H%M%S)-$LEARN_REVISION.sql.gz"
 temp=$(mktemp backups/.mariadb-cutover.XXXXXXXX)
