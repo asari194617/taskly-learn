@@ -21,7 +21,8 @@ case "$1 $2" in
   'api repos/example/test/commits/main')
     if [[ -f "$RUNNER_TEMP/invalid" ]]; then echo null
     elif [[ -f "$RUNNER_TEMP/unavailable" ]]; then exit 1
-    elif [[ -f "$RUNNER_TEMP/advance" ]] && grep -qx 10 "$RUNNER_TEMP/events"; then
+    elif [[ -f "$RUNNER_TEMP/stale" ]] ||
+        { [[ -f "$RUNNER_TEMP/advance" ]] && grep -qx 10 "$RUNNER_TEMP/events"; }; then
       echo cccccccccccccccccccccccccccccccccccccccc
     else echo "$GITHUB_SHA"
     fi ;;
@@ -92,17 +93,26 @@ for problem in invalid unavailable; do
   [[ ! -s "$GITHUB_OUTPUT" && ! -e "$events" ]]
 done
 
+# A newer main before the rollout must exit without contacting Cloudflare.
+setup stale "$old" "[$live]"
+touch "$RUNNER_TEMP/stale"
+bash "$scripts/roll-web.sh" > "$RUNNER_TEMP/log"
+[[ "$(< "$GITHUB_OUTPUT")" == superseded=true && ! -e "$events" ]]
+
 # A new main during rollout must roll traffic back. A failed rollback is actionable.
 for scenario in superseded fail-rollback; do
   setup "$scenario" "$old" "[$live]"
   touch "$RUNNER_TEMP/advance" "$RUNNER_TEMP/$scenario"
-  if bash "$scripts/roll-web.sh" 2> "$RUNNER_TEMP/error"; then exit 1; fi
+  status=0
+  bash "$scripts/roll-web.sh" > "$RUNNER_TEMP/log" 2> "$RUNNER_TEMP/error" || status=$?
   diff -u <(printf '%s\n' list download upload version version 0 verify verify verify \
     10 verify verify rollback) "$events"
+  [[ "$(< "$GITHUB_OUTPUT")" == superseded=true ]]
   if [[ "$scenario" == superseded ]]; then
-    diff -u <(echo 'superseded=true') "$GITHUB_OUTPUT"
+    [[ $status == 0 ]]
   else
-    diff -u <(printf '%s\n' superseded=true rollback_failed=true) "$GITHUB_OUTPUT"
+    [[ $status == 1 ]]
+    grep -q 'Worker rollback failed' "$RUNNER_TEMP/error"
   fi
 done
 

@@ -15,9 +15,14 @@ active=$(curl --disable -fsS --max-time 15 -o /dev/null \
 if [[ -n "$active" ]]; then
   [[ "$active" =~ ^[a-f0-9]{40}$ ]]
 else
-  active=$(gh run list -R "$GITHUB_REPOSITORY" --workflow deploy.yml --branch main \
-    --status success --limit 1 --json headSha --jq '.[0].headSha')
-  [[ "$active" =~ ^[a-f0-9]{40}$ && "$active" != "$GITHUB_SHA" ]]
+  # Superseded workflows also finish green. Only trust a recorded web deployment.
+  deployments="repos/$GITHUB_REPOSITORY/deployments"
+  latest=$(gh api "$deployments?environment=production&ref=main&per_page=1" \
+    --jq '.[0] | [.id, .sha] | @tsv')
+  read -r id active <<< "$latest"
+  [[ "$id" =~ ^[0-9]+$ && "$active" =~ ^[a-f0-9]{40}$ && "$active" != "$GITHUB_SHA" ]]
+  gh api "$deployments/$id/statuses" |
+    jq -e '.[0] | .state == "success" and .environment_url == "https://learn.taskly.iy0306.com"' >/dev/null
   git fetch --no-tags origin "$active"
   mkdir "$root/legacy"
   git -C .. archive "$active" web | tar -xf - -C "$root/legacy"
