@@ -6,6 +6,9 @@ import {
   type ExerciseFormat,
   exerciseFormats,
   type History,
+  type OverviewQuestion,
+  type OverviewSubject,
+  type OverviewUnit,
   type Progress,
   type Question,
   readHistory,
@@ -15,7 +18,13 @@ import {
 import { isLessonMediaPath } from "./lesson-media";
 import { learnerEndpoint } from "./origins";
 
-export type Catalog = { subjects: Subject[]; account: Account; progress: Progress };
+type LearningSnapshot<S extends OverviewSubject> = {
+  subjects: S[];
+  account: Account;
+  progress: Progress;
+};
+export type Overview = LearningSnapshot<OverviewSubject>;
+export type Catalog = LearningSnapshot<Subject>;
 export class SessionExpired extends Error {}
 
 export class RequestFailed extends Error {
@@ -53,6 +62,7 @@ type Submission = {
   attemptId?: string;
   answeredAt?: string;
 };
+type RequestTarget = "/api/catalog" | "/api/overview" | Submission;
 
 const retryDelay = 500;
 
@@ -68,18 +78,18 @@ function waitToRetry(signal: AbortSignal) {
   });
 }
 
-async function request(signal: AbortSignal, submission?: Submission) {
-  const timeout = submission ? 25_000 : 10_000;
+async function request(signal: AbortSignal, target: RequestTarget) {
+  const timeout = typeof target === "string" ? 10_000 : 25_000;
   const started = performance.now();
   try {
-    return await requestOnce(signal, submission, timeout);
+    return await requestOnce(signal, target, timeout);
   } catch (error) {
     // Only retry fast failures. Slow failures go through the existing offline and sync paths.
     // Reuse the original attempt ID so a lost grading response cannot count twice.
     if (
       signal.aborted ||
       !navigator.onLine ||
-      (submission && !submission.attemptId) ||
+      (typeof target !== "string" && !target.attemptId) ||
       !(error instanceof RequestFailed) ||
       error.retryAfter > 0 ||
       !(error.network || [502, 503, 504].includes(error.status)) ||
@@ -88,15 +98,13 @@ async function request(signal: AbortSignal, submission?: Submission) {
       throw error;
     await waitToRetry(signal);
     if (!navigator.onLine && !signal.aborted) throw error;
-    return requestOnce(signal, submission, Math.max(0, timeout - (performance.now() - started)));
+    return requestOnce(signal, target, Math.max(0, timeout - (performance.now() - started)));
   }
 }
 
-async function requestOnce(
-  signal: AbortSignal,
-  submission: Submission | undefined,
-  timeout: number,
-) {
+async function requestOnce(signal: AbortSignal, target: RequestTarget, timeout: number) {
+  const endpoint = typeof target === "string" ? target : "/api/check";
+  const submission = typeof target === "string" ? undefined : target;
   const controller = new AbortController();
   const cancel = () => controller.abort();
   if (signal.aborted) cancel();
@@ -108,12 +116,12 @@ async function requestOnce(
   let data: unknown;
   try {
     controller.signal.throwIfAborted();
-    response = await fetch(learnerEndpoint(submission ? "/api/check" : "/api/catalog"), {
+    response = await fetch(learnerEndpoint(endpoint), {
       credentials: "include",
       signal: controller.signal,
-      // Chromium also bypasses the CORS preflight cache with no-store.
-      // The Worker still returns private, no-store for every grading response.
-      cache: submission ? "default" : "no-store",
+      // A default request can consume the overview preload and retain the grading
+      // preflight cache. The Worker marks every learner response private, no-store.
+      cache: endpoint === "/api/catalog" ? "no-store" : "default",
       redirect: "error",
       ...(submission && {
         method: "POST",
@@ -165,8 +173,10 @@ function validId(value: unknown): value is string {
   return typeof value === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(value);
 }
 
+type Entry = { id: string; data: Record<string, unknown> };
+
 // A repeated question ID would merge progress for two different exercises.
-function entries(value: unknown, ids: Set<string>) {
+function entries(value: unknown, ids: Set<string>): Entry[] {
   if (!Array.isArray(value) || value.length === 0) throw new Error(invalidData);
   return value.map((entry: unknown) => {
     if (!object(entry) || !validId(entry.id) || ids.has(entry.id)) throw new Error(invalidData);
@@ -187,10 +197,16 @@ function isExerciseFormat(value: unknown): value is ExerciseFormat {
   return exerciseFormats.some((format) => format === value);
 }
 
-function readQuestion({ id, data }: { id: string; data: Record<string, unknown> }): Question {
-  const { prompt, hint, required, format, passage, options, generalChoice, figure } = data;
-  if (!text(prompt) || typeof hint !== "string" || typeof required !== "boolean")
-    throw new Error(invalidData);
+function readOverviewQuestion({ id, data }: Entry): OverviewQuestion {
+  if (typeof data.required !== "boolean") throw new Error(invalidData);
+  return { id, required: data.required };
+}
+
+function readQuestion(entry: Entry): Question {
+  const { data } = entry;
+  const { prompt, hint, format, passage, options, generalChoice, figure } = data;
+  const base = readOverviewQuestion(entry);
+  if (!text(prompt) || typeof hint !== "string") throw new Error(invalidData);
   if (format !== undefined && !isExerciseFormat(format)) throw new Error(invalidData);
   const choice = format === "grammar" || format === "reading";
   if (
@@ -201,10 +217,9 @@ function readQuestion({ id, data }: { id: string; data: Record<string, unknown> 
   if ((choice || format === "translation" || passage !== undefined) && !text(passage))
     throw new Error(invalidData);
   const question = {
-    id,
+    ...base,
     prompt,
     hint,
-    required,
     format,
     passage: text(passage) ? passage : undefined,
     generalChoice,
@@ -251,8 +266,23 @@ function readVocabulary(value: unknown): VocabularyTerm[] | undefined {
   });
 }
 
-export async function catalog(signal: AbortSignal): Promise<Catalog> {
-  const { subjects, account, progress } = await request(signal);
+function readUnit<Q extends OverviewQuestion>(
+  { id, data }: Entry,
+  questionIds: Set<string>,
+  question: (entry: Entry) => Q,
+): OverviewUnit<Q> {
+  if (!text(data.title)) throw new Error(invalidData);
+  return {
+    id,
+    title: data.title,
+    questions: entries(data.questions, questionIds).map(question),
+  };
+}
+
+function readSnapshot<U extends OverviewUnit>(
+  { subjects, account, progress }: Record<string, unknown>,
+  unit: (entry: Entry, questionIds: Set<string>) => U,
+): LearningSnapshot<OverviewSubject<U>> {
   if (
     !object(account) ||
     !validAccountId(account.id) ||
@@ -271,7 +301,7 @@ export async function catalog(signal: AbortSignal): Promise<Catalog> {
   const questionIds = new Set<string>();
   if (Array.isArray(subjects) && subjects.length === 0)
     throw new Error("現在、学習できる教材がありません。");
-  const courses = entries(subjects, new Set()).map(({ id, data }): Subject => {
+  const courses = entries(subjects, new Set()).map(({ id, data }): OverviewSubject<U> => {
     const { title, theme, icon, artwork } = data;
     if (
       !text(title) ||
@@ -280,11 +310,7 @@ export async function catalog(signal: AbortSignal): Promise<Catalog> {
       (artwork !== undefined && !isLessonMediaPath(artwork))
     )
       throw new Error(invalidData);
-    const units = entries(data.units, unitIds).map(({ id, data }) => {
-      if (!text(data.title)) throw new Error(invalidData);
-      const questions = entries(data.questions, questionIds).map(readQuestion);
-      return { id, title: data.title, questions, vocabulary: readVocabulary(data.vocabulary) };
-    });
+    const units = entries(data.units, unitIds).map((entry) => unit(entry, questionIds));
     return { id, title, units, theme, icon, artwork };
   });
   return {
@@ -296,6 +322,20 @@ export async function catalog(signal: AbortSignal): Promise<Catalog> {
     },
     progress: histories,
   };
+}
+
+export async function overview(signal: AbortSignal): Promise<Overview> {
+  // On a slow or unavailable overview, fall back to the complete catalog promptly.
+  return readSnapshot(await requestOnce(signal, "/api/overview", 2000), (entry, ids) =>
+    readUnit(entry, ids, readOverviewQuestion),
+  );
+}
+
+export async function catalog(signal: AbortSignal): Promise<Catalog> {
+  return readSnapshot(await request(signal, "/api/catalog"), (entry, ids) => ({
+    ...readUnit(entry, ids, readQuestion),
+    vocabulary: readVocabulary(entry.data.vocabulary),
+  }));
 }
 
 function validMethod(method: unknown, correct: boolean): method is string {

@@ -488,6 +488,71 @@ test("review and records share the custom subject select", async ({ page }) => {
   await expect(select).toHaveAttribute("aria-expanded", "false");
 });
 
+test("records and review show progress while the complete catalog is still downloading", async ({
+  page,
+  context,
+  subject,
+}) => {
+  for (const [questionId, answer] of [
+    ["se-1-1", model],
+    ["se-1-vocab-1", "曲線"],
+  ]) {
+    const result = await page.request.post("/api/check", {
+      headers: { "X-Learn-Account": subject },
+      data: { questionId, answer },
+    });
+    expect(result.ok()).toBe(true);
+  }
+  const catalog = Promise.withResolvers<void>();
+  await page.route("**/api/catalog", async (route) => {
+    await catalog.promise;
+    await route.continue();
+  });
+  const requestedCatalog = page.waitForRequest("**/api/catalog");
+  try {
+    await page.goto("/records");
+    await expect(page.getByRole("heading", { name: "学習記録" })).toBeVisible();
+    await expect(page.getByText("50%", { exact: true })).toBeVisible();
+    await expect(page.getByText("1 / 115問", { exact: true })).toBeVisible();
+    await requestedCatalog;
+    await capture(page, "learn-overview-first-records");
+
+    await link(page, "復習").click();
+    await expect(page.getByRole("heading", { name: "復習" })).toBeVisible();
+    await expect(page.getByText("前回間違えた問題　1問")).toBeVisible();
+    await capture(page, "learn-overview-first-review");
+    await button(page, "復習をはじめる").click();
+    await expect(page).toHaveURL(/\/practice\?review=science-english/);
+    await expect(page.getByText("読み込み中…")).toBeVisible();
+  } finally {
+    catalog.resolve();
+  }
+
+  await expect(page.getByText("「axis」の日本語の意味を選んでください。")).toBeVisible();
+  await page.waitForFunction(() => navigator.serviceWorker.controller);
+  await context.setOffline(true);
+  await page.reload();
+  await expect(page.getByText("「axis」の日本語の意味を選んでください。")).toBeVisible();
+  await page.goto("/records");
+  await expect(page.getByText("50%", { exact: true })).toBeVisible();
+});
+
+test("direct review opens before a slow catalog and falls back on an older API", async ({
+  page,
+}) => {
+  await page.route("**/api/catalog", (route) => route.abort());
+  await page.goto("/review");
+  await expect(page.getByText("復習する問題はありません。")).toBeVisible();
+  await page.unroute("**/api/catalog");
+  await page.route("**/api/overview", (route) => route.fulfill({ status: 404, json: {} }));
+  const fullCatalog = page.waitForResponse(
+    (response) => response.url().endsWith("/api/catalog") && response.ok(),
+  );
+  await page.reload();
+  await fullCatalog;
+  await expect(page.getByText("復習する問題はありません。")).toBeVisible();
+});
+
 test("learning routes support history and unit links without replacing the document", async ({
   page,
 }) => {
@@ -843,7 +908,10 @@ test("completing a required unit advances the starting point and all mode includ
   await expect(button(page, /Unit 1 基本構文 5 \/ 12問/)).toBeVisible();
 });
 
-test("a continued catalog outage can be retried without refreshing", async ({ page }) => {
+test("a continued outage of both overview and catalog can be retried without refreshing", async ({
+  page,
+}) => {
+  await page.route("**/api/overview", (route) => route.fulfill({ status: 404, json: {} }));
   await page.route("**/api/catalog", (route) => route.abort(), { times: 2 });
   await page.goto("/");
   await expect(page.getByRole("main").getByRole("alert")).toHaveText(/通信できませんでした/);

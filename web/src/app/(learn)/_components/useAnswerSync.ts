@@ -19,7 +19,7 @@ export function useAnswerSync(
   updateProgress: (progress: Progress) => void,
   expire: () => void,
 ) {
-  const [local, setLocal] = useState<LocalLearn>(() => initialLocal ?? { answers: [] });
+  const [local, setLocal] = useState<LocalLearn>();
   const [deferred, setDeferred] = useState(false);
   const [connectionFailed, setConnectionFailed] = useState(false);
   const trigger = useRef<(reason?: "manual" | "online") => void>(() => {});
@@ -186,8 +186,8 @@ export function useAnswerSync(
   }
 
   return {
-    answers: local.answers,
-    grades: local.grades ?? [],
+    answers: (local ?? initialLocal)?.answers ?? [],
+    grades: (local ?? initialLocal)?.grades ?? [],
     deferred,
     connectionFailed,
     retry: () => trigger.current("manual"),

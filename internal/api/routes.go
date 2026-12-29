@@ -16,6 +16,7 @@ var routes = map[string]struct{ name, method string }{
 	"/healthz":        {"health", http.MethodGet},
 	"/internal/ready": {"ready", http.MethodGet},
 	"/api/catalog":    {"catalog", http.MethodGet},
+	"/api/overview":   {"overview", http.MethodGet},
 	"/api/admin":      {"admin", http.MethodGet},
 	"/api/check":      {"check", http.MethodPost},
 	"/auth/start":     {"start", http.MethodGet},
@@ -162,7 +163,13 @@ func (h *handler) authenticated(w http.ResponseWriter, r *http.Request, route st
 	}
 	dbCtx, stop := context.WithTimeout(r.Context(), 3*time.Second)
 	defer stop()
-	catalog, err := h.repo.Catalog(dbCtx)
+	var catalog store.Catalog
+	var overview store.Overview
+	if route == "overview" {
+		overview, err = h.repo.Overview(dbCtx)
+	} else {
+		catalog, err = h.repo.Catalog(dbCtx)
+	}
 	if err != nil {
 		h.reportFailure(r, "catalog_failed")
 		return failure(w, http.StatusInternalServerError, "internal_error")
@@ -178,7 +185,11 @@ func (h *handler) authenticated(w http.ResponseWriter, r *http.Request, route st
 	if progress == nil {
 		progress = store.Progress{}
 	}
-	return respond(w, http.StatusOK, catalogResponse{
-		Catalog: catalog, Account: account{ID: user.Sub, Name: user.Name, Admin: user.Admin}, Progress: progress,
-	})
+	snapshot := learnerProgress{
+		Account: account{ID: user.Sub, Name: user.Name, Admin: user.Admin}, Progress: progress,
+	}
+	if route == "overview" {
+		return respond(w, http.StatusOK, overviewResponse{Overview: overview, learnerProgress: snapshot})
+	}
+	return respond(w, http.StatusOK, catalogResponse{Catalog: catalog, learnerProgress: snapshot})
 }

@@ -18,6 +18,7 @@ import (
 
 type Repository interface {
 	Catalog(context.Context) (store.Catalog, error)
+	Overview(context.Context) (store.Overview, error)
 	Solution(context.Context, string) (store.Solution, error)
 	Ping(context.Context) error
 	Progress(ctx context.Context, sub string) (store.Progress, error)
@@ -70,6 +71,15 @@ type account struct {
 
 type catalogResponse struct {
 	store.Catalog
+	learnerProgress
+}
+
+type overviewResponse struct {
+	store.Overview
+	learnerProgress
+}
+
+type learnerProgress struct {
 	Account  account        `json:"account"`
 	Progress store.Progress `json:"progress"`
 }
