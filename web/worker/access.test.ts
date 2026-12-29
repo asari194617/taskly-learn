@@ -553,3 +553,30 @@ it("does not label fallback flight data with an unavailable deployment's ID", as
     "/login.txt",
   ]);
 });
+
+it("exposes only public descriptions through the Learn help MCP", async () => {
+  const card = await worker.fetch(open("/mcp/public-help/server-card"), bindings);
+  expect(card.headers.get("Content-Type")).toBe("application/mcp-server-card+json");
+  const response = await worker.fetch(
+    new Request(open("/mcp/public-help"), {
+      method: "POST",
+      headers: {
+        Accept: "application/json, text/event-stream",
+        "Content-Type": "application/json",
+        "MCP-Protocol-Version": "2025-11-25",
+        Cookie: session,
+      },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/call",
+        params: { name: "list_public_learn_guides" },
+      }),
+    }),
+    bindings,
+  );
+  expect(response.status).toBe(200);
+  expect(await response.text()).toContain("科学技術英語");
+  expect(backend).not.toHaveBeenCalled();
+  expect(assets).not.toHaveBeenCalled();
+});

@@ -1,0 +1,12 @@
+{
+  "$schema": "https://schemas.agentskills.io/discovery/0.2.0/schema.json",
+  "skills": [
+    {
+      "name": "taskly-learn-help",
+      "type": "skill-md",
+      "description": "Find Taskly Learn course descriptions and explain how to sign in and review mistakes.",
+      "url": "taskly-learn-help/SKILL.md",
+      "digest": "sha256:620f78520b9c408c543a69844fd44f3aa828bd019777f76f31f96bedc68ece05"
+    }
+  ]
+}

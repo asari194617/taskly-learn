@@ -3,6 +3,7 @@ import type { InferEnv } from "cf/config";
 import type config from "../cloudflare.config";
 import { apiOrigin, siteOrigin } from "../src/lib/origins";
 import { discoveryLink, publicDiscovery } from "./discovery";
+import { learnMcp } from "./mcp";
 
 type Bindings = Partial<InferEnv<typeof config.worker>>;
 const maxBytes = 8192;
@@ -346,6 +347,8 @@ function publicAsset(path: string) {
       "/login.txt",
       "/icon.svg",
       "/agent-help.js",
+      "/.well-known/agent-skills/index.json",
+      "/.well-known/agent-skills/taskly-learn-help/SKILL.md",
       "/robots.txt",
       "/favicon.ico",
       "/social-preview.png",
@@ -499,6 +502,15 @@ export default {
     const url = new URL(request.url);
     if (url.pathname.includes("%") || url.pathname.includes("//")) return failure(404, "not_found");
     const api = url.hostname.replace(/\.$/, "") === apiHost;
+    if (!api && url.pathname === "/mcp/public-help") return learnMcp(request);
+    if (
+      api &&
+      (request.method === "GET" || request.method === "HEAD") &&
+      (url.pathname === "/.well-known/agent-skills/index.json" ||
+        url.pathname === "/.well-known/agent-skills/taskly-learn-help/SKILL.md")
+    ) {
+      return Response.redirect(siteOrigin + url.pathname, 307);
+    }
     const discovery = publicDiscovery(request, url, api);
     if (discovery) return discovery;
     if (!api && !url.pathname.startsWith("/api/")) return web(request, url, env);

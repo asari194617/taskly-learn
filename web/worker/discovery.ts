@@ -1,6 +1,6 @@
 import { apiOrigin, siteOrigin } from "../src/lib/origins";
 
-const help = [
+export const help = [
   {
     title: "科学技術英語",
     description: "授業に沿った英作文、構文・文法、技術英文の読解と和訳を練習できます。",
@@ -84,6 +84,20 @@ export function publicDiscovery(request: Request, url: URL, api: boolean) {
       "application/xml",
     );
   }
+  if (path === "/.well-known/agent-card.json") {
+    return Response.redirect("https://taskly.iy0306.com/.well-known/agent-card.json", 307);
+  }
+  if (path === "/mcp/public-help/server-card" || path === "/.well-known/mcp/server-card.json") {
+    const card = {
+      $schema: "https://static.modelcontextprotocol.io/schemas/v1/server-card.schema.json",
+      name: "com.iy0306.taskly/learn-help",
+      title: "Taskly Learn Help",
+      version: "1.0.0",
+      description: "Read public Taskly Learn course descriptions and sign-in guidance.",
+      remotes: [{ type: "streamable-http", url: `${siteOrigin}/mcp/public-help` }],
+    };
+    return response(request, JSON.stringify(card), "application/mcp-server-card+json", open);
+  }
   if (path === "/.well-known/api-catalog") {
     const linkset = [
       {
@@ -97,6 +111,16 @@ export function publicDiscovery(request: Request, url: URL, api: boolean) {
   }
   if (path === "/.well-known/ai-catalog.json" || path === "/.well-known/ard.json") {
     const entries = [
+      {
+        identifier: "urn:air:learn.taskly.iy0306.com:public-help-mcp",
+        type: "application/mcp-server-card+json",
+        url: `${siteOrigin}/mcp/public-help/server-card`,
+        displayName: "Taskly Learn Help MCP",
+        representativeQueries: [
+          "Which courses does Taskly Learn cover?",
+          "How do I sign in to Learn?",
+        ],
+      },
       {
         identifier: "urn:air:learn.taskly.iy0306.com:learn-api",
         type: "application/vnd.oai.openapi+json",
