@@ -1,19 +1,27 @@
 "use client";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import {
   createContext,
   type ReactNode,
   useCallback,
   useContext,
   useEffect,
+  useEffectEvent,
   useRef,
   useState,
 } from "react";
 import { flushSync } from "react-dom";
 import { Mascot } from "../../../components/Mascot";
 import { SyncNotice } from "../../../components/SyncNotice";
-import { type Catalog, catalog, RequestFailed, SessionExpired } from "../../../lib/api";
-import type { Progress, Subject } from "../../../lib/learn";
+import {
+  type Catalog,
+  catalog,
+  type Overview,
+  overview,
+  RequestFailed,
+  SessionExpired,
+} from "../../../lib/api";
+import type { OverviewSubject, Progress } from "../../../lib/learn";
 import { learnPaths } from "../../../lib/learn-routes";
 import {
   allowOffline,
@@ -34,10 +42,15 @@ const tips = [
   "文末のピリオドは省略しても採点できます。",
   "迷った問題は「ヒント」を開いてみよう。",
 ];
+type Snapshot =
+  | { kind: "overview"; data: Overview }
+  | { kind: "catalog"; data: Catalog; initialLocal?: LocalLearn };
+
 type LearnState = {
-  data: Catalog;
+  data: Overview;
+  catalog?: Catalog;
   active: boolean;
-  subject: Subject;
+  subject: OverviewSubject;
   setSubject: (id: string) => void;
   all: boolean;
   setAll: (all: boolean) => void;
@@ -61,9 +74,10 @@ export function useLearn() {
 
 export function LearnSession({ children }: { children: ReactNode }) {
   const router = useRouter();
+  const path = usePathname();
+  const needsCatalog = path === learnPaths.practice || path.startsWith(`${learnPaths.practice}/`);
   const accountId = useRef<string | undefined>(undefined);
-  const [data, setData] = useState<Catalog>();
-  const initialLocal = useRef<LocalLearn | undefined>(undefined);
+  const [snapshot, setSnapshot] = useState<Snapshot>();
   const [status, setStatus] = useState<"loading" | "ready" | "hidden" | "expired" | "failed">(
     "loading",
   );
@@ -83,7 +97,7 @@ export function LearnSession({ children }: { children: ReactNode }) {
   const expire = useCallback(() => {
     catalogRequest.current?.abort();
     lockOffline(accountId.current ?? offlineAccount());
-    setData(undefined);
+    setSnapshot(undefined);
     setStatus("expired");
   }, []);
 
@@ -93,8 +107,10 @@ export function LearnSession({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     // Mask the page before the browser can save it in the back/forward cache.
-    const hide = () =>
+    const hide = () => {
+      catalogRequest.current?.abort();
       flushSync(() => setStatus((current) => (current === "expired" ? current : "hidden")));
+    };
     const refreshVisible = () => {
       if (document.hidden) return;
       const request = catalogRequest.current;
@@ -120,7 +136,7 @@ export function LearnSession({ children }: { children: ReactNode }) {
       )
         return;
       if (!event.newValue) return expire();
-      setData(undefined);
+      setSnapshot(undefined);
       setStatus("loading");
       refreshCatalog();
     };
@@ -142,74 +158,112 @@ export function LearnSession({ children }: { children: ReactNode }) {
     };
   }, [expire, refreshCatalog]);
 
-  useEffect(() => {
-    // Wait for a submitted grade to commit before refreshing the server's progress snapshot.
-    if (revision === null || busy || status === "hidden" || status === "expired") return;
-    const controller = new AbortController();
-    catalogRequest.current = controller;
+  const load = useEffectEvent(async (controller: AbortController, revision: number) => {
+    const { signal } = controller;
     if (status === "loading")
       setTip((Math.floor(Math.random() * tips.length) + revision) % tips.length);
-    const load = async () => {
-      try {
-        if (!navigator.onLine)
-          throw new RequestFailed(
-            "接続できません。オンラインで教材を読み込んでください。",
-            0,
-            0,
-            true,
-          );
-        const id = accountId.current ?? offlineAccount();
-        const beforeRequest = id ? localLearn(id).catch(() => undefined) : undefined;
-        const [fresh, before] = await Promise.all([catalog(controller.signal), beforeRequest]);
-        if (controller.signal.aborted) return;
-        const cached = await localLearn(fresh.account.id, (current) => ({
-          ...current,
-          catalog: mergeCatalog(fresh, id === fresh.account.id ? before : undefined, current),
-        })).catch(() => undefined);
-        const snapshot = cached?.catalog ?? fresh;
-        if (controller.signal.aborted) return;
-        if (accountId.current && accountId.current !== snapshot.account.id) {
-          router.replace(learnPaths.study);
-        }
-        if (accountId.current !== snapshot.account.id) initialLocal.current = cached;
-        accountId.current = snapshot.account.id;
-        if (cached && allowOffline(snapshot.account.id)) {
-          void prepareOfflinePages().catch(() => undefined);
-        }
-        setData(snapshot);
-        catalogRetries.current = 0;
-        setDisconnected(false);
-        setStatus("ready");
-      } catch (error) {
-        if (controller.signal.aborted) return;
-        if (error instanceof SessionExpired) return expire();
-        if (error instanceof RequestFailed && error.retryable) {
-          setDisconnected(true);
-          if (status === "ready") return;
-          const id = offlineAccount();
-          const stored = id ? await localLearn(id).catch(() => undefined) : undefined;
-          if (controller.signal.aborted) return;
-          if (id && stored?.catalog && offlineAccount() === id) {
-            if (accountId.current !== id) initialLocal.current = stored;
-            accountId.current = id;
-            setData(stored.catalog);
+    setFailure("");
+    const hasVisibleCatalog = status === "ready" && snapshot?.kind === "catalog";
+    let presented = status === "ready";
+
+    function presentCatalog(data: Catalog, stored?: LocalLearn) {
+      if (accountId.current && accountId.current !== data.account.id) {
+        router.replace(learnPaths.study);
+      }
+      accountId.current = data.account.id;
+      setSnapshot((current) => ({
+        kind: "catalog",
+        data,
+        initialLocal:
+          current?.kind === "catalog" && current.data.account.id === data.account.id
+            ? current.initialLocal
+            : stored,
+      }));
+      setStatus("ready");
+    }
+
+    try {
+      if (!navigator.onLine)
+        throw new RequestFailed(
+          "接続できません。オンラインで教材を読み込んでください。",
+          0,
+          0,
+          true,
+        );
+
+      if (!accountId.current && !needsCatalog) {
+        try {
+          const compact = await overview(signal);
+          if (signal.aborted) return;
+          const oldOwner = offlineAccount();
+          if (oldOwner && oldOwner !== compact.account.id) {
+            // The overview can be preloaded. Recheck a changed account with the full request.
+            lockOffline();
+          } else {
+            accountId.current = compact.account.id;
+            setSnapshot({ kind: "overview", data: compact });
+            setDisconnected(false);
             setStatus("ready");
+            presented = true;
+          }
+        } catch (error) {
+          // The full catalog also serves as a fallback during a rolling deployment.
+          if (error instanceof SessionExpired) throw error;
+          if (signal.aborted) return;
+        }
+      }
+
+      const id = accountId.current ?? offlineAccount();
+      const beforeRequest = id ? localLearn(id).catch(() => undefined) : undefined;
+      const [fresh, before] = await Promise.all([catalog(signal), beforeRequest]);
+      if (signal.aborted) return;
+      const cached = await localLearn(fresh.account.id, (current) => ({
+        ...current,
+        catalog: mergeCatalog(fresh, id === fresh.account.id ? before : undefined, current),
+      })).catch(() => undefined);
+      if (signal.aborted) return;
+      if (cached && allowOffline(fresh.account.id)) {
+        void prepareOfflinePages().catch(() => undefined);
+      }
+      presentCatalog(cached?.catalog ?? fresh, cached);
+      catalogRetries.current = 0;
+      setDisconnected(false);
+    } catch (error) {
+      if (signal.aborted) return;
+      if (error instanceof SessionExpired) return expire();
+      if (error instanceof RequestFailed && error.retryable) {
+        setDisconnected(true);
+        if (hasVisibleCatalog) return;
+        const id = offlineAccount();
+        if (id && (!accountId.current || accountId.current === id)) {
+          const stored = await localLearn(id).catch(() => undefined);
+          if (signal.aborted) return;
+          if (stored?.catalog && offlineAccount() === id) {
+            presentCatalog(stored.catalog, stored);
             return;
           }
         }
-        if (status === "ready") return;
-        setFailure(error instanceof Error ? error.message : "教材を読み込めませんでした。");
-        setStatus("failed");
-      } finally {
-        if (!controller.signal.aborted) setRevision(null);
       }
-    };
-    void load();
+      if (hasVisibleCatalog) return;
+      setFailure(error instanceof Error ? error.message : "教材を読み込めませんでした。");
+      if (!presented) setStatus("failed");
+    } finally {
+      if (!signal.aborted) setRevision(null);
+    }
+  });
+
+  const blocked = status === "hidden" || status === "expired";
+  useEffect(() => {
+    // Wait for a submitted grade to commit before refreshing the server's progress snapshot.
+    if (revision === null || busy || blocked) return;
+    const controller = new AbortController();
+    catalogRequest.current = controller;
+    void load(controller, revision);
     return () => {
       controller.abort();
       catalogRequest.current = undefined;
     };
-  }, [status, busy, revision, expire, router]);
+  }, [blocked, busy, revision]);
 
   useEffect(() => {
     if (
@@ -237,12 +291,13 @@ export function LearnSession({ children }: { children: ReactNode }) {
   }, []);
 
   const updateProgress = useCallback((progress: Progress) => {
-    setData(
-      (current) =>
-        current && {
-          ...current,
-          progress: mergeProgress(current.progress, progress),
-        },
+    setSnapshot((current) =>
+      current?.kind === "catalog"
+        ? {
+            ...current,
+            data: { ...current.data, progress: mergeProgress(current.data.progress, progress) },
+          }
+        : current,
     );
   }, []);
 
@@ -251,19 +306,21 @@ export function LearnSession({ children }: { children: ReactNode }) {
     flushSync(() => setStatus("hidden"));
   }, []);
 
+  const full = snapshot?.kind === "catalog" ? snapshot : undefined;
+  const visible = status === "ready" && (!needsCatalog || Boolean(full));
   return (
     <>
-      {status !== "ready" && (
+      {!visible && (
         <main className="center" aria-live="polite">
           <Mascot mood="think" />
-          {status === "failed" ? (
+          {status === "failed" || (status === "ready" && failure) ? (
             <>
               <p role="alert">{failure}</p>
               <button
                 type="button"
                 className="action"
                 onClick={() => {
-                  setStatus("loading");
+                  setStatus((current) => (current === "failed" ? "loading" : current));
                   refreshCatalog();
                 }}
               >
@@ -282,20 +339,21 @@ export function LearnSession({ children }: { children: ReactNode }) {
           )}
         </main>
       )}
-      {data && (
-        <div hidden={status !== "ready"}>
+      {snapshot && (
+        <div hidden={!visible}>
           <LearnPreferences
-            key={data.account.id}
-            data={data}
-            initialLocal={initialLocal.current}
-            active={status === "ready"}
+            key={snapshot.data.account.id}
+            data={snapshot.data}
+            catalog={full?.data}
+            initialLocal={full?.initialLocal}
+            active={visible}
             setGradeBusy={setGradeBusy}
             updateProgress={updateProgress}
             disconnected={disconnected}
             stop={stop}
             expire={expire}
           >
-            {children}
+            {(!needsCatalog || full) && children}
           </LearnPreferences>
         </div>
       )}
@@ -314,12 +372,12 @@ function LearnPreferences({
   stop: () => void;
 } & Pick<
   LearnState,
-  "data" | "active" | "setGradeBusy" | "updateProgress" | "expire" | "disconnected"
+  "data" | "catalog" | "active" | "setGradeBusy" | "updateProgress" | "expire" | "disconnected"
 >) {
   const account = state.data.account.id;
   const sync = useAnswerSync(
     account,
-    state.active,
+    state.active && Boolean(state.catalog),
     initialLocal,
     state.updateProgress,
     state.expire,
@@ -348,12 +406,14 @@ function LearnPreferences({
         dismissGuide: () => setGuideDismissed(true),
       }}
     >
-      <SyncNotice
-        disconnected={state.disconnected || sync.connectionFailed}
-        pending={sync.deferred || state.disconnected ? pending : 0}
-        failed={failed}
-        retry={sync.retry}
-      />
+      {state.catalog && (
+        <SyncNotice
+          disconnected={state.disconnected || sync.connectionFailed}
+          pending={sync.deferred || state.disconnected ? pending : 0}
+          failed={failed}
+          retry={sync.retry}
+        />
+      )}
       {children}
     </LearnContext.Provider>
   );

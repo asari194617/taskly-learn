@@ -16,7 +16,7 @@
 
 | 確認する項目 | event |
 | --- | --- |
-| 教材取得・採点・管理画面 | `http.catalog.ok`、`http.check.ok`、`http.admin.ok` と各 `.error` |
+| 学習画面の概要・教材取得・採点・管理画面 | `http.overview.ok`、`http.catalog.ok`、`http.check.ok`、`http.admin.ok` と各 `.error` |
 | 死活監視・配備後の教材確認 | `http.health.ok`、`http.ready.ok` と各 `.error` |
 | ログイン開始・認証コールバック・ログアウト・セッション確認 | `http.start.ok`、`http.callback.ok`、`http.logout.ok`、`http.session.ok` と各 `.error` |
 | レート制限に達した回数 | `http.rate_limited`、`grading.rate_limited` |
@@ -55,4 +55,4 @@ Workers のログ `Taskly Learn page temporarily unavailable` には、失敗箇
 
 ## ブラウザの監視
 
-配備時に公開 DSN があれば Sentry に例外の分類と発生位置を送信します。Datadog RUM 用の公開設定があればページの表示性能と教材取得・採点 API の応答時間を計測します。リプレイや操作の自動収集は無効です。公開設定の名前は[配備手順](deploy.md)を参照してください。
+配備時に公開 DSN があれば Sentry に例外の分類と発生位置を送信します。Datadog RUM 用の公開設定があればページの表示性能と、学習画面の概要・教材取得・採点 API の応答時間を計測します。リプレイや操作の自動収集は無効です。公開設定の名前は[配備手順](deploy.md)を参照してください。

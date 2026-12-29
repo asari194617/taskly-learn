@@ -56,7 +56,11 @@ if (applicationId && clientToken) {
           delete event.view.referrer;
           if (event.type === "resource") {
             if (
-              ![`${apiOrigin}/api/catalog`, `${apiOrigin}/api/check`].includes(event.resource.url)
+              ![
+                `${apiOrigin}/api/catalog`,
+                `${apiOrigin}/api/check`,
+                `${location.origin}/api/overview`,
+              ].includes(event.resource.url)
             )
               return false;
             return true;

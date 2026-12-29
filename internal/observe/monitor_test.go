@@ -102,7 +102,7 @@ func TestDogStatsD(t *testing.T) {
 func TestHTTPMetricsAllowOnlyFixedRoutes(t *testing.T) {
 	m := &Monitor{env: "qa", datagrams: make(chan string, 1)}
 	defer m.Close()
-	for _, route := range []string{"start", "callback", "logout", "session", "ready", "health", "admin", "catalog", "check"} {
+	for _, route := range []string{"start", "callback", "logout", "session", "ready", "health", "admin", "catalog", "overview", "check"} {
 		for _, outcome := range []string{"ok", "error"} {
 			event := "http." + route + "." + outcome
 			m.Record(event, time.Millisecond)

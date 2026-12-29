@@ -76,8 +76,6 @@ func (s *Store) Ping(ctx context.Context) error {
 	return s.db.PingContext(ctx)
 }
 
-// The model-answer join hides unfinished questions. The query only selects
-// public fields and returns each question once, regardless of alternative count.
 // Send vocabulary on the first visible question only. The indexed lookup
 // depends on the unit alone, so MySQL can reuse it across that unit's rows.
 const catalogSQL = `
@@ -90,7 +88,12 @@ SELECT s.id, s.title, u.id, u.title, q.id, q.prompt, q.hint, q.required,
            WHERE first_q.unit_id = u.id
            ORDER BY first_q.position LIMIT 1
        ) THEN COALESCE(u.vocabulary, 'null') END AS vocabulary,
-       s.theme, s.icon, s.artwork, q.general_choice, q.figure_src, q.figure_alt
+       s.theme, s.icon, s.artwork, q.general_choice, q.figure_src, q.figure_alt` +
+	publishedQuestionsSQL
+
+// The model-answer join hides unfinished questions and returns each question
+// once, regardless of how many alternatives it has.
+const publishedQuestionsSQL = `
 FROM subjects AS s
 JOIN units AS u ON u.subject_id = s.id
 JOIN questions AS q ON q.unit_id = u.id

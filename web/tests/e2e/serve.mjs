@@ -19,7 +19,15 @@ const types = {
 
 const origin = "http://127.0.0.1:3472";
 const api = "http://127.0.0.1:3473";
-const routes = new Set(["/api/catalog", "/api/check", "/api/admin", "/auth/start", "/auth/logout"]);
+const routes = new Set([
+  "/api/overview",
+  "/api/catalog",
+  "/api/check",
+  "/api/admin",
+  "/auth/start",
+  "/auth/logout",
+]);
+const overviewPages = new Set(["/", "/records", "/review"]);
 const pages = new Map([
   ["/", "index.html"],
   ["/review", "review.html"],
@@ -91,6 +99,10 @@ createServer(async (req, res) => {
     res.writeHead(200, {
       "Cache-Control": "private, no-store",
       "content-type": types[extname(path)] || "application/octet-stream",
+      ...(req.method === "GET" &&
+        overviewPages.has(pathname) && {
+          Link: "</api/overview>; rel=preload; as=fetch; crossorigin=use-credentials",
+        }),
     });
     res.end(body);
   } catch {

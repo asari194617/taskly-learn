@@ -203,6 +203,27 @@ func TestIntegrationWriting(t *testing.T) {
 	if len(catalog.Progress) != 1 || history.Last || history.Correct != 3 || attempts != 6 {
 		t.Fatalf("wrong stored history: %+v", catalog.Progress)
 	}
+	data = request(t, srv, "GET", "/api/overview", "", originToken, clientIP, 200)
+	var overview struct {
+		store.Overview
+		Account struct {
+			ID, Name string
+			Admin    bool
+		}
+		Progress store.Progress
+	}
+	dec = json.NewDecoder(bytes.NewReader(data))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&overview); err != nil {
+		t.Fatal(err)
+	}
+	wantHistory := func(left, right store.History) bool {
+		return left.Last == right.Last && left.Correct == right.Correct && maps.Equal(left.Daily, right.Daily)
+	}
+	if overview.Account != catalog.Account || !maps.EqualFunc(overview.Progress, catalog.Progress, wantHistory) ||
+		len(overview.Subjects) != len(catalog.Subjects) {
+		t.Fatal("overview did not report the same learner and history as the catalog")
+	}
 }
 
 func TestIntegrationInvalidRequests(t *testing.T) {
@@ -350,7 +371,7 @@ func TestIntegrationSessionGuards(t *testing.T) {
 	srv.Client().CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	request(t, srv, "GET", "/auth/start", "", originToken, clientIP, 303, "")
 	request(t, srv, "POST", "/auth/logout", "", originToken, clientIP, 303)
-	for _, path := range []string{"/api/catalog", "/auth/session", "/api/admin"} {
+	for _, path := range []string{"/api/catalog", "/api/overview", "/auth/session", "/api/admin"} {
 		assertError(t, request(t, srv, "GET", path, "", originToken, clientIP, 401, ""), "unauthorized")
 	}
 	assertError(t, request(t, srv, "POST", "/api/check", submission(model), originToken, clientIP, 401, "learner.42"), "unauthorized")

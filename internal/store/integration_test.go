@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -38,6 +39,25 @@ func TestIntegrationStore(t *testing.T) {
 	catalog, err := s.Catalog(ctx)
 	if err != nil {
 		t.Fatal(err)
+	}
+	overview, err := s.Overview(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var expected []OverviewSubject
+	for _, subject := range catalog.Subjects {
+		outline := OverviewSubject{ID: subject.ID, Title: subject.Title, Theme: subject.Theme, Icon: subject.Icon, Artwork: subject.Artwork}
+		for _, unit := range subject.Units {
+			block := OverviewUnit{ID: unit.ID, Title: unit.Title}
+			for _, question := range unit.Questions {
+				block.Questions = append(block.Questions, OverviewQuestion{ID: question.ID, Required: question.Required})
+			}
+			outline.Units = append(outline.Units, block)
+		}
+		expected = append(expected, outline)
+	}
+	if !reflect.DeepEqual(overview.Subjects, expected) {
+		t.Fatal("overview changed the order, visibility, or metadata of published material")
 	}
 	idx := slices.IndexFunc(catalog.Subjects, func(subject Subject) bool {
 		return subject.ID == "science-english"
