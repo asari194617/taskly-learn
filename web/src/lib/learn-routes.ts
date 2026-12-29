@@ -1,4 +1,4 @@
-import type { Subject } from "./learn";
+import type { OverviewSubject, OverviewUnit } from "./learn";
 
 export const learnPaths = {
   study: "/",
@@ -8,7 +8,7 @@ export const learnPaths = {
   result: "/practice/result",
 } as const;
 
-export function studyUnits(subject: Subject, all: boolean) {
+export function studyUnits<U extends OverviewUnit>(subject: OverviewSubject<U>, all: boolean) {
   return subject.units
     .map((unit) => ({ ...unit, questions: unit.questions.filter((q) => all || q.required) }))
     .filter((unit) => unit.questions.length > 0);

@@ -93,6 +93,7 @@ func (m *Monitor) Record(event string, duration time.Duration) {
 	}
 	switch event {
 	case "http.admin.ok", "http.admin.error", "http.catalog.ok", "http.catalog.error", "http.check.ok", "http.check.error",
+		"http.overview.ok", "http.overview.error",
 		"http.health.ok", "http.health.error", "http.ready.ok", "http.ready.error",
 		"http.start.ok", "http.start.error", "http.callback.ok", "http.callback.error",
 		"http.logout.ok", "http.logout.error", "http.session.ok", "http.session.error", "http.rate_limited",

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { catalog, check, SessionExpired } from "../../src/lib/api";
+import { catalog, check, overview, SessionExpired } from "../../src/lib/api";
 import { learnerEndpoint } from "../../src/lib/origins";
 
 const question = {
@@ -105,6 +105,47 @@ describe("production API", () => {
     "http://localhost:3472",
   ])("keeps %s isolated from production", (origin) => {
     expect(learnerEndpoint("/api/check", origin)).toBe("/api/check");
+  });
+});
+
+describe("overview", () => {
+  const brief = { id: question.id, required: true };
+  const compact = {
+    ...subject,
+    theme: "teal",
+    icon: "book",
+    units: [{ ...unit, questions: [brief, { id: "se-1-extra", required: false }] }],
+  };
+  const progress = { [brief.id]: history };
+
+  it("uses the same-origin summary and preserves metadata and progress without full questions", async () => {
+    vi.stubGlobal("location", { origin: "https://learn.taskly.iy0306.com" });
+    fetchMock.mockResolvedValueOnce(Response.json({ account, progress, subjects: [compact] }));
+
+    await expect(overview(signal)).resolves.toEqual({ account, progress, subjects: [compact] });
+    expect(fetchMock).toHaveBeenCalledExactlyOnceWith(
+      "/api/overview",
+      expect.objectContaining({ credentials: "include", redirect: "error", cache: "default" }),
+    );
+  });
+
+  it.each([
+    { questions: [{ id: brief.id }] },
+    { questions: [{ ...brief, required: 1 }] },
+    { questions: [brief, brief] },
+  ])("rejects invalid or duplicate compact questions", async ({ questions }) => {
+    fetchMock.mockResolvedValueOnce(
+      Response.json({
+        ...auth,
+        subjects: [{ ...subject, units: [{ ...unit, questions }] }],
+      }),
+    );
+    await expect(overview(signal)).rejects.toThrow(invalid);
+  });
+
+  it("signals an expired session", async () => {
+    fetchMock.mockResolvedValueOnce(new Response(null, { status: 401 }));
+    await expect(overview(signal)).rejects.toBeInstanceOf(SessionExpired);
   });
 });
 

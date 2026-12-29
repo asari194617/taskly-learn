@@ -25,6 +25,8 @@ type memoryRepo struct {
 	noAlternatives         bool
 	exercise               store.Exercise
 	emptyCatalog           bool
+	catalogReads           int
+	progress               store.Progress
 	progressErr, recordErr error
 	records                int
 	lastSub                string
@@ -33,6 +35,7 @@ type memoryRepo struct {
 }
 
 func (m *memoryRepo) Catalog(context.Context) (store.Catalog, error) {
+	m.catalogReads++
 	if m.emptyCatalog {
 		return store.Catalog{}, nil
 	}
@@ -41,6 +44,13 @@ func (m *memoryRepo) Catalog(context.Context) (store.Catalog, error) {
 		Units: []store.Unit{{ID: "se-1", Title: "基本構文", Questions: []store.Question{{ID: "se-1-1", Prompt: "鉄は硬い。", Required: true}}}},
 	}}}, m.dbErr
 }
+func (m *memoryRepo) Overview(context.Context) (store.Overview, error) {
+	return store.Overview{Subjects: []store.OverviewSubject{{
+		ID: "science-english", Title: "科学技術英語",
+		Units: []store.OverviewUnit{{ID: "se-1", Title: "基本構文", Questions: []store.OverviewQuestion{{ID: "se-1-1", Required: true}}}},
+	}}}, m.dbErr
+}
+
 func (m *memoryRepo) Solution(_ context.Context, id string) (store.Solution, error) {
 	m.id = id
 	if m.noAlternatives {
@@ -52,7 +62,7 @@ func (m *memoryRepo) Ping(context.Context) error { return m.dbErr }
 
 func (m *memoryRepo) Progress(_ context.Context, sub string) (store.Progress, error) {
 	m.lastSub = sub
-	return nil, m.progressErr
+	return m.progress, m.progressErr
 }
 func (m *memoryRepo) Replay(_ context.Context, sub, questionID, id string) (store.Receipt, error) {
 	if m.progressErr != nil {
@@ -229,6 +239,8 @@ func TestRequestCancellationAndDependencyTimeouts(t *testing.T) {
 			{"/auth/session", "identity_failed", 503, memoryRepo{}, testAuth{err: errors.New("unavailable")}, fakeGrader{}},
 			{"/api/catalog", "catalog_failed", 500, memoryRepo{dbErr: cause}, learner, fakeGrader{}},
 			{"/api/catalog", "progress_failed", 503, memoryRepo{progressErr: cause}, learner, fakeGrader{}},
+			{"/api/overview", "catalog_failed", 500, memoryRepo{dbErr: cause}, learner, fakeGrader{}},
+			{"/api/overview", "progress_failed", 503, memoryRepo{progressErr: cause}, learner, fakeGrader{}},
 			{"/api/check", "lookup_failed", 500, memoryRepo{dbErr: cause}, learner, fakeGrader{}},
 			{"/api/check", "grading_unavailable", 503, memoryRepo{}, learner, fakeGrader{err: grading.ErrPending}},
 			{"/api/check", "record_failed", 503, memoryRepo{recordErr: cause}, learner, fakeGrader{method: "exact"}},
@@ -300,6 +312,7 @@ func TestFailuresAreRedacted(t *testing.T) {
 	}{
 		{"/api/check", "POST", private, nil, 500, "internal_error", "lookup_failed"},
 		{"/api/catalog", "GET", private, nil, 500, "internal_error", "catalog_failed"},
+		{"/api/overview", "GET", private, nil, 500, "internal_error", "catalog_failed"},
 		{"/healthz", "GET", private, nil, 503, "internal_error", "health_failed"},
 		{"/api/check", "POST", fmt.Errorf("no question: %w", sql.ErrNoRows), nil, 404, "not_found", ""},
 		{"/api/check", "POST", nil, grading.ErrPending, 503, "grading_unavailable", "grading_unavailable"},
@@ -307,6 +320,7 @@ func TestFailuresAreRedacted(t *testing.T) {
 		{"/api/check", "POST", nil, nil, 503, "grading_unavailable", "grading_unavailable"},
 		{"/api/check", "GET", nil, nil, 405, "method_not_allowed", ""},
 		{"/api/catalog", "POST", nil, nil, 405, "method_not_allowed", ""},
+		{"/api/overview", "POST", nil, nil, 405, "method_not_allowed", ""},
 		{"/unknown", "GET", nil, nil, 404, "not_found", ""},
 	} {
 		t.Run(tc.path+"/"+tc.code, func(t *testing.T) {

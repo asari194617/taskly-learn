@@ -107,16 +107,26 @@ export function usePractice() {
 }
 
 export function PracticeSession({ children }: { children: ReactNode }) {
+  const { catalog } = useLearn();
   const query = useSearchParams().toString();
+  if (!catalog) return null;
   return (
-    <PracticeRun key={query} query={query}>
+    <PracticeRun key={query} query={query} catalog={catalog}>
       {children}
     </PracticeRun>
   );
 }
 
-function PracticeRun({ children, query }: { children: ReactNode; query: string }) {
-  const { data, setSubject, setAll, setGradeBusy, updateProgress, expire, disconnected, sync } =
+function PracticeRun({
+  children,
+  query,
+  catalog: data,
+}: {
+  children: ReactNode;
+  query: string;
+  catalog: Catalog;
+}) {
+  const { setSubject, setAll, setGradeBusy, updateProgress, expire, disconnected, sync } =
     useLearn();
   const router = useRouter();
   const params = new URLSearchParams(query);

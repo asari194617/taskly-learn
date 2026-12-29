@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { siteOrigin, apiOrigin } from "../src/lib/origins";
+import { apiOrigin, siteOrigin } from "../src/lib/origins";
 import worker from "./index";
 
 const assets = vi.fn(
@@ -36,6 +36,8 @@ afterEach(() => {
 it.each([
   "/",
   "/index.html",
+  "/records",
+  "/review",
   "/index.txt",
   "/__next._tree.txt",
   "/admin",
@@ -59,6 +61,7 @@ it.each([
     path.startsWith("/admin") ? "/login?returnTo=admin" : "/login",
   );
   expect(response.headers.get("Cache-Control")).toBe("private, no-store");
+  expect(response.headers.has("Link")).toBe(false);
   expect(assets).not.toHaveBeenCalled();
   expect(backend).not.toHaveBeenCalled();
 });
@@ -92,6 +95,26 @@ it.each(["/%61dmin", "//admin", "/a%64min.html", "/api/admin/", "/auth/session",
     expect((await worker.fetch(open(path), bindings)).status).toBe(404);
     expect(assets).not.toHaveBeenCalled();
     expect(backend).not.toHaveBeenCalled();
+  },
+);
+
+it.each([
+  ["/", "GET", "text/html; charset=utf-8", true],
+  ["/records", "GET", "text/html; charset=utf-8", true],
+  ["/review", "GET", "text/html; charset=utf-8", true],
+  ["/practice", "GET", "text/html; charset=utf-8", false],
+  ["/records", "HEAD", "text/html; charset=utf-8", false],
+  ["/review.txt", "GET", "text/plain; charset=utf-8", false],
+] as const)(
+  "preloads the overview only for overview HTML (%s %s)",
+  async (path, method, type, preload) => {
+    backend.mockResolvedValue(Response.json({ admin: false }));
+    assets.mockResolvedValueOnce(new Response(null, { headers: { "Content-Type": type } }));
+    const response = await worker.fetch(open(path, method, { Cookie: session }), bindings);
+    expect(response.status).toBe(200);
+    expect(response.headers.get("Link")).toBe(
+      preload ? "</api/overview>; rel=preload; as=fetch; crossorigin=use-credentials" : null,
+    );
   },
 );
 
@@ -423,6 +446,34 @@ it.each([siteOrigin, apiOrigin])("requires a cookie for private APIs on %s", asy
     }
   }
   expect(backend).not.toHaveBeenCalled();
+});
+
+it("proxies the overview privately from the learner site only", async () => {
+  const path = "/api/overview";
+  expect((await worker.fetch(open(path), bindings)).status).toBe(401);
+  expect(
+    (await worker.fetch(open(path, "GET", { Cookie: session }, apiOrigin), bindings)).status,
+  ).toBe(404);
+  expect(
+    (
+      await worker.fetch(
+        open(path, "GET", { Cookie: session, Origin: "https://other.example" }),
+        bindings,
+      )
+    ).status,
+  ).toBe(403);
+  expect(backend).not.toHaveBeenCalled();
+
+  const data = { subjects: [] };
+  backend.mockResolvedValue(Response.json(data));
+  const response = await worker.fetch(open(path, "GET", { Cookie: session }), bindings);
+  expect(response.status).toBe(200);
+  expect(response.headers.get("Cache-Control")).toBe("private, no-store");
+  expect(response.headers.has("Access-Control-Allow-Origin")).toBe(false);
+  expect(await response.json()).toEqual(data);
+  expect(backend).toHaveBeenCalledTimes(1);
+  expect(backend.mock.calls[0][0]).toBe(service + path);
+  expect(new Headers(backend.mock.calls[0][1]?.headers).get("Cookie")).toBe(session);
 });
 
 it.each([siteOrigin, apiOrigin])(

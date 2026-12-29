@@ -1,7 +1,7 @@
-import { isSoundEffectPath } from "../src/lib/sound-effects";
 import type { InferEnv } from "cf/config";
 import type config from "../cloudflare.config";
 import { apiOrigin, siteOrigin } from "../src/lib/origins";
+import { isSoundEffectPath } from "../src/lib/sound-effects";
 import { discoveryLink, publicDiscovery } from "./discovery";
 import { learnMcp } from "./mcp";
 
@@ -57,6 +57,17 @@ async function readBody(request: Request) {
 }
 
 const apiHost = new URL(apiOrigin).hostname;
+const overviewPath = "/api/overview";
+const overviewPages = new Set([
+  "/",
+  "/index.html",
+  "/review",
+  "/review/",
+  "/review.html",
+  "/records",
+  "/records/",
+  "/records.html",
+]);
 
 function methodNotAllowed(allow: string) {
   const response = failure(405, "method_not_allowed");
@@ -433,12 +444,19 @@ async function web(request: Request, url: URL, env: Bindings) {
     response.headers.set("Link", discoveryLink);
     response.headers.append("Vary", "Accept");
   }
+  const html = file.headers.get("Content-Type")?.startsWith("text/html");
+  if (file.ok && html && request.method === "GET" && overviewPages.has(url.pathname)) {
+    response.headers.append(
+      "Link",
+      `<${overviewPath}>; rel=preload; as=fetch; crossorigin=use-credentials`,
+    );
+  }
   if (flightRevision) response.headers.set("X-Nextjs-Deployment-Id", flightRevision);
   response.headers.set(
     "Cache-Control",
     immutable && file.ok ? "public, max-age=31536000, immutable" : responseHeaders["Cache-Control"],
   );
-  if (webRevision && file.headers.get("Content-Type")?.startsWith("text/html")) {
+  if (webRevision && html) {
     response.headers.set("X-Learn-Web-Revision", webRevision);
   }
   response.headers.set("X-Robots-Tag", responseHeaders["X-Robots-Tag"]);
@@ -447,7 +465,7 @@ async function web(request: Request, url: URL, env: Bindings) {
   return response;
 }
 
-async function proxy(request: Request, env: Bindings, admin: boolean, method: "GET" | "POST") {
+async function proxy(request: Request, env: Bindings, endpoint: string, method: "GET" | "POST") {
   const session = cookie(request, sessionName);
   if (!session) return failure(401, "unauthorized");
   const headers = goHeaders(request, env, session);
@@ -464,7 +482,6 @@ async function proxy(request: Request, env: Bindings, admin: boolean, method: "G
     headers.set("Content-Type", "application/json");
   }
 
-  const endpoint = admin ? "/api/admin" : check ? "/api/check" : "/api/catalog";
   try {
     const upstream = check
       ? await fetch(service + endpoint, {
@@ -518,6 +535,7 @@ export default {
     const admin = url.pathname === "/api/admin";
     const check = url.pathname === "/api/check";
     const learner = check || url.pathname === "/api/catalog";
+    const overview = !api && url.pathname === overviewPath;
     const origin = request.headers.get("Origin");
     const cors = api && learner && origin === siteOrigin;
     if (origin !== null && !cors && (api || origin !== siteOrigin))
@@ -534,13 +552,13 @@ export default {
         { headers: { ...responseHeaders, Link: discoveryLink, Vary: "Accept" } },
       );
     }
-    if (!learner && !admin) return failure(404, "not_found");
+    if (!learner && !admin && !overview) return failure(404, "not_found");
     const method = check ? "POST" : "GET";
     if (cors && request.method === "OPTIONS") return preflight(request, method);
     if (request.method !== method) return methodNotAllowed(method);
     if (check && origin !== siteOrigin) return failure(403, "forbidden");
 
-    const response = await proxy(request, env, admin, method);
+    const response = await proxy(request, env, url.pathname, method);
     if (api && learner) response.headers.set("Vary", "Origin");
     if (cors) {
       response.headers.set("Access-Control-Allow-Origin", siteOrigin);

@@ -11,7 +11,9 @@ import LearnLayout from "../../src/app/(learn)/layout";
 import PracticeLayout from "../../src/app/(learn)/practice/layout";
 import PracticePage from "../../src/app/(learn)/practice/page";
 import ResultPage from "../../src/app/(learn)/practice/result/page";
+import type { Overview } from "../../src/lib/api";
 import { today, type Subject } from "../../src/lib/learn";
+import { allowOffline, offlineAccount, offlineOwner } from "../../src/lib/offline-learn";
 import * as soundEffects from "../../src/lib/sound-effects";
 
 function navigate(href: string, replace = false) {
@@ -112,6 +114,18 @@ const subject: Subject = {
 };
 const account = { id: "11", name: "学習者", admin: false };
 const catalog = { subjects: [subject], account, progress: {} };
+const overview: Overview = {
+  ...catalog,
+  subjects: [
+    {
+      ...subject,
+      units: subject.units.map((unit) => ({
+        ...unit,
+        questions: unit.questions.map(({ id, required }) => ({ id, required })),
+      })),
+    },
+  ],
+};
 const history = { last: true, correct: 1, daily: { [today()]: 1 } };
 const missed = { last: false, correct: 0, daily: { [today()]: 1 } };
 const corrected = { last: true, correct: 1, daily: { [today()]: 2 } };
@@ -125,6 +139,7 @@ const graded = {
 };
 
 const api = vi.fn<typeof fetch>();
+const overviewApi = vi.fn<typeof fetch>();
 const button = (name: string | RegExp) => screen.getByRole("button", { name });
 const link = (name: string) => screen.getByRole("link", { name });
 const input = () => screen.getByRole("textbox", { name: "あなたの解答" });
@@ -132,7 +147,12 @@ const input = () => screen.getByRole("textbox", { name: "あなたの解答" });
 beforeEach(() => {
   window.history.replaceState(null, "", "/");
   api.mockReset();
-  vi.stubGlobal("fetch", api);
+  overviewApi.mockReset().mockImplementation(async () => new Response(null, { status: 404 }));
+  vi.stubGlobal("fetch", ((resource, options) =>
+    (String(resource) === "/api/overview" ? overviewApi : api)(
+      resource,
+      options,
+    )) satisfies typeof fetch);
   vi.stubGlobal("scrollTo", vi.fn());
   window.localStorage.setItem(`taskly.learn.guide.seen.${account.id}`, "1");
   window.localStorage.setItem("taskly.learn.guide.seen.12", "1");
@@ -196,12 +216,94 @@ it("plays unit and grade cues once and remembers the sound preference", async ()
 });
 
 describe("catalog", () => {
+  it.each(["/practice", "/practice/"])(
+    "directly loads the full catalog when first opening %s",
+    async (path) => {
+      navigate(`${path}?unit=se-1`);
+      api.mockResolvedValueOnce(Response.json(catalog));
+      render(<Page />);
+      expect(await screen.findByText(first.prompt)).toBeVisible();
+      expect(overviewApi).not.toHaveBeenCalled();
+    },
+  );
+
+  it("opens records and review while the full catalog is pending", async () => {
+    navigate("/records");
+    const user = userEvent.setup();
+    const progress = { [first.id]: missed };
+    const pending = Promise.withResolvers<Response>();
+    overviewApi.mockResolvedValueOnce(Response.json({ ...overview, progress }));
+    api.mockReturnValueOnce(pending.promise);
+    render(<Page />);
+
+    expect(await screen.findByRole("heading", { name: "学習記録" })).toBeVisible();
+    expect(screen.getByText("今日")).toHaveTextContent("1問");
+    await user.click(link("復習"));
+    expect(screen.getByText(/前回間違えた問題\s*1問/)).toBeVisible();
+    await user.click(button("復習をはじめる"));
+    expect(screen.getByText("読み込み中…")).toBeVisible();
+    expect(screen.queryByText(first.prompt)).not.toBeInTheDocument();
+    expect(api).toHaveBeenCalledTimes(1);
+    expect(api.mock.calls[0][1]?.signal?.aborted).toBe(false);
+
+    await act(async () => pending.resolve(Response.json({ ...catalog, progress })));
+    expect(screen.getByText(first.prompt)).toBeVisible();
+  });
+
+  it("keeps a loaded overview usable when the background catalog fails", async () => {
+    navigate("/review");
+    const user = userEvent.setup();
+    overviewApi.mockResolvedValueOnce(
+      Response.json({ ...overview, progress: { [first.id]: missed } }),
+    );
+    api.mockResolvedValueOnce(Response.json({}, { status: 400 }));
+    render(<Page />);
+
+    expect(await screen.findByText(/前回間違えた問題\s*1問/)).toBeVisible();
+    await user.click(button("復習をはじめる"));
+    expect(await screen.findByRole("alert")).toHaveTextContent("教材を読み込めませんでした");
+    api.mockResolvedValueOnce(Response.json({ ...catalog, progress: { [first.id]: missed } }));
+    await user.click(button("再読み込み"));
+    expect(await screen.findByText(first.prompt)).toBeVisible();
+    expect(overviewApi).toHaveBeenCalledTimes(1);
+  });
+
+  it("redirects if the lightweight overview denies the session", async () => {
+    const replace = vi.fn();
+    vi.stubGlobal("location", { origin: window.location.origin, replace });
+    overviewApi.mockResolvedValueOnce(new Response(null, { status: 401 }));
+    render(<Page />);
+    expect(await screen.findByRole("link", { name: "ログイン" })).toHaveAttribute("href", "/login");
+    expect(replace).toHaveBeenCalledWith("/login");
+    expect(api).not.toHaveBeenCalled();
+  });
+
+  it("waits for a fresh catalog when the overview and offline lease differ", async () => {
+    navigate("/records");
+    expect(allowOffline("12")).toBe(true);
+    overviewApi.mockResolvedValueOnce(Response.json(overview));
+    const pending = Promise.withResolvers<Response>();
+    api.mockReturnValueOnce(pending.promise);
+    render(<Page />);
+
+    await waitFor(() => expect(api).toHaveBeenCalledTimes(1));
+    expect(screen.queryByRole("heading", { name: "学習記録" })).not.toBeInTheDocument();
+    expect(offlineAccount()).toBeUndefined();
+    expect(localStorage.getItem(offlineOwner)).toMatch(/^12:/);
+
+    const current = { ...account, id: "12", name: "切り替え先の利用者" };
+    await act(async () => pending.resolve(Response.json({ ...catalog, account: current })));
+    expect(screen.getByRole("heading", { name: "学習記録" })).toBeVisible();
+    expect(button(/アカウントメニュー/)).toHaveTextContent(current.name);
+  });
+
   it("displays a writing tip while waiting and cancels the catalog request on unmount", async () => {
     const pending = Promise.withResolvers<Response>();
     api.mockReturnValueOnce(pending.promise);
     const { unmount } = render(<Page />);
     expect(screen.getByText("読み込み中…")).toBeVisible();
     expect(screen.getByText("Tip")).toBeVisible();
+    await waitFor(() => expect(api).toHaveBeenCalledTimes(1));
     unmount();
     expect(api.mock.calls[0][1]?.signal?.aborted).toBe(true);
     await act(async () => {
@@ -1012,6 +1114,7 @@ describe("tab restoration", () => {
     const stale = Promise.withResolvers<Response>();
     api.mockReturnValueOnce(stale.promise).mockResolvedValueOnce(Response.json(catalog));
     render(<Page />);
+    await waitFor(() => expect(api).toHaveBeenCalledTimes(1));
     const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(true);
     act(() => {
       document.dispatchEvent(new Event("visibilitychange"));

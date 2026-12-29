@@ -16,11 +16,13 @@ export function answerLength(value: string) {
   return Array.from(value).length;
 }
 
-export type Question = {
+export type OverviewQuestion = {
   id: string;
+  required: boolean;
+};
+export type Question = OverviewQuestion & {
   prompt: string;
   hint: string;
-  required: boolean;
   format?: ExerciseFormat;
   passage?: string;
   options?: string[];
@@ -28,10 +30,12 @@ export type Question = {
   figure?: { src: string; alt: string };
 };
 export type VocabularyTerm = { term: string; meaning: string; forms?: string[] };
-export type Unit = {
+export type OverviewUnit<Q extends OverviewQuestion = OverviewQuestion> = {
   id: string;
   title: string;
-  questions: Question[];
+  questions: Q[];
+};
+export type Unit = OverviewUnit<Question> & {
   vocabulary?: VocabularyTerm[];
 };
 export type SubjectAppearance = {
@@ -39,7 +43,12 @@ export type SubjectAppearance = {
   icon?: "book" | "activity";
   artwork?: string;
 };
-export type Subject = SubjectAppearance & { id: string; title: string; units: Unit[] };
+export type OverviewSubject<U extends OverviewUnit = OverviewUnit> = SubjectAppearance & {
+  id: string;
+  title: string;
+  units: U[];
+};
+export type Subject = OverviewSubject<Unit>;
 
 export type Account = { id: string; name: string; admin: boolean };
 export type History = {
@@ -99,22 +108,26 @@ function lookup(progress: Progress, id: string) {
   return Object.hasOwn(progress, id) ? progress[id] : undefined;
 }
 
-export function mastered(progress: Progress, question: Question) {
+export function mastered(progress: Progress, question: Pick<OverviewQuestion, "id">) {
   return lookup(progress, question.id)?.last === true;
 }
 
-export function wrong(progress: Progress, question: Question) {
+export function wrong(progress: Progress, question: Pick<OverviewQuestion, "id">) {
   return lookup(progress, question.id)?.last === false;
 }
 
-export function nextUnit(progress: Progress, units: Unit[]) {
+export function nextUnit(progress: Progress, units: OverviewUnit[]) {
   return Math.max(
     0,
     units.findIndex((unit) => unit.questions.some((q) => !mastered(progress, q))),
   );
 }
 
-export function stats(progress: Progress, questions: Question[], now = today()) {
+export function stats(
+  progress: Progress,
+  questions: Pick<OverviewQuestion, "id">[],
+  now = today(),
+) {
   const daily = new Map<number, number>();
   let correct = 0;
   let attempts = 0;
