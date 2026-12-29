@@ -74,11 +74,13 @@ test("desktop navigation works with an additional course and restores focus", as
     ],
   };
   const { subjects } = await (await page.request.get("/api/catalog")).json();
-  await page.route("**/api/catalog", async (route) => {
-    const response = await route.fetch();
-    const catalog = await response.json();
-    await route.fulfill({ response, json: { ...catalog, subjects: [...catalog.subjects, added] } });
-  });
+  for (const path of ["overview", "catalog"]) {
+    await page.route(`**/api/${path}`, async (route) => {
+      const response = await route.fetch();
+      const data = await response.json();
+      await route.fulfill({ response, json: { ...data, subjects: [...data.subjects, added] } });
+    });
+  }
 
   await page.goto("/");
   await dismissGuide(page);
