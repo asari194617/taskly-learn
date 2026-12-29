@@ -1,4 +1,7 @@
+mod applied_math;
+mod circuits;
 mod electromagnetics;
+mod mechanics;
 
 use std::f64::consts::{PI, TAU};
 
@@ -35,13 +38,60 @@ pub fn draw(id: u32) -> bool {
         8 => nyquist,
         9 => gain_margin,
         10 => levitation_region,
-        _ => return electromagnetics::draw(id),
+        11..=30 => return electromagnetics::draw(id),
+        31..=50 => return circuits::draw(id),
+        51..=70 => return applied_math::draw(id),
+        71..=90 => return mechanics::draw(id),
+        _ => return false,
     };
     if id != 0 {
         box_fill(0., 0., 720., 340., Color::Background);
     }
     figure();
     true
+}
+
+fn label(s: &str, x: f64, y: f64, color: Color) {
+    text(s, x, y, 30., color, Align::Center);
+}
+
+fn line(a: Point, b: Point, color: Color) {
+    segment(a, b, color, 4., Line::Solid);
+}
+
+fn guide(a: Point, b: Point) {
+    segment(a, b, Color::Ink, 2., Line::Dash);
+}
+
+fn vector(a: Point, b: Point, color: Color) {
+    let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+    let scale = 20. / dx.hypot(dy);
+    let (u, v) = (dx * scale, dy * scale);
+    line(a, (b.0 - u * 0.6, b.1 - v * 0.6), color);
+    path(&[
+        b,
+        (b.0 - u - v * 0.45, b.1 - v + u * 0.45),
+        (b.0 - u + v * 0.45, b.1 - v - u * 0.45),
+    ]);
+    close();
+    fill(color);
+}
+
+fn ring(x: f64, y: f64, r: f64, color: Color) {
+    begin();
+    circle(x, y, r);
+    stroke(color, 3., Line::Solid);
+}
+
+fn arc(center: Point, radii: Point, from: f64, to: f64) {
+    let at = |t: f64| (center.0 + radii.0 * t.cos(), center.1 + radii.1 * t.sin());
+    begin();
+    let (x, y) = at(from);
+    move_to(x, y);
+    for i in 1..=96 {
+        let (x, y) = at(from + (to - from) * f64::from(i) / 96.);
+        line_to(x, y);
+    }
 }
 
 #[derive(Clone, Copy)]
