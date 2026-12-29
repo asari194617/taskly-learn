@@ -1,4 +1,3 @@
-import { isLessonMediaPath } from "../src/lib/lesson-media";
 import { isSoundEffectPath } from "../src/lib/sound-effects";
 import type { InferEnv } from "cf/config";
 import type config from "../cloudflare.config";
@@ -381,8 +380,9 @@ async function authorizePage(request: Request, env: Bindings, admin: boolean) {
 async function web(request: Request, url: URL, env: Bindings) {
   if (url.pathname.startsWith("/auth/")) return auth(request, url, env);
   if (request.method !== "GET" && request.method !== "HEAD") return methodNotAllowed("GET, HEAD");
+  if (url.pathname.startsWith("/lesson-media/")) return failure(404, "not_found");
   const versioned = versionedStatic.test(url.pathname);
-  const immutable = versioned || isLessonMediaPath(url.pathname) || isSoundEffectPath(url.pathname);
+  const immutable = versioned || isSoundEffectPath(url.pathname);
   // The namespace also holds protected flight data. Only the Worker can request it.
   if (url.pathname.startsWith("/__learn/") && !versioned) return failure(404, "not_found");
   if (!immutable && !publicAsset(url.pathname)) {

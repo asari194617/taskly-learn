@@ -10,7 +10,6 @@ import {
   LoaderCircle,
   RotateCcw,
 } from "lucide-react";
-import Image from "next/image";
 import { Fragment, useEffect, useId, useRef, useState } from "react";
 import {
   answerLength,
@@ -20,6 +19,7 @@ import {
   type VocabularyTerm,
 } from "../lib/learn";
 import { modelAnswerDifferences } from "../lib/modelAnswer";
+import { LessonDiagram } from "./LessonDiagram";
 import { Mascot } from "./Mascot";
 import { PracticeProgress } from "./PracticeProgress";
 import { VocabularyText } from "./VocabularyText";
@@ -234,9 +234,7 @@ export function Writing({
           <VocabularyText text={passage} terms={vocabulary} />
         </p>
       )}
-      {figure && (
-        <Image className="writing-figure" unoptimized width={1080} height={510} {...figure} />
-      )}
+      {figure && <LessonDiagram className="writing-figure" {...figure} />}
     </>
   );
 

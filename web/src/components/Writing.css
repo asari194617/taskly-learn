@@ -131,6 +131,12 @@
   border: 2px solid var(--bubble-line);
   border-radius: 18px;
 }
+canvas.writing-figure {
+  aspect-ratio: 720 / 340;
+}
+p.writing-figure {
+  padding: 14px 18px;
+}
 .writing-choices {
   display: grid;
   gap: 8px;
