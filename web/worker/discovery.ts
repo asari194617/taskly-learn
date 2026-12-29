@@ -12,6 +12,11 @@ export const help = [
     terms: "control engineering bode nyquist python 制御",
   },
   {
+    title: "電磁気学ⅡB",
+    description: "電流と抵抗、磁気力、磁場、電磁誘導、自己インダクタンスを図と解説で学べます。",
+    terms: "electromagnetics ホール効果 ビオ・サヴァール アンペール 磁束 ファラデー レンツ",
+  },
+  {
     title: "ログインと復習",
     description:
       "Taskly アカウントでログインすると受講できます。誤答は復習に追加され、同じアカウントで学習記録を共有できます。",
