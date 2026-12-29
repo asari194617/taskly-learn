@@ -11,14 +11,15 @@ GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -mod=readonly -trimpath \
 test -s migrations/atlas.sum
 mkdir "$stage/migrations"
 cp migrations/*.sql migrations/atlas.sum "$stage/migrations/"
-scripts=$(cd "$(dirname "$0")" && pwd)
+# shellcheck source=.github/scripts/check-main.sh
+source "$(dirname "$0")/check-main.sh"
 cd "$stage"
 # Re-running the same commit must not replace an existing production release.
 tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner \
   -czf "$archive" learn migrations
 sha256sum "$archive" > "$archive.sha256"
 repo="repos/$GITHUB_REPOSITORY"
-bash "$scripts/check-main.sh"
+current_main
 if gh release view "$tag" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
   digest="sha256:$(cut -d' ' -f1 "$archive.sha256")"
   gh api "$repo/releases/tags/$tag" | jq -e \

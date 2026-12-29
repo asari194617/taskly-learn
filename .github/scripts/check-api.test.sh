@@ -19,6 +19,21 @@ esac
 END
 chmod +x "$tmp/gh"
 
+# A superseded build exits cleanly before any release operation. The gh mock
+# above accepts only the main lookup, never a release view or create.
+for tool in go tar sha256sum; do
+  printf '#!/bin/bash\nexit 0\n' > "$tmp/$tool"
+  chmod +x "$tmp/$tool"
+done
+(
+  cd "$tmp"
+  mkdir migrations
+  echo fixture > migrations/atlas.sum
+  touch migrations/001.sql
+  RUNNER_TEMP="$tmp" MAIN=superseded bash "$scripts/publish-api.sh" > "$tmp/log"
+  [[ "$(< "$GITHUB_OUTPUT")" == superseded=true ]]
+)
+
 # Functions are called by the sourced deployment check.
 # shellcheck disable=SC2329
 probe_case() (
@@ -76,7 +91,7 @@ probe_case() (
     [[ ! -s "$GITHUB_OUTPUT" ]]
   fi
 )
-probe_case superseded 1 1
+probe_case superseded 0 1
 probe_case current 1 8
 probe_case switching 0 4
 probe_case unavailable 1 8

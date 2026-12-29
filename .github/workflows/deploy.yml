@@ -16,7 +16,9 @@ jobs:
     if: github.repository == 'asari194617/taskly-learn'
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    environment: production
+    environment:
+      name: production
+      deployment: false
     permissions:
       contents: write
     outputs:
@@ -38,21 +40,24 @@ jobs:
         run: bash .github/scripts/publish-api.sh
       - name: Verify host deployment completion and API revision
         id: ready
+        if: steps.release.outputs.superseded != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: bash .github/scripts/check-api.sh
 
   web:
     needs: api
+    if: needs.api.outputs.superseded != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     outputs:
-      superseded: ${{ steps.rollout.outputs.superseded == 'true' && steps.rollout.outputs.rollback_failed != 'true' }}
+      superseded: ${{ steps.rollout.outputs.superseded }}
     permissions:
       contents: write
+      deployments: read
     environment:
       name: production
-      url: https://learn.taskly.iy0306.com
+      deployment: false
     defaults:
       run:
         working-directory: web
@@ -83,6 +88,19 @@ jobs:
           LEARN_ORIGIN_TOKEN: ${{ secrets.LEARN_ORIGIN_TOKEN }}
         run: bash ../.github/scripts/roll-web.sh
 
+  # Only a completed rollout should appear in GitHub's production history.
+  production:
+    needs: [api, web]
+    if: needs.api.outputs.superseded != 'true' && needs.web.outputs.superseded != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    environment:
+      name: production
+      url: https://learn.taskly.iy0306.com
+    steps:
+      - name: Record deployed revision
+        run: echo "Deployed $GITHUB_SHA to production." >> "$GITHUB_STEP_SUMMARY"
+
   report:
     if: always() && github.repository == 'asari194617/taskly-learn'
     needs: [api, web]
@@ -93,11 +111,11 @@ jobs:
       pull-requests: write
     env:
       RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-      API_STATUS: ${{ needs.api.outputs.superseded == 'true' && 'superseded' || needs.api.result }}
-      WEB_STATUS: ${{ needs.web.outputs.superseded == 'true' && 'superseded' || needs.web.result }}
+      API_STATUS: ${{ needs.api.result == 'success' && needs.api.outputs.superseded == 'true' && 'superseded' || needs.api.result }}
+      WEB_STATUS: ${{ needs.web.result == 'success' && needs.web.outputs.superseded == 'true' && 'superseded' || needs.web.result }}
     steps:
       - name: Alert Discord on production failures
-        if: env.API_STATUS == 'failure' || env.WEB_STATUS == 'failure'
+        if: needs.api.result == 'failure' || needs.web.result == 'failure'
         env:
           DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
         run: |
@@ -138,10 +156,10 @@ jobs:
           READY: ${{ needs.api.outputs.ready }}
         run: |
           set -euo pipefail
-          if [[ "$READY" == success ]]; then
-            result="適用確認済み（差分なしを含む）。ホストの配備完了と対象 API から DB への疎通を確認しました。"
-          elif [[ "$API_STATUS" == superseded ]]; then
+          if [[ "$API_STATUS" == superseded ]]; then
             result="この版では適用結果を確認していません。"
+          elif [[ "$READY" == success ]]; then
+            result="適用確認済み（差分なしを含む）。ホストの配備完了と対象 API から DB への疎通を確認しました。"
           elif [[ "$PUBLISHED" == success ]]; then
             result="適用結果を確認できませんでした。本番の Atlas と配備ログを確認してください。"
           else

@@ -20,11 +20,13 @@ rollback=''
 cleanup() {
   local status=$?
   trap - EXIT
-  if [[ $status != 0 && -n "$rollback" ]]; then
+  # A superseded rollout exits zero, but still needs to restore the old version.
+  # Only a fully verified rollout clears rollback.
+  if [[ -n "$rollback" ]]; then
     echo 'Rolling traffic back to the previous web export.' >&2
     if ! deploy_versions "$rollback"; then
       echo 'Worker rollback failed. Check the active deployment.' >&2
-      echo 'rollback_failed=true' >> "$GITHUB_OUTPUT"
+      status=1
     fi
   fi
   rm -f "$secrets"
@@ -34,9 +36,8 @@ trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
-current_main() {
-  bash "$scripts/check-main.sh"
-}
+# shellcheck source=.github/scripts/check-main.sh
+source "$scripts/check-main.sh"
 
 download_build() {
   local sha=$1 destination=$2

@@ -3,6 +3,8 @@ set -euo pipefail
 
 : "${GITHUB_SHA:?}"
 [[ "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ ]]
+# shellcheck source=.github/scripts/check-main.sh
+source "$(dirname "${BASH_SOURCE[0]}")/check-main.sh"
 # Give the host time for the next timer tick and its ten-minute oneshot.
 # The live revision alone can appear while the previous slot is draining.
 deadline=$((SECONDS + 720))
@@ -27,7 +29,7 @@ while (( SECONDS < deadline )); do
       # The host only fetches the tip of main. Check for supersession only
       # while another completed deployment is healthy.
       if (( SECONDS >= next_check )); then
-        bash "$(dirname "${BASH_SOURCE[0]}")/check-main.sh" --poll
+        current_main --poll
         next_check=$((SECONDS + 60))
       fi
     fi
