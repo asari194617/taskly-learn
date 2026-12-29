@@ -2,6 +2,7 @@ import { isSoundEffectPath } from "../src/lib/sound-effects";
 import type { InferEnv } from "cf/config";
 import type config from "../cloudflare.config";
 import { apiOrigin, siteOrigin } from "../src/lib/origins";
+import { discoveryLink, publicDiscovery } from "./discovery";
 
 type Bindings = Partial<InferEnv<typeof config.worker>>;
 const maxBytes = 8192;
@@ -344,6 +345,7 @@ function publicAsset(path: string) {
       "/login.html",
       "/login.txt",
       "/icon.svg",
+      "/agent-help.js",
       "/robots.txt",
       "/favicon.ico",
       "/social-preview.png",
@@ -424,6 +426,10 @@ async function web(request: Request, url: URL, env: Bindings) {
   }
   const response = new Response(file.body, file);
   // With deploymentId configured, the static Flight payload omits the ID Next.js checks at navigation.
+  if (url.pathname === "/login" || url.pathname === "/login/") {
+    response.headers.set("Link", discoveryLink);
+    response.headers.append("Vary", "Accept");
+  }
   if (flightRevision) response.headers.set("X-Nextjs-Deployment-Id", flightRevision);
   response.headers.set(
     "Cache-Control",
@@ -493,6 +499,8 @@ export default {
     const url = new URL(request.url);
     if (url.pathname.includes("%") || url.pathname.includes("//")) return failure(404, "not_found");
     const api = url.hostname.replace(/\.$/, "") === apiHost;
+    const discovery = publicDiscovery(request, url, api);
+    if (discovery) return discovery;
     if (!api && !url.pathname.startsWith("/api/")) return web(request, url, env);
 
     const admin = url.pathname === "/api/admin";
@@ -511,7 +519,7 @@ export default {
           service: "Taskly Learn API",
           endpoints: ["GET /healthz", "GET /api/catalog", "POST /api/check"],
         },
-        { headers: responseHeaders },
+        { headers: { ...responseHeaders, Link: discoveryLink, Vary: "Accept" } },
       );
     }
     if (!learner && !admin) return failure(404, "not_found");

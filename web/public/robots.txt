@@ -1,2 +1,4 @@
 User-agent: *
 Disallow: /api/
+Content-Signal: search=no, ai-train=no, ai-input=yes
+Sitemap: https://learn.taskly.iy0306.com/sitemap.xml
