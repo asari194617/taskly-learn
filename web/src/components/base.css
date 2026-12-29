@@ -1,14 +1,6 @@
-@font-face {
-  font-family: "Nunito Variable";
-  font-style: normal;
-  font-display: swap;
-  font-weight: 200 1000;
-  src: url("@fontsource-variable/nunito/files/nunito-latin-wght-normal.woff2") format("woff2");
-  unicode-range:
-    U+0-FF, U+131, U+152-153, U+2BB-2BC, U+2C6, U+2DA, U+2DC, U+304, U+308, U+2000-206F, U+20AC,
-    U+2122, U+2212, U+2215;
-}
-
+@import "@fontsource-variable/nunito";
+@import "@fontsource/m-plus-rounded-1c/500.css";
+@import "@fontsource/m-plus-rounded-1c/800.css";
 :root {
   --ink: #203550;
   --muted: #576d83;
@@ -48,11 +40,7 @@ body {
   background: var(--page);
   font:
     500 16px / 1.6 "Nunito Variable",
-    "Hiragino Maru Gothic ProN",
-    "Hiragino Sans",
-    "Yu Gothic",
-    Meiryo,
-    "Noto Sans CJK JP",
+    "M PLUS Rounded 1c",
     sans-serif;
   -webkit-font-smoothing: antialiased;
 }

@@ -74,11 +74,13 @@ test("desktop navigation works with an additional course and restores focus", as
     ],
   };
   const { subjects } = await (await page.request.get("/api/catalog")).json();
-  await page.route("**/api/catalog", async (route) => {
-    const response = await route.fetch();
-    const catalog = await response.json();
-    await route.fulfill({ response, json: { ...catalog, subjects: [...catalog.subjects, added] } });
-  });
+  for (const path of ["overview", "catalog"]) {
+    await page.route(`**/api/${path}`, async (route) => {
+      const response = await route.fetch();
+      const data = await response.json();
+      await route.fulfill({ response, json: { ...data, subjects: [...data.subjects, added] } });
+    });
+  }
 
   await page.goto("/");
   await dismissGuide(page);
@@ -1107,6 +1109,57 @@ test("opens an unvisited exercise after preparing the first page for offline lea
   await expect(practice).toBeVisible();
   await page.reload();
   await expect(practice).toBeVisible();
+});
+
+test("caches only visited Japanese font subsets for offline study", async ({ page, context }) => {
+  const fontUsage = () =>
+    page.evaluate(async () => {
+      await document.fonts.ready;
+      const japanese = (url: string) => /\/m-plus-rounded-1c-[^/]+\.woff2$/.test(url);
+      const requested = new Set(
+        performance
+          .getEntriesByType("resource")
+          .map(({ name }) => name)
+          .filter(japanese),
+      );
+      const cacheName = (await caches.keys()).find((name) =>
+        name.startsWith("taskly-learn-shell-"),
+      );
+      if (!cacheName) throw new Error("Offline shell cache unavailable");
+      const cache = await caches.open(cacheName);
+      const stored = (await cache.keys()).map(({ url }) => url).filter(japanese);
+      return {
+        requested: requested.size,
+        stored,
+        unvisited: stored.filter((url) => !requested.has(url)),
+      };
+    });
+
+  await page.goto("/");
+  await dismissGuide(page);
+  await page.waitForFunction(() => navigator.serviceWorker.controller);
+  const initial = await fontUsage();
+  expect(initial.requested).toBeGreaterThan(0);
+  expect(initial.unvisited).toEqual([]);
+
+  // After the worker takes control, browser font requests fill the cache on demand.
+  await page.reload();
+  await expect(button(page, "学習をはじめる")).toBeVisible();
+  await expect.poll(async () => (await fontUsage()).stored.length).toBeGreaterThan(0);
+  await context.setOffline(true);
+  await page.reload();
+  await expect(button(page, "学習をはじめる")).toBeVisible();
+  expect(
+    await page.evaluate(async () => {
+      await document.fonts.ready;
+      return [...document.fonts].some(
+        ({ family, weight, status }) =>
+          family.replaceAll('"', "") === "M PLUS Rounded 1c" &&
+          weight === "800" &&
+          status === "loaded",
+      );
+    }),
+  ).toBe(true);
 });
 
 test("continues studying offline, reopens saved material, and syncs each answer once", async ({

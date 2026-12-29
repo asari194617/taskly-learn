@@ -153,9 +153,29 @@ export function mergeProgress(current: Progress, incoming: Progress) {
   return progress;
 }
 
+let fontWarmupStarted = false;
+
+async function warmVisitedFonts() {
+  await document.fonts.ready;
+  const { active } = await navigator.serviceWorker.ready;
+  const paths = performance.getEntriesByType("resource").flatMap(({ name }) => {
+    const url = new URL(name);
+    return url.origin === location.origin && !url.search && url.pathname.endsWith(".woff2")
+      ? [url.pathname]
+      : [];
+  });
+  if (paths.length) active?.postMessage({ type: "warm-fonts", paths });
+}
+
 export async function prepareOfflinePages() {
   if (!("serviceWorker" in navigator)) return;
   await navigator.serviceWorker.register("/learn-offline-sw.js");
+  if (document.fonts && !fontWarmupStarted) {
+    fontWarmupStarted = true;
+    void warmVisitedFonts().catch(() => {
+      fontWarmupStarted = false;
+    });
+  }
 }
 
 export function mergeCatalog(fresh: Catalog, before: LocalLearn | undefined, current: LocalLearn) {

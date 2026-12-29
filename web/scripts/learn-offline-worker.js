@@ -1,6 +1,7 @@
 /* global config */
-const { pages, flight, assets, revision, id } = config;
+const { pages, flight, assets, fonts, revision, id } = config;
 const cacheName = `taskly-learn-shell-${id}`;
+const optionalFonts = new Set(fonts);
 
 self.addEventListener("install", (event) => {
   event.waitUntil(prepare());
@@ -78,6 +79,10 @@ self.addEventListener("fetch", (event) => {
     event.respondWith(cached(path).then((response) => response ?? fetch(request)));
     return;
   }
+  if (request.destination === "font" && !url.search && optionalFonts.has(path)) {
+    event.respondWith(loadFont(event, path));
+    return;
+  }
   const deployment = request.headers.get("X-Deployment-Id");
   if (
     (request.mode === "navigate" && pages.includes(path)) ||
@@ -88,6 +93,45 @@ self.addEventListener("fetch", (event) => {
     event.respondWith(networkFirst(request, path));
   }
 });
+
+self.addEventListener("message", (event) => {
+  if (event.data?.type !== "warm-fonts" || !Array.isArray(event.data.paths)) return;
+  const paths = new Set(event.data.paths.slice(0, 64));
+  event.waitUntil(warmFonts(paths).catch(() => undefined));
+});
+
+async function warmFonts(paths) {
+  const cache = await caches.open(cacheName);
+  await Promise.all(
+    [...paths]
+      .filter((path) => optionalFonts.has(path))
+      .map(async (path) => {
+        if (await cache.match(path)) return;
+        // Copy fonts already available in the browser without making network requests.
+        const response = await fetch(path, {
+          cache: "only-if-cached",
+          mode: "same-origin",
+          redirect: "error",
+        }).catch(() => undefined);
+        if (response && isFont(response)) await cache.put(path, response);
+      }),
+  );
+}
+
+async function loadFont(event, path) {
+  const cache = await caches.open(cacheName).catch(() => undefined);
+  const cachedFont = await cache?.match(path).catch(() => undefined);
+  if (cachedFont) return cachedFont;
+  const response = await fetch(event.request, { redirect: "error" });
+  if (cache && isFont(response)) {
+    event.waitUntil(cache.put(path, response.clone()).catch(() => undefined));
+  }
+  return response;
+}
+
+function isFont(response) {
+  return response.ok && response.headers.get("Content-Type")?.split(";")[0] === "font/woff2";
+}
 
 async function cached(path) {
   return (await caches.open(cacheName)).match(path);

@@ -62,9 +62,9 @@ export function CourseCarousel({ courses, subjectId, onSelect }: CourseCarouselP
     if (course && course.id !== subjectId) onSelect(course.id);
   }
 
-  function select(course?: CourseSlide) {
+  function select(course?: CourseSlide, smooth = true) {
     if (!course || course.id === subjectId) return;
-    animate.current = true;
+    animate.current = smooth;
     onSelect(course.id);
   }
 
@@ -169,7 +169,8 @@ export function CourseCarousel({ courses, subjectId, onSelect }: CourseCarouselP
                   aria-pressed={current}
                   onClick={() => {
                     dialog.current?.close();
-                    select(course);
+                    // Closing the picker can resnap the track when the page scrollbar returns.
+                    select(course, false);
                   }}
                 >
                   <Icon size={22} aria-hidden="true" />
