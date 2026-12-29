@@ -34,6 +34,25 @@ const exercises = [
   "nyquist",
   "gain-margin",
   "levitation-region",
+  "em-charge",
+  "em-drift",
+  "em-projection",
+  "em-force",
+  "em-torque",
+  "em-orbit",
+  "em-selector",
+  "em-element",
+  "em-loop",
+  "em-parallel",
+  "em-wire",
+  "em-strips",
+  "em-capacitor",
+  "em-moments",
+  "em-flux",
+  "em-rod",
+  "em-current",
+  "em-energy",
+  "em-coax",
 ];
 
 test("Rust paints geometry and labels for every exercise diagram", async () => {
@@ -60,6 +79,13 @@ test("uses the dark palette and draws decorative artwork on a transparent canvas
   expect(draw(drawing, 1, "dark")).toBe(true);
   expect(context.fill).toHaveNthReturnedWith(1, "#172c3b");
   expect(context.stroke.mock.results.map(({ value }) => value)).toContain("#5ce1c5");
+
+  const field = canvasContext();
+  const id = lessonDiagramId("/lesson-media/em-field-lines.webp");
+  if (id === undefined) throw new Error("Missing field lines");
+  expect(draw(field.drawing, id, "dark")).toBe(true);
+  expect(field.context.rect).not.toHaveBeenCalled();
+  expect(field.context.lineTo).toHaveBeenCalled();
 
   const artwork = canvasContext();
   expect(draw(artwork.drawing, 0, "dark")).toBe(true);

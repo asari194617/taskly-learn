@@ -74,3 +74,18 @@ export const ControlEngineering: Story = {
     await expect(artwork).toHaveAttribute("aria-hidden", "true");
   },
 };
+
+export const Electromagnetics: Story = {
+  args: {
+    subject: "電磁気学ⅡB",
+    unit: "Unit 1　電流と抵抗",
+    theme: "teal",
+    artwork: "/lesson-media/em-field-lines.webp",
+  },
+  play: async ({ canvas, canvasElement }) => {
+    await expect(canvas.getByRole("heading", { name: "電磁気学ⅡB" })).toBeVisible();
+    const artwork = canvasElement.querySelector("canvas.course-artwork");
+    await waitFor(() => expect(artwork).toHaveAttribute("data-rendered", "true"));
+    await expect(artwork).toHaveAttribute("aria-hidden", "true");
+  },
+};

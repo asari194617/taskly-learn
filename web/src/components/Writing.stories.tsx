@@ -310,3 +310,27 @@ export const DiagramDescription: Story = {
     await expect(canvas.getByText(args.figure?.alt ?? "")).toBeVisible();
   },
 };
+
+export const MagneticOrbit: Story = {
+  args: {
+    unit: "Unit 3　荷電粒子の運動とホール効果",
+    format: "choice",
+    prompt: "正電荷が点 P を通る瞬間、磁気力はどちらを向きますか？",
+    passage: "× は紙面の奥に向かう磁場 B を表します。粒子は円の右端で上向きに進みます。",
+    hint: "力は速度と直角で、軌道を曲げ続けます。",
+    figure: {
+      src: "/lesson-media/em-orbit.webp",
+      alt: "紙面の奥向きの磁場。円軌道の右端 P で正電荷の速度は上向き。中心 O は P の左側。",
+    },
+    options: ["上向き", "左向き", "右向き", "下向き"],
+  },
+  play: async ({ canvas, args, userEvent }) => {
+    const figure = canvas.getByRole("img", { name: args.figure?.alt });
+    await waitFor(() => expect(figure).toHaveAttribute("data-rendered", "true"));
+    const first = canvas.getByRole("radio", { name: "上向き" });
+    first.focus();
+    await userEvent.keyboard("{ArrowDown}");
+    await userEvent.click(canvas.getByRole("button", { name: "答え合わせ" }));
+    await expect(args.onCheck).toHaveBeenCalledWith("左向き");
+  },
+};
