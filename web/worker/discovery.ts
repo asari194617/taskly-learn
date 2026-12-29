@@ -69,7 +69,7 @@ export function publicDiscovery(request: Request, url: URL, api: boolean) {
   if (request.method !== "GET" && request.method !== "HEAD") return;
   const open = { "Access-Control-Allow-Origin": "*" };
   const path = url.pathname;
-  if (path === "/robots.txt") {
+  if (api && path === "/robots.txt") {
     return response(
       request,
       `${policies}Sitemap: ${url.origin}/sitemap.xml\n`,
@@ -98,7 +98,7 @@ export function publicDiscovery(request: Request, url: URL, api: boolean) {
   if (path === "/.well-known/ai-catalog.json" || path === "/.well-known/ard.json") {
     const entries = [
       {
-        id: "urn:air:learn.taskly.iy0306.com:learn-api",
+        identifier: "urn:air:learn.taskly.iy0306.com:learn-api",
         type: "application/vnd.oai.openapi+json",
         url: docsURL,
         displayName: "Taskly Learn API",

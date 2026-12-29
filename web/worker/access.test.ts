@@ -71,6 +71,7 @@ it.each([
   "/login.txt",
   "/login/__next._tree.txt",
   "/robots.txt",
+  "/agent-help.js",
   "/icon.svg",
   "/favicon.ico",
   "/social-preview.png",
