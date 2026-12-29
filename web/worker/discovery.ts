@@ -17,6 +17,25 @@ export const help = [
     terms: "electromagnetics ホール効果 ビオ・サヴァール アンペール 磁束 ファラデー レンツ",
   },
   {
+    title: "電気回路ⅡB",
+    description:
+      "RL・RC・RLC回路の過渡応答と、ラプラス変換やフーリエ解析による回路の解き方を学べます。",
+    terms:
+      "electric circuits 電気回路IIB 電気回路2B 時定数 インパルス フーリエ級数 フーリエ変換 周波数応答",
+  },
+  {
+    title: "応用数学ⅠB",
+    description:
+      "等高線や接平面から偏微分と極値を学び、二重積分の領域や積分順序、変数変換を練習できます。",
+    terms:
+      "applied mathematics 応用数学IB 応用数学1B 全微分 陰関数 包絡線 累次積分 極座標 ヤコビアン 体積",
+  },
+  {
+    title: "物理学ⅠB",
+    description: "エネルギーと角運動量の保存、重心と衝突、剛体のつり合いや転がりを図で学べます。",
+    terms: "physics 物理学IB 物理学1B 力学 保存力 仕事 摩擦 中心力 質点系 慣性モーメント",
+  },
+  {
     title: "ログインと復習",
     description:
       "Taskly アカウントでログインすると受講できます。誤答は復習に追加され、同じアカウントで学習記録を共有できます。",

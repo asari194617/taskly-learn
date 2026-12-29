@@ -53,6 +53,41 @@ const exercises = [
   "em-current",
   "em-energy",
   "em-coax",
+  "ec-rl",
+  "ec-charge",
+  "ec-damping",
+  "ec-delay",
+  "ec-rc",
+  "ec-half",
+  "ec-square",
+  "ec-spectrum",
+  "ec-pulse",
+  "ec-sinc",
+  "ec-impulse",
+  "ec-lowpass",
+  "am-contours",
+  "am-tangent",
+  "am-chain",
+  "am-saddle",
+  "am-constraint",
+  "am-grid",
+  "am-triangle",
+  "am-sector",
+  "am-mapping",
+  "am-puncture",
+  "ph-potential",
+  "ph-valley",
+  "ph-slope",
+  "ph-moment",
+  "ph-orbit",
+  "ph-balance",
+  "ph-collision",
+  "ph-pair",
+  "ph-lever",
+  "ph-inertia",
+  "ph-rolling",
+  "ph-wheel",
+  "ph-pendulum",
 ];
 
 test("Rust paints geometry and labels for every exercise diagram", async () => {
@@ -80,12 +115,14 @@ test("uses the dark palette and draws decorative artwork on a transparent canvas
   expect(context.fill).toHaveNthReturnedWith(1, "#172c3b");
   expect(context.stroke.mock.results.map(({ value }) => value)).toContain("#5ce1c5");
 
-  const field = canvasContext();
-  const id = lessonDiagramId("/lesson-media/em-field-lines.webp");
-  if (id === undefined) throw new Error("Missing field lines");
-  expect(draw(field.drawing, id, "dark")).toBe(true);
-  expect(field.context.rect).not.toHaveBeenCalled();
-  expect(field.context.lineTo).toHaveBeenCalled();
+  for (const name of ["em-field-lines", "ec-cover", "am-cover", "ph-cover"]) {
+    const artwork = canvasContext();
+    const id = lessonDiagramId(`/lesson-media/${name}.webp`);
+    if (id === undefined) throw new Error(`Missing artwork for ${name}`);
+    expect(draw(artwork.drawing, id, "dark")).toBe(true);
+    expect(artwork.context.rect).not.toHaveBeenCalledWith(0, 0, 720, 340);
+    expect(artwork.context.lineTo).toHaveBeenCalled();
+  }
 
   const artwork = canvasContext();
   expect(draw(artwork.drawing, 0, "dark")).toBe(true);

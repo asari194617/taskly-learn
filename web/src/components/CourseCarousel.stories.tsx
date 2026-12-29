@@ -22,6 +22,46 @@ const courses: ComponentProps<typeof CourseCarousel>["courses"] = [
     started: false,
     onStart: fn(),
   },
+  {
+    id: "electromagnetics-2b",
+    subject: "電磁気学ⅡB",
+    unit: "Unit 1　電流と抵抗",
+    theme: "teal",
+    icon: "activity",
+    artwork: "/lesson-media/em-field-lines.webp",
+    started: false,
+    onStart: fn(),
+  },
+  {
+    id: "electric-circuits-2b",
+    subject: "電気回路ⅡB",
+    unit: "Unit 1　RL回路の立ち上がり",
+    theme: "blue",
+    icon: "activity",
+    artwork: "/lesson-media/ec-cover.webp",
+    started: false,
+    onStart: fn(),
+  },
+  {
+    id: "applied-math-1b",
+    subject: "応用数学ⅠB",
+    unit: "Unit 1　偏導関数と等高線",
+    theme: "teal",
+    icon: "book",
+    artwork: "/lesson-media/am-cover.webp",
+    started: false,
+    onStart: fn(),
+  },
+  {
+    id: "physics-1b",
+    subject: "物理学ⅠB",
+    unit: "Unit 1　保存力とポテンシャル",
+    theme: "blue",
+    icon: "activity",
+    artwork: "/lesson-media/ph-cover.webp",
+    started: false,
+    onStart: fn(),
+  },
 ];
 
 const meta = {
@@ -63,6 +103,24 @@ export const MultipleSubjects: Story = {
     await expect(picker).toHaveFocus();
     await expect(canvas.getByRole("heading", { level: 1, name: courses[1].subject })).toBeVisible();
     await expect(canvas.queryByRole("heading", { level: 1, name: courses[0].subject })).toBeNull();
+  },
+};
+
+export const LastSubject: Story = {
+  args: { subjectId: "physics-1b" },
+  play: async ({ canvas, userEvent }) => {
+    await expect(canvas.getByRole("button", { name: "次の教科" })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+    await userEvent.click(canvas.getByRole("button", { name: /^教科$/ }));
+    const dialog = within(canvas.getByRole("dialog", { name: "教科を選ぶ" }));
+    await expect(dialog.getByRole("button", { name: "物理学ⅠB" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    await userEvent.click(dialog.getByRole("button", { name: "応用数学ⅠB" }));
+    await expect(canvas.getByRole("heading", { name: "応用数学ⅠB" })).toBeVisible();
   },
 };
 

@@ -1,8 +1,7 @@
-use super::{Point, arrow_head, box_fill, marker, path, segment};
+use super::{arc, arrow_head, box_fill, guide, label, line, marker, path, ring, segment, vector};
 use crate::{
-    Align,
     Color::{self, *},
-    Line, begin, circle, close, fill, rect, stroke, text,
+    Line, begin, circle, close, fill, rect, stroke,
 };
 use std::f64::consts::{PI, TAU};
 
@@ -39,38 +38,6 @@ pub(super) fn draw(id: u32) -> bool {
 
 // Positive y points down on the canvas. Use a dot for vectors coming
 // out of the page and a cross for vectors going into the page.
-fn label(s: &str, x: f64, y: f64, color: Color) {
-    text(s, x, y, 30., color, Align::Center);
-}
-
-fn line(a: Point, b: Point, color: Color) {
-    segment(a, b, color, 4., Line::Solid);
-}
-
-fn guide(a: Point, b: Point) {
-    segment(a, b, Ink, 2., Line::Dash);
-}
-
-fn vector(a: Point, b: Point, color: Color) {
-    let (dx, dy) = (b.0 - a.0, b.1 - a.1);
-    let scale = 20. / dx.hypot(dy);
-    let (u, v) = (dx * scale, dy * scale);
-    line(a, (b.0 - u * 0.6, b.1 - v * 0.6), color);
-    path(&[
-        b,
-        (b.0 - u - v * 0.45, b.1 - v + u * 0.45),
-        (b.0 - u + v * 0.45, b.1 - v - u * 0.45),
-    ]);
-    close();
-    fill(color);
-}
-
-fn ring(x: f64, y: f64, r: f64, color: Color) {
-    begin();
-    circle(x, y, r);
-    stroke(color, 3., Line::Solid);
-}
-
 fn cross(x: f64, y: f64, d: f64, color: Color) {
     line((x - d, y - d), (x + d, y + d), color);
     line((x + d, y - d), (x - d, y + d), color);
@@ -83,17 +50,6 @@ fn normal(x: f64, y: f64, out: bool, color: Color) {
         marker((x, y), 6., color);
     } else {
         cross(x, y, 8., color);
-    }
-}
-
-fn arc(center: Point, radii: Point, from: f64, to: f64) {
-    let at = |t: f64| (center.0 + radii.0 * t.cos(), center.1 + radii.1 * t.sin());
-    begin();
-    let (x, y) = at(from);
-    crate::move_to(x, y);
-    for i in 1..=96 {
-        let (x, y) = at(from + (to - from) * f64::from(i) / 96.);
-        crate::line_to(x, y);
     }
 }
 
