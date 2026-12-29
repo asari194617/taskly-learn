@@ -6,19 +6,31 @@ set -euo pipefail
 # Give the host time for the next timer tick and its ten-minute oneshot.
 # The live revision alone can appear while the previous slot is draining.
 deadline=$((SECONDS + 720))
+next_check=$SECONDS
 ready=0
 while (( SECONDS < deadline )); do
-  if curl --disable --silent --fail --max-time 5 --output /dev/null \
+  if revision=$(curl --disable --silent --fail --max-time 5 --output /dev/null \
     --header 'Cache-Control: no-cache' --write-out '{"status":"%{response_code}","headers":%{header_json}}' \
     "https://api.taskly.iy0306.com/learn/healthz?revision=$GITHUB_SHA" |
-    jq -es --arg sha "$GITHUB_SHA" 'length == 1 and .[0].status == "200" and
-      .[0].headers["x-learn-revision"] == [$sha] and
-      .[0].headers["x-learn-deployed-revision"] == [$sha]' >/dev/null 2>&1; then
-    if (( ready )); then
-      echo "Production API deployment completed at $GITHUB_SHA"
-      exit 0
+    jq -esr 'select(length == 1) | .[0] | select(.status == "200") | .headers |
+      .["x-learn-revision"][0] as $sha |
+      select(.["x-learn-revision"] == [$sha] and .["x-learn-deployed-revision"] == [$sha]) |
+      $sha | select(test("^[0-9a-f]{40}$"))' 2>/dev/null); then
+    if [[ "$revision" == "$GITHUB_SHA" ]]; then
+      if (( ready )); then
+        echo "Production API deployment completed at $GITHUB_SHA"
+        exit 0
+      fi
+      ready=1
+    else
+      ready=0
+      # The host only fetches the tip of main. Check for supersession only
+      # while another completed deployment is healthy.
+      if (( SECONDS >= next_check )); then
+        bash "$(dirname "${BASH_SOURCE[0]}")/check-main.sh" --poll
+        next_check=$((SECONDS + 60))
+      fi
     fi
-    ready=1
   else
     ready=0
   fi

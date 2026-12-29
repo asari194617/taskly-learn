@@ -22,7 +22,10 @@ cleanup() {
   trap - EXIT
   if [[ $status != 0 && -n "$rollback" ]]; then
     echo 'Rolling traffic back to the previous web export.' >&2
-    deploy_versions "$rollback" || echo 'Worker rollback failed. Check the active deployment.' >&2
+    if ! deploy_versions "$rollback"; then
+      echo 'Worker rollback failed. Check the active deployment.' >&2
+      echo 'rollback_failed=true' >> "$GITHUB_OUTPUT"
+    fi
   fi
   rm -f "$secrets"
   exit "$status"
@@ -32,8 +35,7 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 
 current_main() {
-  [[ "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" == "$GITHUB_SHA" ]] ||
-    { echo 'A newer commit has reached main.' >&2; return 1; }
+  bash "$scripts/check-main.sh"
 }
 
 download_build() {

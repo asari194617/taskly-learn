@@ -5,12 +5,27 @@ scripts=$(cd "$(dirname "$0")" && pwd)
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 export GITHUB_SHA=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+export GITHUB_REPOSITORY=example/test GITHUB_OUTPUT="$tmp/output"
+export PATH="$tmp:$PATH"
+cat > "$tmp/gh" <<'END'
+#!/usr/bin/env bash
+set -eu
+[[ "$*" == 'api repos/example/test/commits/main --jq .sha' ]]
+case "$MAIN" in
+  unavailable) exit 1 ;;
+  current|switching) echo "$GITHUB_SHA" ;;
+  *) echo bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb ;;
+esac
+END
+chmod +x "$tmp/gh"
 
 # Functions are called by the sourced deployment check.
 # shellcheck disable=SC2329
 probe_case() (
   local scenario=$1 expected=$2 expected_calls=$3
   local calls="$tmp/$scenario"
+  export MAIN="$scenario"
+  : > "$GITHUB_OUTPUT"
   touch "$calls"
   sleep() {
     [[ "$1" == 10 ]] || return 1
@@ -25,6 +40,14 @@ probe_case() (
       draining) deployed='' ;;
       rolled-back) live=previous ;;
       stale) deployed=previous ;;
+      superseded|current|unavailable)
+        live=cccccccccccccccccccccccccccccccccccccccc
+        deployed=$live ;;
+      switching)
+        if (( $(wc -l < "$calls") == 2 )); then
+          live=cccccccccccccccccccccccccccccccccccccccc
+          deployed=$live
+        fi ;;
       failed) error=22 ;;
       redirect) status=302 ;;
       slow)
@@ -47,7 +70,16 @@ probe_case() (
     cat "$tmp/log" >&2
     return 1
   fi
+  if [[ "$scenario" == superseded ]]; then
+    grep -qx 'superseded=true' "$GITHUB_OUTPUT"
+  else
+    [[ ! -s "$GITHUB_OUTPUT" ]]
+  fi
 )
+probe_case superseded 1 1
+probe_case current 1 8
+probe_case switching 0 4
+probe_case unavailable 1 8
 probe_case draining 1 8
 probe_case rolled-back 1 8
 probe_case stale 1 8

@@ -22,6 +22,7 @@ jobs:
     outputs:
       published: ${{ steps.release.outcome }}
       ready: ${{ steps.ready.outcome }}
+      superseded: ${{ steps.release.outputs.superseded || steps.ready.outputs.superseded }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -37,12 +38,16 @@ jobs:
         run: bash .github/scripts/publish-api.sh
       - name: Verify host deployment completion and API revision
         id: ready
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: bash .github/scripts/check-api.sh
 
   web:
     needs: api
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    outputs:
+      superseded: ${{ steps.rollout.outputs.superseded == 'true' && steps.rollout.outputs.rollback_failed != 'true' }}
     permissions:
       contents: write
     environment:
@@ -70,6 +75,7 @@ jobs:
           NEXT_PUBLIC_DD_SITE: ${{ vars.NEXT_PUBLIC_DD_SITE }}
         run: bash ../.github/scripts/build-web.sh
       - name: Roll out Workers and verify compatible exports
+        id: rollout
         env:
           GH_TOKEN: ${{ github.token }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
@@ -87,11 +93,11 @@ jobs:
       pull-requests: write
     env:
       RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-      API_STATUS: ${{ needs.api.result }}
-      WEB_STATUS: ${{ needs.web.result }}
+      API_STATUS: ${{ needs.api.outputs.superseded == 'true' && 'superseded' || needs.api.result }}
+      WEB_STATUS: ${{ needs.web.outputs.superseded == 'true' && 'superseded' || needs.web.result }}
     steps:
       - name: Alert Discord on production failures
-        if: needs.api.result != 'success' || needs.web.result != 'success'
+        if: env.API_STATUS == 'failure' || env.WEB_STATUS == 'failure'
         env:
           DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
         run: |
@@ -134,6 +140,8 @@ jobs:
           set -euo pipefail
           if [[ "$READY" == success ]]; then
             result="適用確認済み（差分なしを含む）。ホストの配備完了と対象 API から DB への疎通を確認しました。"
+          elif [[ "$API_STATUS" == superseded ]]; then
+            result="この版では適用結果を確認していません。"
           elif [[ "$PUBLISHED" == success ]]; then
             result="適用結果を確認できませんでした。本番の Atlas と配備ログを確認してください。"
           else
@@ -142,6 +150,10 @@ jobs:
           {
             echo '### Taskly Learn 本番デプロイ'
             echo
+            if [[ "$API_STATUS" == superseded || "$WEB_STATUS" == superseded ]]; then
+              echo '新しいコミットが main に入ったため、この版の配備を中止しました。'
+              echo
+            fi
             echo "- Atlas　$result"
             echo "- API　$API_STATUS"
             echo "- Workers　$WEB_STATUS"
