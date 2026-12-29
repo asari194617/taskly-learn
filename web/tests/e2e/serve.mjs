@@ -1,7 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { createServer, request } from "node:http";
 import { extname, resolve, sep } from "node:path";
-import { isLessonMediaPath } from "../../src/lib/lesson-media.ts";
 import { isSoundEffectPath } from "../../src/lib/sound-effects.ts";
 
 const root = resolve("out");
@@ -55,6 +54,7 @@ createServer(async (req, res) => {
   try {
     if (req.headers.origin && req.headers.origin !== origin) return res.writeHead(403).end();
     const { pathname, search } = new URL(req.url, origin);
+    if (pathname.startsWith("/lesson-media/")) return res.writeHead(404).end();
     if (routes.has(pathname)) {
       const upstream = request(
         api + pathname + search,
@@ -73,7 +73,6 @@ createServer(async (req, res) => {
     if (!path.startsWith(root + sep)) return res.writeHead(404).end();
     if (
       !path.startsWith(resolve(root, "_next/static") + sep) &&
-      !isLessonMediaPath(pathname) &&
       !isSoundEffectPath(pathname) &&
       path !== resolve(root, "login.html") &&
       path !== resolve(root, "icon.svg") &&

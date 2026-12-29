@@ -87,6 +87,7 @@
   position: absolute;
   width: 100%;
   height: auto;
+  aspect-ratio: 720 / 340;
 }
 
 .course[data-artwork] .course-mascot {
