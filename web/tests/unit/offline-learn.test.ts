@@ -111,4 +111,41 @@ describe("offline learning storage", () => {
       Reflect.deleteProperty(navigator, "serviceWorker");
     }
   });
+
+  it("shares only visited same-origin font URLs with the active worker once", async () => {
+    const postMessage = vi.fn();
+    const register = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "serviceWorker", {
+      value: { register, ready: Promise.resolve({ active: { postMessage } }) },
+      configurable: true,
+    });
+    Object.defineProperty(document, "fonts", {
+      value: { ready: Promise.resolve() },
+      configurable: true,
+    });
+    const timing = vi
+      .spyOn(performance, "getEntriesByType")
+      .mockReturnValue(
+        [
+          `${location.origin}/_next/static/media/visited.woff2`,
+          `${location.origin}/_next/static/media/query.woff2?v=1`,
+          `${location.origin}/_next/static/chunks/styles.css`,
+          "https://fonts.example/other.woff2",
+        ].map((name) => ({ name }) as PerformanceEntry),
+      );
+    try {
+      await prepareOfflinePages();
+      await prepareOfflinePages();
+      await vi.waitFor(() =>
+        expect(postMessage).toHaveBeenCalledExactlyOnceWith({
+          type: "warm-fonts",
+          paths: ["/_next/static/media/visited.woff2"],
+        }),
+      );
+    } finally {
+      timing.mockRestore();
+      Reflect.deleteProperty(document, "fonts");
+      Reflect.deleteProperty(navigator, "serviceWorker");
+    }
+  });
 });

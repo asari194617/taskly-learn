@@ -20,6 +20,7 @@
   "dependencies": {
     "@datadog/browser-rum": "7.22.0",
     "@fontsource-variable/nunito": "6.0.1",
+    "@fontsource/m-plus-rounded-1c": "6.0.0",
     "@modelcontextprotocol/server": "2.6.0",
     "@openameba/spindle-tokens": "1.10.0",
     "@openameba/spindle-ui": "3.6.0",
