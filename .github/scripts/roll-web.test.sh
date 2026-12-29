@@ -5,7 +5,7 @@ scripts=$(cd "$(dirname "$0")" && pwd)
 scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
 mkdir -p "$scratch/web/node_modules/.bin" "$scratch/.github/scripts"
-cp "$scripts/pack-web.py" "$scratch/.github/scripts/"
+cp "$scripts/pack-web.py" "$scripts/check-main.sh" "$scratch/.github/scripts/"
 cd "$scratch/web"
 export PATH="$PWD/node_modules/.bin:$PATH"
 export GITHUB_REPOSITORY=example/test GITHUB_RUN_ID=1 GITHUB_RUN_ATTEMPT=2
@@ -18,7 +18,13 @@ cat > node_modules/.bin/gh <<'END'
 #!/usr/bin/env bash
 set -eu
 case "$1 $2" in
-  'api repos/example/test/commits/main') echo "$GITHUB_SHA" ;;
+  'api repos/example/test/commits/main')
+    if [[ -f "$RUNNER_TEMP/invalid" ]]; then echo null
+    elif [[ -f "$RUNNER_TEMP/unavailable" ]]; then exit 1
+    elif [[ -f "$RUNNER_TEMP/advance" ]] && grep -qx 10 "$RUNNER_TEMP/events"; then
+      echo cccccccccccccccccccccccccccccccccccccccc
+    else echo "$GITHUB_SHA"
+    fi ;;
   'api repos/example/test/releases/tags/'*) echo '{"assets":[]}' ;;
   'release download')
     echo download >> "$RUNNER_TEMP/events"
@@ -33,7 +39,10 @@ set -eu
 log="$RUNNER_TEMP/events"
 case "$1 $2 $3" in
   'workers deployments list') echo list >> "$log"; echo "$DEPLOYMENTS" ;;
-  'workers deployments create') jq -r '.[1].percentage' <<< "$9" >> "$log" ;;
+  'workers deployments create')
+    share=$(jq -r '.[1].percentage // "rollback"' <<< "$9")
+    echo "$share" >> "$log"
+    [[ "$share" != rollback || ! -f "$RUNNER_TEMP/fail-rollback" ]] ;;
   'workers versions create')
     if [[ "$5" == --tag ]]; then
       echo "$6" > "$RUNNER_TEMP/tag"
@@ -60,6 +69,7 @@ END
 
 setup() {
   export RUNNER_TEMP="$scratch/$1"
+  export GITHUB_OUTPUT="$RUNNER_TEMP/outputs"
   root="$RUNNER_TEMP/learn-web-build"
   events="$RUNNER_TEMP/events"
   mkdir -p "$root/baseline" "$root/candidate/$assets/_next/static" "$RUNNER_TEMP/archive/$assets/__learn/$2"
@@ -72,8 +82,31 @@ setup() {
   export DEPLOYMENTS="{\"deployments\":[{\"versions\":$3}]}"
 }
 
-# Either revision may have answered the /login probe while traffic is split.
 live='{"version_id":"33333333-3333-3333-3333-333333333333","percentage":100}'
+# A failed lookup must not count as a newer commit.
+for problem in invalid unavailable; do
+  setup "$problem" "$old" "[$live]"
+  touch "$RUNNER_TEMP/$problem"
+  if bash "$scripts/roll-web.sh" 2> "$RUNNER_TEMP/error"; then exit 1; fi
+  grep -q 'Could not determine' "$RUNNER_TEMP/error"
+  [[ ! -s "$GITHUB_OUTPUT" && ! -e "$events" ]]
+done
+
+# A new main during rollout must roll traffic back. A failed rollback is actionable.
+for scenario in superseded fail-rollback; do
+  setup "$scenario" "$old" "[$live]"
+  touch "$RUNNER_TEMP/advance" "$RUNNER_TEMP/$scenario"
+  if bash "$scripts/roll-web.sh" 2> "$RUNNER_TEMP/error"; then exit 1; fi
+  diff -u <(printf '%s\n' list download upload version version 0 verify verify verify \
+    10 verify verify rollback) "$events"
+  if [[ "$scenario" == superseded ]]; then
+    diff -u <(echo 'superseded=true') "$GITHUB_OUTPUT"
+  else
+    diff -u <(printf '%s\n' superseded=true rollback_failed=true) "$GITHUB_OUTPUT"
+  fi
+done
+
+# Either revision may have answered the /login probe while traffic is split.
 for active in "$GITHUB_SHA" "$old"; do
   setup "split-$active" "$active" '[{"percentage":50},{"percentage":50}]'
   if bash "$scripts/roll-web.sh" 2> "$RUNNER_TEMP/error"; then exit 1; fi

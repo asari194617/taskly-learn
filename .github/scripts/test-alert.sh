@@ -48,11 +48,12 @@ check() {
     .allowed_mentions.parse == [] and (.embeds | length == 1) and
     (.embeds[0] | .url == env.RUN_URL and .description == "main • 0123456789ab" and
       .title == "Taskly Learn 本番デプロイを確認してください" and .color == 14764073 and
-      .fields == [{name:"API / Atlas",value:"failure",inline:true},{name:"Workers",value:"skipped",inline:true}])
+      .fields == [{name:"API / Atlas",value:env.API_STATUS,inline:true},{name:"Workers",value:env.WEB_STATUS,inline:true}])
   ' "$tmp/body" >/dev/null
 }
 
 check "$webhook" 204 0 0
+API_STATUS=success WEB_STATUS=failure check "$webhook" 204 0 0
 check "$webhook" 302 0 1
 check "$webhook" 503 22 1
 check "$webhook" 000 28 1
