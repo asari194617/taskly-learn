@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Script from "next/script";
 import type { ReactNode } from "react";
 import { siteOrigin } from "../../lib/origins";
 
@@ -17,6 +18,12 @@ export const metadata: Metadata = {
   title: `${siteName} | 教科別の演習と復習`,
   description,
   alternates: { canonical: "/login" },
+  other: {
+    "agent:endpoint": `${siteOrigin}/.well-known/search?q={query}`,
+    "agent:instructions": "Search public Taskly Learn course and login information.",
+    "agent:method": "GET",
+    "agent:documentation": `${siteOrigin}/login`,
+  },
   openGraph: {
     type: "website",
     locale: "ja_JP",
@@ -35,5 +42,10 @@ export const metadata: Metadata = {
 };
 
 export default function LoginLayout({ children }: { children: ReactNode }) {
-  return children;
+  return (
+    <>
+      {children}
+      <Script src="/agent-help.js" strategy="afterInteractive" />
+    </>
+  );
 }
