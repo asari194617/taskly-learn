@@ -1,3 +1,5 @@
+mod electromagnetics;
+
 use std::f64::consts::{PI, TAU};
 
 use crate::{Align, Color, Line, begin, circle, close, fill, line_to, move_to, rect, stroke, text};
@@ -33,7 +35,7 @@ pub fn draw(id: u32) -> bool {
         8 => nyquist,
         9 => gain_margin,
         10 => levitation_region,
-        _ => return false,
+        _ => return electromagnetics::draw(id),
     };
     if id != 0 {
         box_fill(0., 0., 720., 340., Color::Background);
