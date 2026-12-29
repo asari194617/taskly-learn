@@ -1,6 +1,6 @@
 import type { CDPSession, Page } from "@playwright/test";
 import type { Subject } from "../../src/lib/learn";
-import { capture, dismissGuide, expect, test, identify, uniqueSubject } from "./fixtures";
+import { capture, dismissGuide, expect, identify, test, uniqueSubject } from "./fixtures";
 
 const first = "このグラフは時間と温度の関係を示している。";
 const model = "This graph shows the relationship between time and temperature.";
@@ -121,11 +121,7 @@ test("desktop navigation works with an additional course and restores focus", as
 
   const card = page.getByRole("region", { name: "教科カルーセル" }).locator(".course").last();
   await expect(card).toHaveAttribute("data-theme", added.theme);
-  await expect
-    .poll(() =>
-      card.locator(".course-artwork").evaluate((image: HTMLImageElement) => image.naturalWidth),
-    )
-    .toBeGreaterThan(0);
+  await expect(card.locator("canvas.course-artwork")).toHaveAttribute("data-rendered", "true");
 });
 
 test("backdrop dismissal works without native support and ignores drags", async ({ page }) => {
@@ -991,7 +987,7 @@ test("the same account syncs progress between browsers despite unavailable local
   }
 });
 
-test("switching accounts isolates progress and rejects a stale tab submission", async ({
+test("switching accounts isolates progress and resumes a pending answer for its owner", async ({
   page,
   context,
   subject,
@@ -1005,7 +1001,10 @@ test("switching accounts isolates progress and rejects a stale tab submission", 
   await identify(context, otherID);
   const pending = page.waitForResponse("**/api/check");
   await button(page, "答え合わせ").click();
-  expect((await pending).status()).toBe(401);
+  const stale = await pending;
+  expect(stale.status()).toBe(401);
+  const { attemptId } = stale.request().postDataJSON();
+  expect(attemptId).toEqual(expect.any(String));
   await expect(page).toHaveURL(/\/login$/);
   await page.goto("/");
   await dismissGuide(page);
@@ -1014,11 +1013,32 @@ test("switching accounts isolates progress and rejects a stale tab submission", 
   expect(other.account.id).toBe(otherID);
   expect(other.progress).toEqual({});
 
+  const resumed = page.waitForResponse("**/api/check");
   await identify(context, subject);
   await page.evaluate(() =>
     window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true })),
   );
-  await expect(button(page, /Unit 1 基本構文 1 \/ 5問/)).toBeVisible();
+  const grade = await resumed;
+  expect(grade.ok()).toBe(true);
+  expect(grade.request().headers()["x-learn-account"]).toBe(subject);
+  expect(grade.request().postDataJSON().attemptId).toBe(attemptId);
+  await expect(button(page, /Unit 1 基本構文 2 \/ 5問/)).toBeVisible();
+});
+
+test("opens an unvisited exercise after preparing the first page for offline learning", async ({
+  page,
+  context,
+}) => {
+  await page.goto("/");
+  await dismissGuide(page);
+  await page.waitForFunction(() => navigator.serviceWorker.controller);
+  await context.setOffline(true);
+
+  await button(page, "学習をはじめる").click();
+  const practice = page.getByRole("heading", { name: "単語を確認", exact: true });
+  await expect(practice).toBeVisible();
+  await page.reload();
+  await expect(practice).toBeVisible();
 });
 
 test("continues studying offline, reopens saved material, and syncs each answer once", async ({

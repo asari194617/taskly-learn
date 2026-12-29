@@ -1,6 +1,6 @@
 import { PencilLine, Play } from "lucide-react";
-import Image from "next/image";
 import type { SubjectAppearance } from "../lib/learn";
+import { LessonDiagram } from "./LessonDiagram";
 import { Mascot } from "./Mascot";
 import { ScienceSketches } from "./ScienceSketches";
 import "./Course.css";
@@ -26,14 +26,7 @@ export function Course({ subject, unit, started, theme, artwork, onStart }: Cour
         </div>
         <div className="course-art" aria-hidden="true">
           {artwork ? (
-            <Image
-              className="course-artwork"
-              src={artwork}
-              alt=""
-              width={620}
-              height={320}
-              unoptimized
-            />
+            <LessonDiagram className="course-artwork" src={artwork} />
           ) : (
             <ScienceSketches />
           )}

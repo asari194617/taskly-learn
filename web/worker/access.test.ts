@@ -490,12 +490,11 @@ it("forwards the active account and origin to Go for grading", async () => {
   expect(headers.get("Cookie")).toBe(session);
 });
 
-it("serves lesson media as immutable assets without a session", async () => {
+it("does not serve legacy lesson images", async () => {
   const response = await worker.fetch(open("/lesson-media/figure.webp"), bindings);
-  expect(await response.text()).toBe("asset");
-  expect(response.headers.get("Cache-Control")).toContain("immutable");
+  expect(response.status).toBe(404);
   expect(backend).not.toHaveBeenCalled();
-  expect((await worker.fetch(open("/lesson-media/practice.html"), bindings)).status).toBe(303);
+  expect(assets).not.toHaveBeenCalled();
 });
 
 it("serves the bundled sound effects as immutable assets without a session", async () => {

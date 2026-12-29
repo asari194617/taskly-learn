@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
-import { expect, fn } from "storybook/test";
+import { expect, fn, waitFor } from "storybook/test";
 import { Course } from "./Course";
 
 const meta = {
@@ -67,7 +67,10 @@ export const ControlEngineering: Story = {
     theme: "blue",
     artwork: "/lesson-media/waveform.webp",
   },
-  play: async ({ canvas }) => {
+  play: async ({ canvas, canvasElement }) => {
     await expect(canvas.getByRole("heading", { level: 1, name: "制御工学IB" })).toBeVisible();
+    const artwork = canvasElement.querySelector("canvas.course-artwork");
+    await waitFor(() => expect(artwork).toHaveAttribute("data-rendered", "true"));
+    await expect(artwork).toHaveAttribute("aria-hidden", "true");
   },
 };

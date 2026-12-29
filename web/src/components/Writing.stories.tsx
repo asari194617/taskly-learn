@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import { useState } from "react";
-import { expect, fn } from "storybook/test";
+import { expect, fn, waitFor } from "storybook/test";
 import { Writing, type WritingResult } from "./Writing";
 
 const meta = {
@@ -273,5 +273,40 @@ export const PendingOffline: Story = {
     await expect(args.onRetry).toHaveBeenCalledOnce();
     await userEvent.click(canvas.getByRole("button", { name: "次へ" }));
     await expect(args.onNext).toHaveBeenCalledOnce();
+  },
+};
+
+export const ControlDiagram: Story = {
+  args: {
+    unit: "Unit 2　一次遅れ系のステップ応答",
+    format: "choice",
+    prompt: "時定数が最も小さい応答を選んでください。",
+    figure: {
+      src: "/lesson-media/step-first-order.webp",
+      alt: "横軸は時間 t、縦軸は出力 y。応答曲線 A、B、C を比較する図。",
+    },
+    options: ["曲線 A", "曲線 B", "曲線 C"],
+  },
+  play: async ({ canvas, args, userEvent }) => {
+    const picture = canvas.getByRole("img", { name: args.figure?.alt });
+    await waitFor(() => expect(picture).toHaveAttribute("data-rendered", "true"));
+    const dark = window.matchMedia("(prefers-color-scheme: dark)").matches;
+    await expect(picture).toHaveAttribute("data-theme", dark ? "dark" : "light");
+    if (!(picture instanceof HTMLCanvasElement)) throw new Error("Expected the diagram canvas");
+    const pixels = picture.getContext("2d")?.getImageData(2, 2, 1, 1).data;
+    await expect(Array.from(pixels ?? [])).toEqual(dark ? [23, 44, 59, 255] : [243, 251, 250, 255]);
+
+    await userEvent.click(canvas.getByRole("radio", { name: "曲線 A" }));
+    await userEvent.click(canvas.getByRole("button", { name: "答え合わせ" }));
+    await expect(args.onCheck).toHaveBeenCalledWith("曲線 A");
+  },
+};
+
+export const DiagramDescription: Story = {
+  args: {
+    figure: { src: "unavailable", alt: "横軸は時間 t、縦軸は出力 y。" },
+  },
+  play: async ({ canvas, args }) => {
+    await expect(canvas.getByText(args.figure?.alt ?? "")).toBeVisible();
   },
 };
