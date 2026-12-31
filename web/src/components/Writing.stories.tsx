@@ -68,6 +68,13 @@ export const CharacterLimit: Story = {
     const answer = "𠮷".repeat(500);
     await userEvent.paste(answer);
     await userEvent.keyboard("b");
+    await expect(input).toHaveValue(`${answer}b`);
+    await expect(input).toHaveAttribute("aria-invalid", "true");
+    await expect(canvas.getByRole("alert")).toHaveTextContent("500文字以内に短くしてください");
+    await expect(canvas.getByRole("button", { name: "答え合わせ" })).toBeDisabled();
+    await userEvent.keyboard("{Backspace}");
+    await expect(canvas.queryByRole("alert")).not.toBeInTheDocument();
+    await expect(input).not.toHaveAttribute("aria-invalid");
     await expect(input).toHaveValue(answer);
     await expect(canvas.getByText("500 / 500 文字")).toBeVisible();
     await userEvent.click(canvas.getByRole("button", { name: "答え合わせ" }));
@@ -201,6 +208,30 @@ export const MixedLanguage: Story = {
     await expect(frame).toHaveAccessibleDescription("枠、フレーム");
     await userEvent.click(canvas.getByText("ヒント"));
     await expect(canvas.getByText("It looks like ...")).toHaveAttribute("lang", "en");
+  },
+};
+
+export const VocabularyExplanation: Story = {
+  args: {
+    format: "choice",
+    unit: "Unit 3　助動詞",
+    prompt: "「prohibit」の日本語の意味を選んでください。",
+    passage: "安全規則の表現",
+    vocabulary: [{ term: "prohibit", meaning: "禁止する" }],
+    options: ["禁止する", "許可する"],
+    submittedAnswer: "禁止する",
+    result: {
+      correct: true,
+      method: "exact",
+      model: "禁止する",
+      explanation: "be prohibited は「禁止されている」という受け身の表現です。",
+    },
+  },
+  play: async ({ canvas, args }) => {
+    const phrase = canvas.getByText("be prohibited");
+    await expect(phrase).toHaveAttribute("lang", "en");
+    await expect(phrase.parentElement).toHaveTextContent(args.result?.explanation ?? "");
+    await expect(phrase.parentElement).not.toHaveAttribute("lang", "en");
   },
 };
 

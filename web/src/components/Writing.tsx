@@ -10,7 +10,7 @@ import {
   LoaderCircle,
   RotateCcw,
 } from "lucide-react";
-import { Fragment, useEffect, useId, useRef, useState } from "react";
+import { Fragment, type ReactNode, useEffect, useId, useRef, useState } from "react";
 import {
   answerLength,
   answerLimit,
@@ -55,21 +55,6 @@ type WritingProps = {
   nextLabel: string;
 };
 
-// Native maxlength counts UTF-16 units. Trim only the excess before the caret
-// so pasting in the middle of an answer keeps the existing text after it.
-function limitInput(field: HTMLTextAreaElement) {
-  const { value, selectionEnd } = field;
-  // Each code point takes at most two UTF-16 units. Bound work on large pastes.
-  const characters = Array.from(value.slice(0, answerLimit * 2 + 1));
-  if (characters.length <= answerLimit) return value;
-  const suffix = value.slice(selectionEnd);
-  const available = answerLimit - answerLength(suffix);
-  if (available < 0) return characters.slice(0, answerLimit).join("");
-  const prefix = characters.slice(0, available).join("");
-  field.setRangeText("", prefix.length, selectionEnd, "end");
-  return field.value;
-}
-
 const headings: Record<NonNullable<WritingProps["format"]>, string> = {
   writing: "英語で書いてみよう",
   grammar: "構文・文法",
@@ -84,12 +69,12 @@ function Feedback({
   result,
   language,
   comparisonAnswer,
-  showExplanation,
+  explanation,
 }: {
   result: WritingResult;
   language: string;
   comparisonAnswer?: string;
-  showExplanation: boolean;
+  explanation?: ReactNode;
 }) {
   const title = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
@@ -117,10 +102,10 @@ function Feedback({
           ))}
           {model.slice(differences.at(-1)?.end ?? 0)}
         </dd>
-        {showExplanation && result.explanation && (
+        {explanation && (
           <>
             <dt>解説</dt>
-            <dd>{result.explanation}</dd>
+            <dd>{explanation}</dd>
           </>
         )}
       </dl>
@@ -164,11 +149,16 @@ export function Writing({
     format === "translation" || format === "reading" || format === "choice" ? "ja" : "en";
   const description = passage ? `${id}-question ${id}-passage` : `${id}-question`;
   const length = answerLength(answer);
+  // Keep the entire draft, including IME input, so the learner can choose what to shorten.
+  const overLimit = editable && !composing && length > answerLimit;
+  const message = overLimit
+    ? `解答が長すぎます。${answerLimit}文字以内に短くしてください。`
+    : error;
   const canSubmit =
     !busy &&
     !pending &&
     !composing &&
-    (choice ? options.includes(answer) : answer.trim().length > 0 && length <= answerLimit);
+    (choice ? options.includes(answer) : !overLimit && answer.trim().length > 0);
   const mood = result ? (result.correct ? "happy" : "think") : "study";
 
   useEffect(() => {
@@ -217,7 +207,7 @@ export function Writing({
     };
   }, [editable]);
 
-  function instructionText(text: string) {
+  function instructionText(text: string, terms = vocabulary) {
     // General science questions use Latin letters for quantities and units.
     if (format === "choice" && !vocabulary.length) return text;
 
@@ -232,7 +222,7 @@ export function Writing({
         <Fragment key={index}>
           {before}
           <span lang="en">
-            <VocabularyText text={phrase} terms={vocabulary} />
+            {terms.length ? <VocabularyText text={phrase} terms={terms} /> : phrase}
           </span>
         </Fragment>
       );
@@ -285,7 +275,11 @@ export function Writing({
             result={result}
             language={language}
             comparisonAnswer={!choice && language === "en" ? answer : undefined}
-            showExplanation={format === "choice"}
+            explanation={
+              format === "choice" && result.explanation
+                ? instructionText(result.explanation, [])
+                : undefined
+            }
           />
           <button type="button" className="writing-submit" onClick={onNext}>
             {nextLabel}
@@ -344,7 +338,8 @@ export function Writing({
                 <textarea
                   ref={input}
                   id={id}
-                  aria-describedby={`${description} ${id}-count`}
+                  aria-invalid={overLimit || undefined}
+                  aria-describedby={`${description} ${id}-count${overLimit ? ` ${id}-error` : ""}`}
                   placeholder={language === "ja" ? "ここに和訳を入力" : "ここに英文を入力"}
                   autoComplete="off"
                   autoCorrect="off"
@@ -369,20 +364,18 @@ export function Writing({
                   onCompositionStart={() => setComposing(true)}
                   onCompositionEnd={({ currentTarget }) => {
                     setComposing(false);
-                    setAnswer(limitInput(currentTarget));
+                    setAnswer(currentTarget.value);
                   }}
-                  onChange={({ currentTarget }) =>
-                    setAnswer(composing ? currentTarget.value : limitInput(currentTarget))
-                  }
+                  onChange={({ currentTarget }) => setAnswer(currentTarget.value)}
                   rows={4}
                   readOnly={busy || pending}
                 />
               </>
             )}
-            {error && !busy && (
-              <p role="alert">
+            {message && !busy && (
+              <p role="alert" id={`${id}-error`}>
                 <CircleAlert size={20} aria-hidden />
-                {error}
+                {message}
               </p>
             )}
             {pending && (

@@ -15,7 +15,9 @@ type Story = StoryObj<typeof meta>;
 export const Study: Story = {
   play: async ({ canvas }) => {
     await expect(canvas.getByRole("navigation")).toHaveStyle({ position: "static" });
-    await expect(canvas.getByRole("link", { current: "page" })).toHaveTextContent("学習");
+    const current = canvas.getByRole("link", { current: "page" });
+    await expect(current).toHaveTextContent("学習");
+    await expect(current).toHaveStyle({ textDecorationLine: "underline" });
     await expect(canvas.getByTitle("連続学習日数")).toHaveTextContent("0日");
     await expect(canvas.getByRole("link", { name: "復習" })).toHaveAttribute("href", "/review");
   },
@@ -40,7 +42,9 @@ export const Compact: Story = {
     const header = canvas.getByRole("banner");
     await expect(header.scrollWidth).toBeLessThanOrEqual(header.clientWidth);
     await expect(canvas.getByRole("navigation")).toHaveStyle({ position: "fixed" });
-    await expect(canvas.getByRole("link", { current: "page" })).toHaveTextContent("学習記録");
+    const current = canvas.getByRole("link", { current: "page" });
+    await expect(current).toHaveTextContent("学習記録");
+    await expect(current).toHaveStyle({ textDecorationLine: "underline" });
     canvas.getByRole("link", { name: "Taskly Learn" }).focus();
     await userEvent.tab();
     const study = canvas.getByRole("link", { name: "学習" });
@@ -71,5 +75,31 @@ export const MobileAccount: Story = {
   args: {
     ...Compact.args,
     account: { id: "demo", name: "ユーザー名が長いケースの確認用", admin: false },
+  },
+};
+
+export const SpacedAccount: Story = {
+  ...MobileAccount,
+  decorators: [
+    (Story) => (
+      <div className="spaced-account">
+        <style>{`
+          .spaced-account .learn-header * {
+            line-height: 1.5 !important;
+            letter-spacing: 0.12em !important;
+            word-spacing: 0.16em !important;
+          }
+        `}</style>
+        <Story />
+      </div>
+    ),
+  ],
+  play: async ({ canvas, userEvent }) => {
+    await document.fonts.ready;
+    await userEvent.click(canvas.getByRole("button", { name: /アカウントメニュー/ }));
+    const logout = canvas.getByRole("button", { name: "ログアウト" });
+    const { left, right } = logout.getBoundingClientRect();
+    await expect(left).toBeGreaterThanOrEqual(0);
+    await expect(right).toBeLessThanOrEqual(window.innerWidth);
   },
 };

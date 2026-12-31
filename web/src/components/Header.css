@@ -58,6 +58,8 @@
 .learn-header nav a[aria-current] {
   background: var(--mint);
   color: var(--teal);
+  text-decoration: underline 2px;
+  text-underline-offset: 0.2em;
 }
 
 .learn-streak {
@@ -99,6 +101,11 @@
     flex-wrap: wrap;
     padding-block: 8px;
     row-gap: 6px;
+  }
+
+  /* Keep the end-aligned account menu in view when the actions wrap. */
+  .learn-actions {
+    margin-inline-start: auto;
   }
 
   .learn-brand {
