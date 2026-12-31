@@ -423,11 +423,22 @@ describe("writing", () => {
     expect(screen.getByText("今日")).toHaveTextContent("1問");
   });
 
-  it("counts and submits 500 supplementary characters without splitting a pair", async () => {
+  it("keeps overlong drafts intact and submits only after correction to 500 code points", async () => {
     const { user } = await start();
     const answer = "𠮷".repeat(500);
     await user.click(input());
     await user.paste(`${answer}𠮷`);
+    expect(input()).toHaveValue(`${answer}𠮷`);
+    expect(input()).toHaveAttribute("aria-invalid", "true");
+    expect(input()).toHaveAccessibleDescription(/501 \/ 500 文字.*500文字以内に短くしてください/);
+    expect(screen.getByRole("alert")).toBeVisible();
+    expect(button("答え合わせ")).toBeDisabled();
+    await user.keyboard("{Shift>}{Enter}{/Shift}");
+    expect(api).toHaveBeenCalledTimes(1);
+    await user.clear(input());
+    await user.paste(answer);
+    expect(input()).not.toHaveAttribute("aria-invalid");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     expect(input()).toHaveValue(answer);
     expect(screen.getByText("500 / 500 文字")).toBeVisible();
     api.mockResolvedValueOnce(Response.json(graded));
@@ -439,7 +450,7 @@ describe("writing", () => {
     });
   });
 
-  it("limits the inserted text and preserves the suffix and caret when replacing a selection", async () => {
+  it("preserves the entire insertion, suffix and caret when replacing a selection", async () => {
     const { user } = await start();
     const field = screen.getByRole<HTMLTextAreaElement>("textbox");
     const prefix = "あ".repeat(497);
@@ -447,12 +458,13 @@ describe("writing", () => {
     await user.paste(`${prefix}a𠮷。`);
     field.setSelectionRange(prefix.length, prefix.length + 1);
     await user.paste("𠮷野");
-    expect(field).toHaveValue(`${prefix}𠮷𠮷。`);
-    expect(field.selectionStart).toBe(prefix.length + 2);
-    expect(field.selectionEnd).toBe(prefix.length + 2);
+    expect(field).toHaveValue(`${prefix}𠮷野𠮷。`);
+    expect(field.selectionStart).toBe(prefix.length + 3);
+    expect(field.selectionEnd).toBe(prefix.length + 3);
+    expect(screen.getByRole("alert")).toBeVisible();
   });
 
-  it("waits for IME composition to finish before limiting or submitting", async () => {
+  it("waits for IME composition to finish before validating or submitting", async () => {
     const { user } = await start();
     const field = input();
     const prefix = "a".repeat(499);
@@ -462,11 +474,16 @@ describe("writing", () => {
     expect(button("答え合わせ")).toBeDisabled();
     fireEvent.input(field, { target: { value: `${prefix}よし` } });
     expect(field).toHaveValue(`${prefix}よし`);
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     expect(fireEvent.keyDown(field, { key: "Enter", shiftKey: true, isComposing: true })).toBe(
       true,
     );
     fireEvent.input(field, { target: { value: `${prefix}𠮷野` } });
     fireEvent.compositionEnd(field);
+    expect(field).toHaveValue(`${prefix}𠮷野`);
+    expect(screen.getByRole("alert")).toBeVisible();
+    expect(button("答え合わせ")).toBeDisabled();
+    fireEvent.input(field, { target: { value: `${prefix}𠮷` } });
     expect(field).toHaveValue(`${prefix}𠮷`);
     expect(button("答え合わせ")).toBeEnabled();
     expect(fireEvent.keyDown(field, { key: "Enter", shiftKey: true, keyCode: 229 })).toBe(true);
@@ -506,7 +523,7 @@ describe("writing", () => {
     const pending = Promise.withResolvers<Response>();
     api.mockReturnValueOnce(pending.promise);
     await user.click(input());
-    await user.paste("x".repeat(501));
+    await user.paste("x".repeat(500));
     expect(input()).toHaveValue("x".repeat(500));
     await user.keyboard("{Shift>}{Enter}{/Shift}");
     expect(button(/採点中/)).toBeDisabled();

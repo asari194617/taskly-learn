@@ -424,9 +424,13 @@ test("reading practice moves between choices and written Japanese", async ({ pag
   await expect(page.getByText("23 / 500 文字")).toBeVisible();
   await capture(page, "writing-unicode", false);
   await answer.fill("𠮷".repeat(501));
-  await expect(answer).toHaveValue("𠮷".repeat(500));
-  await expect(page.getByText("500 / 500 文字")).toBeVisible();
+  await expect(answer).toHaveValue("𠮷".repeat(501));
+  await expect(page.getByText("501 / 500 文字")).toBeVisible();
+  const limitError = page.getByRole("main").getByRole("alert");
+  await expect(limitError).toContainText("500文字以内に短くしてください");
+  await expect(button(page, "答え合わせ")).toBeDisabled();
   await answer.fill("下部の溝に通されたケーブルは金属カバーで保護されている");
+  await expect(limitError).toHaveCount(0);
   await button(page, "答え合わせ").click();
   await expect(page.getByRole("heading", { name: "正解！" })).toBeVisible();
   await expect(
@@ -803,6 +807,9 @@ test("wrong answers are reviewable on mobile, with length enforcement and no ove
   await button(page, /Unit 1 基本構文/).click();
   await begin(page);
   await field(page).fill("z".repeat(501));
+  await expect(field(page)).toHaveValue("z".repeat(501));
+  await expect(field(page)).toHaveAttribute("aria-invalid", "true");
+  await field(page).press("Backspace");
   await expect(field(page)).toHaveValue("z".repeat(500));
   const pending = page.waitForResponse("**/api/check");
   await button(page, "答え合わせ").click();
