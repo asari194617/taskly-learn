@@ -58,9 +58,17 @@
   margin-left: 3px;
 }
 .modes [aria-pressed="true"] {
+  position: relative;
   background: white;
   color: var(--teal);
   box-shadow: 0 2px 3px #32496521;
+}
+.modes [aria-pressed="true"]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border: 2px solid currentColor;
+  border-radius: inherit;
 }
 .tiles {
   display: grid;

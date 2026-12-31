@@ -29,6 +29,7 @@ test("the admin menu opens aggregate data without exposing the origin token", as
   });
 
   await expect(page.getByRole("heading", { level: 1, name: "管理画面" })).toBeVisible();
+  await expect(page).toHaveTitle("管理画面 | Taskly Learn");
   for (const name of ["教材の登録状況", "判定の内訳", "AIの設定状況"]) {
     await expect(page.getByRole("heading", { name })).toBeVisible();
   }

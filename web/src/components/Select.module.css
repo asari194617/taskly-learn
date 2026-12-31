@@ -88,9 +88,13 @@
   background: var(--mint);
 }
 
+.option[data-active] {
+  outline: 2px solid var(--teal);
+  outline-offset: -2px;
+}
+
 @media (forced-colors: active) {
   .option[data-active] {
-    outline: 1px solid Highlight;
-    outline-offset: -1px;
+    outline-color: Highlight;
   }
 }

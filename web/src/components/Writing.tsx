@@ -217,13 +217,39 @@ export function Writing({
     };
   }, [editable]);
 
+  function instructionText(text: string) {
+    // General science questions use Latin letters for quantities and units.
+    if (format === "choice" && !vocabulary.length) return text;
+
+    // The catalog stores plain text. Group each phrase before adding glossary buttons
+    // so even words outside the glossary inherit the English pronunciation.
+    const phrases = text.matchAll(/[A-Za-z]+(?:[ '’-][A-Za-z]+)*(?: \.\.\.)?/g);
+    let start = 0;
+    const parts = Array.from(phrases, ({ 0: phrase, index }) => {
+      const before = text.slice(start, index);
+      start = index + phrase.length;
+      return (
+        <Fragment key={index}>
+          {before}
+          <span lang="en">
+            <VocabularyText text={phrase} terms={vocabulary} />
+          </span>
+        </Fragment>
+      );
+    });
+    return (
+      <>
+        {parts}
+        {text.slice(start)}
+      </>
+    );
+  }
+
   const question = (
     <>
       <div className="writing-question">
         <Mascot mood={mood} className="writing-mascot" />
-        <p id={`${id}-question`}>
-          <VocabularyText text={prompt} terms={vocabulary} />
-        </p>
+        <p id={`${id}-question`}>{instructionText(prompt)}</p>
       </div>
       {passage && (
         <p
@@ -283,9 +309,7 @@ export function Writing({
                     ヒント
                     <ChevronDown size={18} aria-hidden />
                   </summary>
-                  <p>
-                    <VocabularyText text={hint} terms={vocabulary} />
-                  </p>
+                  <p>{instructionText(hint)}</p>
                 </details>
               )}
             </div>
