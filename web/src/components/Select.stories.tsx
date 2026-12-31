@@ -87,6 +87,8 @@ export const KeyboardSelection: Story = {
     const control = canvas.getByRole("option", { name: "制御工学IB" });
     await expect(select).toHaveAttribute("aria-activedescendant", control.id);
     await expect(english).toHaveAttribute("aria-selected", "true");
+    await expect(getComputedStyle(control).outlineStyle).toBe("solid");
+    await expect(getComputedStyle(english).outlineStyle).toBe("none");
     await userEvent.keyboard("{Escape}");
     await expect(select).toHaveAttribute("aria-expanded", "false");
     await expect(select).toHaveFocus();

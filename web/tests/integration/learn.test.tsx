@@ -356,7 +356,10 @@ describe("writing", () => {
     const { user, unmount } = await start();
     expect(button("答え合わせ")).toBeDisabled();
     await user.click(screen.getByText("ヒント"));
-    expect(screen.getByText(first.hint)).toBeVisible();
+    const phrase = screen.getByText("the relationship between A and B");
+    expect(phrase).toBeVisible();
+    expect(phrase).toHaveAttribute("lang", "en");
+    expect(phrase.parentElement).toHaveTextContent(first.hint);
     await user.click(input());
     await user.paste("  ");
     expect(button("答え合わせ")).toBeDisabled();

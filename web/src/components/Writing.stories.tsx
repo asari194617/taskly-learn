@@ -34,9 +34,12 @@ export const Question: Story = {
       "value",
       "0",
     );
-    await expect(canvas.getByText(args.hint)).not.toBeVisible();
+    const phrase = canvas.getByText("the relationship between A and B");
+    await expect(phrase).not.toBeVisible();
     await userEvent.click(canvas.getByText("ヒント"));
-    await expect(canvas.getByText(args.hint)).toBeVisible();
+    await expect(phrase).toBeVisible();
+    await expect(phrase).toHaveAttribute("lang", "en");
+    await expect(phrase.parentElement).toHaveTextContent(args.hint);
     const submit = canvas.getByRole("button", { name: "答え合わせ" });
     await expect(submit).toBeDisabled();
     const input = canvas.getByRole("textbox", { name: "あなたの解答" });
@@ -181,6 +184,26 @@ export const GrammarChoice: Story = {
   },
 };
 
+export const MixedLanguage: Story = {
+  args: {
+    format: "grammar",
+    prompt: "attached to the frame が修飾する語を選んでください。",
+    hint: "「〜のようだ」には It looks like ... が使えます。",
+    vocabulary: [{ term: "frame", meaning: "枠、フレーム" }],
+    options: ["frame", "cable", "supports", "bracket"],
+  },
+  play: async ({ canvas, userEvent }) => {
+    const frame = canvas.getByRole("button", { name: "frame" });
+    const phrase = canvas.getByText("attached to the").closest("[lang]");
+    await expect(phrase).toHaveAttribute("lang", "en");
+    await expect(phrase).toContainElement(frame);
+    await expect(phrase).not.toHaveTextContent("が修飾する語");
+    await expect(frame).toHaveAccessibleDescription("枠、フレーム");
+    await userEvent.click(canvas.getByText("ヒント"));
+    await expect(canvas.getByText("It looks like ...")).toHaveAttribute("lang", "en");
+  },
+};
+
 export const Translation: Story = {
   args: {
     format: "translation",
@@ -257,6 +280,7 @@ export const ControlEngineering: Story = {
   },
   play: async ({ canvas, args }) => {
     await expect(canvas.getByRole("heading", { name: "選択問題" })).toBeVisible();
+    await expect(canvas.getByText(args.prompt)).toBeVisible();
     await expect(canvas.getByRole("img", { name: args.figure?.alt })).toBeVisible();
     await expect(canvas.getByText(args.passage ?? "")).toHaveAttribute("lang", "ja");
     await expect(canvas.getByText(args.result?.explanation ?? "")).toBeVisible();
